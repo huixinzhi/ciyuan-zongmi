@@ -20,6 +20,13 @@
 - 能力件：`zongmi_tradeoff`（权衡打分）、`zongmi_reframe`（升维）、`zongmi_understand`（读懂用户）
 - 其他：`zongmi_orchestrate`（插件调度）、`zongmi_memory`、`zongmi_profile`、`zongmi_export`、`zongmi_close`
 
+## 7.0-ciyuan.6：执行权 + 操作权
+
+- 总秘获得执行权与操作权（默认 full）：可直接拍板并动手（文件/终端/插件/配置/网络/台账），不必再问「要不要做」；不可逆、对外生效仍先确认
+- 新命令：`/zongmi authority` 查看权限；`/zongmi grant [exec|operate]`、`/zongmi revoke [exec|operate]` 授予/收回；配置项 `authority=full|ask`
+- 修复：其他 zongmi_* 工具不再解锁开工门禁（只有 brief/status 登记开工）；重复 brief 不再重复堆任务；brief 复述以本次 goal 为准；提示与门禁不再要求调旧总管/旧顾问
+- 版权：LICENSE / package.json / 源码头 / README 全部归 huixinzhi（MIT）
+
 ## 设计原则
 
 1. **少而精**：从 32 个工具砍到 17 个，去掉账本类（契约/回测/质询/欠账/经验库/健康分/能力分/战报/盯梢/复盘等）与重复入口。

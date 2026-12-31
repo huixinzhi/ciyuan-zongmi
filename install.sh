@@ -1,4 +1,5 @@
 #!/bin/sh
+# Copyright (c) 2026 huixinzhi — MIT License
 # dsh-zongmi 一键安装（Maple Code 插件）
 # 用法：sh install.sh
 set -e

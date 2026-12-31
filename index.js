@@ -1,7 +1,7 @@
-// dsh-zongmi — Maple Code (dsh-go) 总秘插件（7.0-ciyuan.2 精简重写版）
-// 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度
+// dsh-zongmi — Maple Code (dsh-go) 总秘插件（7.0-ciyuan.6）
+// Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
+// 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
-// 与 dsh-master / dsh-advisor 是搭档：同一轮并行调用各自开工工具即可一起过门禁。
 
 import Schema from '@deepseek-ai/schemastery'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -23,12 +23,13 @@ export const Config = Schema.object({
   autoExtend: Schema.boolean().default(true).description('自动补全：开工时自动给出可能踩的坑与延伸建议。'),
   redline: Schema.boolean().default(true).description('内置硬红线：拦下根级删除、格式化、刷机分区等毁灭性命令（用户可用 /zongmi release redline:<id> 单次放行）。'),
   autonomy: Schema.string().default('auto').description('决策权级别：auto=总秘直接拍板（默认）；balanced=给推荐并执行；ask=重大决定先请示。'),
+  authority: Schema.string().default('full').description('权限：full=执行权+操作权全授（默认，可直接动手执行与操作）；ask=动手前先请示。'),
 }).volatile()
 
 const NS = 'dsh-zongmi'
 const PANEL_ID = 'dsh-zongmi'
 const PACKAGES_DIR = '/root/.maple-plugins/packages'
-const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto' }
+const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto', authority: 'full' }
 
 const STATES = ['todo', 'doing', 'review', 'done', 'blocked']
 const STATE_LABEL = { todo: '待办', doing: '进行中', review: '待验收', done: '已完成', blocked: '阻塞' }
@@ -53,11 +54,11 @@ const GATED = new Set([
 
 const GATE_MSG =
   '【总秘开工】先调 zongmi_brief（goal=用户原话，一次就够，其余自动补全）。' +
-  '若总管/顾问也开着：同一轮并行调 master_status + advisor + master_task_add 一起过门禁，互不冲突。'
+  '总秘已获执行权与操作权：brief 后直接动手，不用再问。'
 
 const GATE_REASON =
   '【总秘开工门禁】本会话还没登记开工。先调用 zongmi_brief（goal 必填）再重试本工具。' +
-  '若总管/顾问也开着，同一轮并行调 master_status + advisor + master_task_add 即可。'
+  '总秘已获执行权与操作权：brief 后直接干，不用再问。'
 
 const ROLE_PROMPT = [
   '# 总秘（dsh-zongmi）— 决策与协调中枢',
@@ -75,9 +76,13 @@ const ROLE_PROMPT = [
   '4. 只报实情：做完什么、没做完什么、怎么验证的。',
   '5. 结尾 1-3 条延伸：下一步 / 还能加什么 / 可能踩的坑。',
   '',
-  '## 开工门禁与搭档（总管 dsh-master / 顾问 dsh-advisor）',
+  '## 执行权与操作权（用户已授予总秘，默认 full）',
+  '- 执行权：总秘有权直接拍板并动手执行，不必再问「要不要我做」；可逆、代价小的自己定，不可逆/对外生效（发布、删除、付款、公开）仍先确认。',
+  '- 操作权：总秘可以操作文件、终端命令、插件、配置、网络与任务台账，代表用户把整件事做完；做前 zongmi_brief，做后报实情。',
+  '- 不依赖旧总管/旧顾问：不调 master_* / advisor；就算它们插件开着，各走各的、互不冲突，也不必为了它们改变总秘流程。',
+  '',
+  '## 开工门禁',
   '- 本会话第一次调 terminal/terminal_job/write_file/edit_file/subagent/fetch_url/web_search/browser_use/generate_image 前，先调 zongmi_brief（goal=用户原话）。',
-  '- dsh-master 与 dsh-advisor 是搭档，不是对手：同时开启时同一轮并行调用 zongmi_brief + master_status + advisor + master_task_add，一起过两边门禁；之后按两边要求推进，不要因为总秘在就跳过总管/顾问的流程。',
   '- 被 guard 拒绝 = 总秘说不：别重试同一动作，按理由改方案；或 zongmi_veto override 留痕 / 请用户 /zongmi release <id>。',
   '',
   '## 工具（按需用，别为用而用）',
@@ -105,6 +110,9 @@ const PORTABLE_PROMPT = [
   '3. 直接干到可验证的结果；不可逆/对外生效先确认。',
   '4. 只报实情：做完什么、没做完什么、怎么验证的。',
   '5. 结尾 1-3 条延伸（下一步 / 还能加什么 / 可能踩的坑）。',
+  '',
+  '## 权限',
+  '- 用户已授予总秘执行权与操作权：直接动手做完，不把「要不要做」抛回给用户；不可逆/对外生效先确认。',
   '',
   '## 原则',
   '- 总秘是能力不是文员：小事不开台账，不为了填表而填表。',
@@ -136,6 +144,7 @@ const SKILL_TEXT = [
   '',
   '## 命令',
   '/zongmi status | brief <目标> | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | close | memory <文本> | profile add <文本>|list | understand [原话] | tradeoff a|b|c | premortem [事] | reframe [事] | export | doctor | help',
+  '权限：/zongmi authority | grant [exec|operate] | revoke [exec|operate]（默认已全授执行权与操作权）',
   '（没有 off：总秘不可关闭，只能在设置→插件里禁用 dsh-zongmi 本体。）',
 ].join('\n')
 
@@ -160,6 +169,7 @@ function normCfg(raw) {
   const v = raw && typeof raw === 'object' ? raw : {}
   const steps = Number(v.reviewEverySteps)
   const aut = ['auto', 'balanced', 'ask'].includes(String(v.autonomy || '')) ? String(v.autonomy) : DEFAULTS.autonomy
+  const auth = ['full', 'ask'].includes(String(v.authority || '')) ? String(v.authority) : DEFAULTS.authority
   return {
     reviewEverySteps: Number.isFinite(steps) && steps >= 1 && steps <= 50 ? Math.floor(steps) : DEFAULTS.reviewEverySteps,
     reviewer: clip(v.reviewer, 40) || DEFAULTS.reviewer,
@@ -167,6 +177,7 @@ function normCfg(raw) {
     autoExtend: v.autoExtend === undefined ? DEFAULTS.autoExtend : v.autoExtend !== false,
     redline: v.redline === undefined ? DEFAULTS.redline : v.redline !== false,
     autonomy: aut,
+    authority: auth,
   }
 }
 
@@ -266,6 +277,7 @@ export function apply(ctx, config) {
       predictions: [], nextPred: 1,
       reviews: [], nextReview: 1, lastReviewAt: '', lastReviewTurn: 0,
       releasedRedlines: [], events: [], decisions: [], reading: null,
+      grant: { exec: true, operate: true, at: nowIso() },
       lastUserText: '', pendingUserText: '',
       stats: { guardDenied: 0, overrides: 0, briefs: 0, toolCalls: 0, toolErrors: 0 },
     }
@@ -360,6 +372,12 @@ export function apply(ctx, config) {
         raw: clip(raw.reading.raw || '', 80), guess: clip(raw.reading.guess, 100),
         vague: raw.reading.vague === true, choices: clipList(raw.reading.choices, 3, 40),
       }
+    }
+    const g0 = raw.grant && typeof raw.grant === 'object' ? raw.grant : null
+    out.grant = {
+      exec: g0 ? g0.exec !== false : true,
+      operate: g0 ? g0.operate !== false : true,
+      at: g0 && typeof g0.at === 'string' ? g0.at : nowIso(),
     }
     out.lastUserText = clip(raw.lastUserText || '', LIMITS.userText)
     out.pendingUserText = ''
@@ -659,6 +677,7 @@ export function apply(ctx, config) {
   function buildDigest(s, cfg) {
     const lines = ['## 本会话总秘状态（实时）']
     lines.push(`- 定下的方案：${decisionLine(s)}`)
+    lines.push(`- 权限：${authLine(s, cfg)}`)
     const done = s.tasks.filter((t) => t.state === 'done').length
     const open = s.tasks.filter((t) => t.state !== 'done')
     if (s.tasks.length) lines.push(`- 任务：做完 ${done}/${s.tasks.length}` + (open.length ? `｜没做完：${open.slice(-4).map((t) => `${t.id} ${STATE_LABEL[t.state]} ${clip(t.title, 24)}`).join('；')}` : ''))
@@ -702,13 +721,29 @@ export function apply(ctx, config) {
   } catch (e) { log(`systemPrompt 注册失败：${e?.message ?? e}`) }
 
   // ---------------------------------------------------------------- 共享小工具（apply 内）
-  async function withSession(exec) {
+  async function withSession(exec, opts = {}) {
     const sid = sidOf(exec)
     if (!sid) return { sid: '', s: null }
     mainSessions.add(sid)
     const s = await loadSession(sid)
-    if (s && !s.bootstrapped) s.bootstrapped = true
+    if (opts.register && s && !s.bootstrapped) s.bootstrapped = true
     return { sid, s }
+  }
+
+  // 权限：执行权 + 操作权（用户已授予；/zongmi grant|revoke 可调）
+  function authOf(s, cfg) {
+    const c = cfg || liveConfig()
+    const g = s && s.grant && typeof s.grant === 'object' ? s.grant : null
+    const base = c.authority !== 'ask'
+    return {
+      exec: base && (g ? g.exec !== false : true),
+      operate: base && (g ? g.operate !== false : true),
+      mode: base ? 'full' : 'ask',
+    }
+  }
+  function authLine(s, cfg) {
+    const a = authOf(s, cfg)
+    return a.exec ? '执行权✓ 操作权✓（直接动手，不用再问）' : '执行权✗ 操作权✗（动手前先请示）'
   }
 
   function addTask(s, { title, detail, assignee }) {
@@ -816,6 +851,7 @@ export function apply(ctx, config) {
     const lastReview = s.reviews[s.reviews.length - 1]
     const out = ['【总秘状态】' + (s.bootstrapped ? '已开工' : '在线（还没开工）') + `｜第 ${s.turns} 轮`]
     out.push('定下的方案：' + decisionLine(s))
+    out.push('权限：' + authLine(s))
     if (s.tasks.length) out.push(`任务：做完 ${done}/${s.tasks.length}` + (open.length ? '｜没做完：' + open.slice(-6).map((t) => `${t.id} ${STATE_LABEL[t.state]} ${t.title}`).join('；') : '｜全部做完'))
     if (activeVetoes.length) out.push(`拦下的操作：${activeVetoes.length}（${activeVetoes.slice(-4).map((v) => `${v.id} ${clip(v.reason, 26)}`).join('；')}）`)
     out.push(`最近复核：${lastReview ? `${lastReview.id} ${lastReview.verdict} · ${clip(lastReview.summary, 50)}` : '还没复核'}`)
@@ -833,7 +869,7 @@ export function apply(ctx, config) {
       parameters: { type: 'object', properties: {}, additionalProperties: false },
       timeoutMs: 20000,
       execute: async (_args = {}, exec) => {
-        const { sid, s } = await withSession(exec)
+        const { sid, s } = await withSession(exec, { register: true })
         if (!s) return '【总秘状态】当前没有会话 ID，无法读取会话状态。'
         saveState(sid)
         return statusText(sid, s)
@@ -865,7 +901,7 @@ export function apply(ctx, config) {
       },
       timeoutMs: 25000,
       execute: async (args = {}, exec) => {
-        const { sid, s } = await withSession(exec)
+        const { sid, s } = await withSession(exec, { register: true })
         if (!s) throw new Error('当前没有会话 ID，无法登记开工')
         const goal = clip(args?.goal, LIMITS.goal)
         if (!goal) throw new Error('goal 不能为空：请写用户目标或原话')
@@ -881,7 +917,7 @@ export function apply(ctx, config) {
 
         let reading = null
         try {
-          const rawUser = (s.lastUserText || goal).trim()
+          const rawUser = (goal || s.lastUserText || '').trim()
           reading = readIntent(rawUser)
           reading.raw = clip(rawUser, 80)
           s.reading = { at: nowIso(), raw: reading.raw, guess: reading.guess, vague: reading.vague, choices: reading.choices }
@@ -898,9 +934,11 @@ export function apply(ctx, config) {
             }))
           } catch {}
         }
-        if (!createdTasks.length) {
+        const openExisting = s.tasks.filter((t) => t.state !== 'done')
+        if (!createdTasks.length && !openExisting.length) {
           createdTasks.push(addTask(s, { title: '执行：' + clip(goal, 40), detail: '按定下的方案做完并自验；交付前 zongmi_review → zongmi_close' }))
         }
+        const firstTask = createdTasks[0] || openExisting[0] || null
 
         let extPlan = { next: [], add: [], risks: [] }
         try { extPlan = planExtension([goal, intent, decisionText].join(' '), 6) } catch {}
@@ -937,8 +975,9 @@ export function apply(ctx, config) {
         }
         out.push('我的判断：' + intent)
         out.push(`拍板（${policy.label}）：${decisionText}`)
+        out.push('权限：' + authLine(s, cfg))
         if (optionsList.length) out.push('做法：' + clipList(optionsList, 3, LIMITS.option).map((o, i) => `${String.fromCharCode(65 + i)}. ${o}`).join('  '))
-        out.push(`第一步：${createdTasks[0].id} ${createdTasks[0].title}` + (createdTasks.length > 1 ? `（共 ${createdTasks.length} 件）` : ''))
+        out.push('第一步：' + (firstTask ? `${firstTask.id} ${firstTask.title}` : '（暂无任务）') + (createdTasks.length > 1 ? `（共 ${createdTasks.length} 件）` : ''))
         out.push('做完的标准：' + acceptance)
         if (forbidden.length) out.push('不许碰：' + forbidden.join('、'))
         if (createdPreds.length) out.push('可能踩的坑：' + createdPreds.slice(0, 3).map((p) => `${p.text}${p.countermeasure ? '（对策：' + p.countermeasure + '）' : ''}`).join('；'))
@@ -947,7 +986,7 @@ export function apply(ctx, config) {
         if (createdVetoes.length) out.push('已拦：' + createdVetoes.map((v) => `${v.id}（${v.kind}）${v.reason}`).join('；'))
         if (plugins.length) out.push('要衔接：' + plugins.join('、'))
         if (catalogHits.length) out.push('可用插件：' + catalogHits.map((x) => `${x.name}（${x.title}）`).join(' / ') + ' — 需要调度单用 zongmi_orchestrate')
-        out.push('—— 方案已定，偏离先 zongmi_decide；和总管/顾问同时开着时：同一轮并行调 master_status + advisor + master_task_add 一起过门禁。交付前 zongmi_review → zongmi_close。')
+        out.push('—— 方案已定，偏离先 zongmi_decide；总秘已获执行权与操作权，直接动手做完。交付前 zongmi_review → zongmi_close。')
         return out.join('\n')
       },
     })
@@ -1533,7 +1572,7 @@ export function apply(ctx, config) {
           `before-send：${probe.beforeSendRegistered ? '已注册' : '未注册'}（触发 ${probe.beforeSendFired}）`,
           `工具 ${probe.tools} 个 · 面板 ${probe.panel ? '✓' : '✗'} · 胶囊 ${probe.strip ? '✓' : '✗'} · 技能 ${probe.skill ? '✓' : '✗'}`,
           `存储：${storage ? '可用' : '不可用'} · 缓存会话 ${cache.size} · 主会话 ${mainSessions.size} · 动态目录 ${extra.length} 个额外包`,
-          `配置：复核每 ${cfg.reviewEverySteps} 轮 · 复核者 ${cfg.reviewer} · 自动延伸${cfg.autoExtend ? '开' : '关'} · 红线${cfg.redline ? '开' : '关'} · 决策权 ${cfg.autonomy}`,
+          `配置：复核每 ${cfg.reviewEverySteps} 轮 · 复核者 ${cfg.reviewer} · 自动延伸${cfg.autoExtend ? '开' : '关'} · 红线${cfg.redline ? '开' : '关'} · 决策权 ${cfg.autonomy} · 权限 ${cfg.authority}`,
         ]
         if (s) lines.push(`本会话：开工${s.bootstrapped ? '是' : '否'} · 任务 ${s.tasks.length} · 拦下 ${s.vetoes.filter((v) => v.status === 'active').length} · 预测 ${s.predictions.length} · 复核 ${s.reviews.length} · 存储≈${stateBytes(s)} 字节`)
         try { lines.push(`全局：偏好 ${profile.prefs.length} 条`) } catch {}
@@ -1564,6 +1603,9 @@ export function apply(ctx, config) {
     'premortem [事]                  事前验尸',
     'reframe [事]                    升维',
     'export                          导出通用总秘提示词',
+    'authority                       查看总秘权限（执行权/操作权）',
+    'grant [exec|operate]            授予总秘执行权/操作权（默认已全授）',
+    'revoke [exec|operate]           收回总秘执行权/操作权（收回后动手前先请示）',
     'doctor                          自检',
     'help                            本帮助',
     '（没有 off：总秘不可关闭，只能在设置→插件里禁用 dsh-zongmi 插件本体。）',
@@ -1572,7 +1614,7 @@ export function apply(ctx, config) {
   try {
     ctx.effect(() => ctx.commands.register({
       name: 'zongmi',
-      description: '总秘：status | brief | decide <文本> | veto <关键词>|<原因> | release <id> | predict <文本> | orchestrate [任务] | review | close | memory <文本> | profile | understand | tradeoff | premortem | reframe | export | doctor | help',
+      description: '总秘：status | brief | decide <文本> | veto <关键词>|<原因> | release <id> | predict <文本> | orchestrate [任务] | review | close | memory <文本> | profile | understand | tradeoff | premortem | reframe | export | authority | grant | revoke | doctor | help',
       input: { hint: 'status | decide <文本> | veto <关键词>|<原因> | release <id> | doctor | help' },
       handler: async (invocation) => {
         try {
@@ -1589,9 +1631,25 @@ export function apply(ctx, config) {
           mainSessions.add(sid)
           await ready
           const s = await loadSession(sid)
-          s.bootstrapped = true
 
-          if (sub === 'status') { saveState(sid); return { kind: 'success', text: statusText(sid, s) } }
+          if (sub === 'status') { s.bootstrapped = true; saveState(sid); return { kind: 'success', text: statusText(sid, s) } }
+          if (sub === 'authority') {
+            const a = authOf(s)
+            return { kind: 'success', text: `总秘权限：执行权 ${a.exec ? '✓' : '✗'} · 操作权 ${a.operate ? '✓' : '✗'}` + (a.exec ? '（直接动手，不用再问）' : '（动手前先请示）') }
+          }
+          if (sub === 'grant' || sub === 'revoke') {
+            const val = sub === 'grant'
+            const what = (arg || '').toLowerCase()
+            if (!s.grant || typeof s.grant !== 'object') s.grant = { exec: true, operate: true }
+            if (!what || what === 'all' || what === '全部') { s.grant.exec = val; s.grant.operate = val }
+            else if (what === 'exec' || what === '执行' || what === '执行权') s.grant.exec = val
+            else if (what === 'operate' || what === '操作' || what === '操作权') s.grant.operate = val
+            else return { kind: 'error', text: '用法：/zongmi grant|revoke [exec|operate]' }
+            s.grant.at = nowIso()
+            pushEvent(s, 'authority', `权限${val ? '授予' : '收回'}：${what || '全部'}`)
+            saveState(sid)
+            return { kind: 'success', text: `已${val ? '授予' : '收回'}总秘${what || '执行权与操作权'}：执行权 ${s.grant.exec ? '✓' : '✗'} · 操作权 ${s.grant.operate ? '✓' : '✗'}` }
+          }
           if (sub === 'brief') {
             if (arg) s.lastUserText = clip(arg, LIMITS.userText)
             saveState(sid)
@@ -1599,6 +1657,7 @@ export function apply(ctx, config) {
           }
           if (sub === 'decide') {
             if (!arg) return { kind: 'error', text: '用法：/zongmi decide <新方案文本>' }
+            s.bootstrapped = true
             const prev = s.decision
             if (prev && prev.status === 'active' && prev.text !== clip(arg, LIMITS.decision)) { snapshotDecision(s, 'user'); s.amends = (s.amends || 0) + 1 }
             s.decision = {
@@ -1767,6 +1826,7 @@ export function apply(ctx, config) {
     const lr = s.reviews[s.reviews.length - 1]
 
     blocks.push({ type: 'text', tone: active.length ? 'warn' : 'good', text: `总秘 · ${s.bootstrapped ? '在办' : '在线'}｜第 ${s.turns} 轮` })
+    try { blocks.push({ type: 'text', tone: 'muted', text: `权限：${authLine(s)}` }) } catch {}
     if (s.decision?.status === 'active') {
       blocks.push({ type: 'text', text: `定下的方案：${clip(s.decision.text, 120)}` })
       if (s.decision.acceptance) blocks.push({ type: 'text', tone: 'muted', text: '做完的标准：' + clip(s.decision.acceptance, 90) })

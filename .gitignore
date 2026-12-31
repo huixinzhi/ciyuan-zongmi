@@ -10,3 +10,4 @@ smoke-real-host.mjs
 plugin-entry.json
 
 smoke-coexist.mjs
+dist/
