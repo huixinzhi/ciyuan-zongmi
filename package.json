@@ -1,7 +1,7 @@
 {
   "name": "dsh-zongmi",
-  "version": "1.0.0-maple.1",
-  "description": "总秘（dsh-zongmi）Maple Code 适配版：总管+顾问+拍板决定权+一票否决权+预测延伸+插件总调度的合一插件。新会话默认强制开启、无关闭命令（只能禁用/卸载插件本体）；含 tools.guard 强制门禁/否决/决定约束、12 个 zongmi_* 工具、每轮 pre-step 提醒、原生「总秘」面板、输入框胶囊、/zongmi 命令与跨会话用户偏好档案。",
+  "version": "1.0.0-maple.2",
+  "description": "总秘（dsh-zongmi）：决策 · 否决 · 预测 · 调度。",
   "keywords": [
     "dsh-plugin",
     "dsh",
@@ -24,12 +24,14 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "index.js",
-    "lib",
-    "cordis.patch.yml",
-    "README.md",
     "DESIGN.md",
-    "LICENSE"
+    "LICENSE",
+    "PORTABLE.md",
+    "README.md",
+    "adapters",
+    "cordis.patch.yml",
+    "index.js",
+    "lib"
   ],
   "dsh": {
     "bundle": {

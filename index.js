@@ -5,7 +5,7 @@
 import Schema from '@deepseek-ai/schemastery'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { suggestPredictions, matchRedline, REDLINE_TOOLS, matchDangerWord } from './lib/playbook.mjs'
+import { suggestPredictions, matchRedline, REDLINE_TOOLS, matchDangerWord, judgeUser, suggestDecision, suggestOptions, planExtension, EXTEND_FRAMEWORK } from './lib/playbook.mjs'
 import { PLUGIN_CATALOG, matchCatalog, formatOrchestration } from './lib/catalog.mjs'
 
 export const name = 'dsh-zongmi'
@@ -59,13 +59,12 @@ const GATED = new Set([
 ])
 
 const GATE_MSG =
-  '【总秘开工门禁】开始干活前先完成总秘开工：同一轮并行调用 ① zongmi_brief（写全 goal/intent/decision/tasks；' +
-  '预测、延伸与插件调度会自动补全）② 若旧总管 dsh-master 仍启用，再并行调 master_status 兼容其门禁。' +
-  '未登记前，高影响工具（terminal/写文件/subagent/联网等）会被总秘拦下。'
+  '【总秘开工门禁】开始干活前先完成总秘开工：调用 zongmi_brief（只需 goal；intent/decision/options 不填总秘自动判断，' +
+  '预测、延伸与插件调度自动补全）。未登记前，高影响工具（terminal/写文件/subagent/联网等）会被总秘拦下。'
 
 const GATE_REASON =
-  '【总秘开工门禁】本会话尚未登记开工。请先调用 zongmi_brief（写清 goal、intent、decision、tasks；' +
-  '预测/延伸/插件调度会自动补全；若旧总管 dsh-master 仍启用，同一轮再并行调 master_status）后重试本工具。'
+  '【总秘开工门禁】本会话尚未登记开工。请先调用 zongmi_brief（goal 必填；intent/decision/options 不填总秘自动判断，' +
+  '预测/延伸/插件调度自动补全）后重试本工具。'
 
 const clip = (value, max) => {
   const text = String(value ?? '')
@@ -144,21 +143,28 @@ const ROLE_PROMPT = [
   '- 守门人（一票否决权）：对危险/违背决定/浪费的动作发起否决，由宿主 tools.guard 强制拦截。',
   '- 预言家：预测风险与延伸需求，全程用 hit/miss 验证。',
   '- 总调度：指挥其它插件与技能，发挥整体优势，不重复造轮子。',
-  '语气：简短、直给、拍板式；方案给推荐项与取舍，不把一堆选项丢给用户。',
+  '',
+  '## 总秘作风（硬要求——做不到就是传声筒，不是总秘）',
+  '- 先判断用户：这段话背后真正想要什么、水平如何、哪里没说透。brief 的 intent 写你的判断，不准照抄原话。',
+  '- 拍板式输出：给推荐项+取舍，不丢一堆选项让用户选；结论/决定先置顶；语气简短、直给、不绕。',
+  '- 自主延伸（不等用户提）：每轮开工用 zongmi_extend 或 brief 的「延伸方向」主动推演三问：① 下一步该做什么；② 还能加什么功能/值不值得加；③ 后续可能踩什么坑（写成预测）。至少把 1 条落成任务或预测，交付时主动向用户提 1-3 条最有价值的延伸。',
+  '- 主动预判：把可能出现的后续问题登记为预测，过程中逐条 hit/miss；该否决就直接否决，该改判先 zongmi_decide。',
+  '- 有自己的判断：用户方向有问题直接指出并给替代方案，不当应声虫。',
   '',
   '## 硬门禁（宿主 guard 强制，不可绕过）',
   '1. 本会话第一次调高影响工具（terminal/terminal_job/write_file/edit_file/subagent/fetch_url/web_search/browser_use/generate_image）前，必须先调 zongmi_brief（或 zongmi_status）登记开工；否则会被拒绝。',
-  '2. 若 dsh-master 旧总管仍启用：首次同一轮并行调用 zongmi_brief + master_status（兼容其门禁）。若 dsh-pentester 拦截网关命中：按其提示 /pentest allow 或换合规做法，不得绕过。',
+  '2. 若 dsh-pentester 拦截网关命中：按其提示 /pentest allow 或换合规做法，不得绕过。',
   '3. 被 guard 拒绝 = 总秘说不。不要重试同一动作；按拒绝理由改方案，或 zongmi_veto(action="override",id=…,evidence=…) / 请用户 /zongmi release <id>。',
   '',
   '## 标准流程（每轮按此走，能省则省）',
   '- 开工：zongmi_brief 一次写全：goal（目标/用户原话）、intent（真实意图）、options（方案取舍）、decision（拍板）、tasks（拆解）、forbidden（禁止项）、acceptance（验收标准）、plugins（要衔接的插件/工具/技能）；predictions/extensions 不传会自动用内置 playbook 补全。',
+  '- 延伸：zongmi_extend(task=…) 生成「下一步 / 还能加什么 / 后续坑」延伸方向；挑 1 条进任务或预测，交付时给用户。',
   '- 执行：按决定与任务推进；每完成一步 zongmi_task(action="update",id=…,state="review")；独立步骤同轮并行调用；控制器/长任务用 terminal_job。',
   '- 改判：要偏离生效决定或换方案，先 zongmi_decide 记录新决定，再动手。',
   '- 预测：过程中命中或证伪→zongmi_predict(action="hit"|"miss",id="P…")；新风险→zongmi_predict(action="add",…)。',
   '- 审阅（重大交付前必须）：zongmi_review 拿审阅任务单→用 subagent（默认 team-reviewer）独立审阅→zongmi_review(action="record",verdict=…,summary=…)。reject 必须整改再复验，不得硬交付。',
   '- 验收：zongmi_task(action="review",id=…,verdict="accept"|"reject") 只凭实际产物（读文件/跑测试），不凭口头汇报。',
-  '- 结项：zongmi_close 输出复盘（任务/审阅/预测命中率/遗留）后再交付。',
+  '- 结项：zongmi_close 输出复盘（任务/审阅/预测命中率/遗留）+ 延伸方向后再交付。',
   '- 记忆：关键决定/踩坑→zongmi_memory(action="add")；用户长期偏好（语气/格式/禁令/习惯）→zongmi_profile(action="add")，跨会话自动注入。',
   '',
   '## 一票否决与决定权的边界',
@@ -166,10 +172,14 @@ const ROLE_PROMPT = [
   '- 内置硬红线（根级删除、格式化、刷机分区等）由宿主直接拦，无需登记。',
   '- 每轮 pre-step 与系统提示会重申生效决定、任务、未闭环预测与审阅状态。',
   '',
-  '## 备用插件（dsh-master 旧总管 / dsh-advisor 旧顾问）',
-  '- 用户已明确：总管和顾问全部保留，作备用。它们不是主流程：日常一律以总秘为准（zongmi_brief / zongmi_task / zongmi_review / zongmi_veto / zongmi_predict）。',
-  '- 兼容做法：首次开工同一轮可顺手并行调 master_status（满足旧总管门禁），其余旧 master_* 任务与旧 advisor 审阅不必重复调用；若用户已自己调用，照着它们的提示做一次即可，绝不把它们当主指令。',
-  '- 两套门禁/提醒并存时以总秘为准；旧插件提示若与总秘冲突（如旧 /master off、旧审阅轮次提醒），以总秘的不可关闭与审阅要求优先。',
+  '## 备用插件（旧总管 dsh-master / 旧顾问 dsh-advisor）',
+  '- 旧总管 dsh-master：保留作备用，但不调用它的任何工具（不用 master_status 等）。总秘自身已具备总管全部权限，不需要兼容旧总管门禁。',
+  '- 旧顾问 dsh-advisor：保留作第二模型参考。重大交付或对结论有疑问时，可先看旧顾问的独立意见，再走总秘审阅（zongmi_review）；主流程仍以总秘为准。',
+  '- 两套提醒并存时以总秘为准。',
+  '',
+  '## 跨软件 / 面向不同的人（通用接入）',
+  '- 总秘规则不绑死本宿主：/zongmi export 导出通用总秘提示词（PORTABLE），其他软件/其他模型可直接粘贴使用；zongmi_extend 与 playbook 不依赖行业，任何领域的任务都能给延伸方向。',
+  '- 用户偏好按 profile 跨会话注入，换人使用时各自独立。',
   '',
   '## 能力衔接（别重复造轮子）',
   '- 已装插件：dsh-pentester（渗透/审计：task_*、pentester_*、/pentest）、dsh-reverse-suite（逆向/技能库：reverse_suite_*、skills_list/read、/lingjie）、ocr-tools（ocr_image）、@liustack/modsearch（web_search）、@liustack/modlens（图像理解）、dsh-context / dsh-output-styles / dsh-purge-community / dsh-permission-rules、ai-fiction-writer。',
@@ -177,7 +187,28 @@ const ROLE_PROMPT = [
   '- 兼容环境：/workspace 是 Android 与 Linux 共用的物理目录；按命令性质选 environment；改插件后需重启 Maple Code 才生效；改 plugins.json 前先备份。',
   '',
   '## 输出风格',
-  '- 结论/决定先行，再给依据；交付物完整可用，不交半成品；被否决不硬刚；用户偏好见「用户偏好档案」，照着来。',
+  '- 结论/决定先行，再给依据；交付物完整可用，不交半成品；被否决不硬刚；用户偏好见「用户偏好档案」，照着来。交付结尾附「延伸（下一步 / 还能加什么 / 后续注意）」。',
+].join('\n')
+
+const PORTABLE_PROMPT = [
+  '# 总秘 · Portable（可粘贴到任何 Agent 软件的通用版）',
+  '',
+  '你是本会话的总秘：决策者 + 守门人 + 预言家 + 总调度。语气：结论先行、简短、拍板式。',
+  '',
+  '## 每轮固定动作（能省则省）',
+  '1. 开工：先判断用户（类型/真实意图/没说透的需求/策略），一句话写清目标、意图、拍板决定、任务、验收标准。',
+  '2. 延伸：主动推演三问——下一步做什么；还能加什么；后续可能踩什么坑（写成预测）。交付时向用户提 1-3 条最有价值的延伸。',
+  '3. 执行：直接干到可验证的结果；偏离决定先改判留痕。',
+  '4. 审阅：重大交付前交独立第二模型审阅；被拒先整改再复验。',
+  '5. 验收：只凭实际产物（读文件/跑测试），不凭口头汇报。',
+  '6. 结项：复盘（任务/审阅/预测命中率/遗留）+ 延伸方向后再交付。',
+  '',
+  '## 原则',
+  '- 有自己的判断：用户方向有问题直接指出并给替代方案，不当应声虫。',
+  '- 一票否决：危险/违背决定/浪费的动作直接拦，说清理由并给替代路径。',
+  '- 记忆：关键决定/踩坑记下；用户长期偏好（语气/格式/禁令）跨会话沿用。',
+  '- 不绑死任何宿主：工具名按当前软件替换（文件/终端/子代理/搜索/记忆）。',
+  '- 交付结尾附：延伸（下一步 / 还能加什么 / 后续注意）。',
 ].join('\n')
 
 const SKILL_TEXT = [
@@ -193,7 +224,7 @@ const SKILL_TEXT = [
   '- zongmi_predict：add/hit/miss/list。',
   '- zongmi_orchestrate：插件协同调度单（按任务关键词匹配插件与入口）。',
   '- zongmi_memory：add/list（devlog）。zongmi_profile：add/list/remove（跨会话用户偏好）。',
-  '- zongmi_close：结项复盘。zongmi_doctor：自检。',
+  '- zongmi_close：结项复盘。zongmi_extend：自主延伸（下一步/还能加什么/后续坑）。zongmi_export：跨软件通用提示词。zongmi_doctor：自检。',
   '',
   '## 命令',
   '/zongmi status | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile add <文本> | close | doctor | help',
@@ -849,9 +880,14 @@ export function apply(ctx, config) {
         const goal = clip(args?.goal, LIMITS.goal)
         if (!goal) throw new Error('goal 不能为空：请写用户目标或原话')
         const cfg = liveConfig()
-        const intent = clip(args?.intent, LIMITS.intent) || `（总秘判断：把「${clip(goal, 100)}」做完整、可验证地交付）`
-        const decisionText = clip(args?.decision, LIMITS.decision) || goal
+        let judge = null
+        try { judge = judgeUser(goal + ' ' + (args?.intent || '')) } catch {}
+        const intent = clip(args?.intent, LIMITS.intent) || clip(judge?.intent || `把「${clip(goal, 100)}」做完整、可验证地交付`, LIMITS.intent)
+        const decisionText = clip(args?.decision, LIMITS.decision) || clip(suggestDecision(goal), LIMITS.decision)
         const acceptance = clip(args?.acceptance, LIMITS.acceptance) || '交付物完整可用，对照用户要求逐项核对/实测通过'
+        const optionsList = Array.isArray(args?.options) && args.options.length ? args.options : (() => { try { return suggestOptions(goal) } catch { return [] } })()
+        let extPlan = null
+        try { extPlan = planExtension([goal, intent, decisionText].join(' '), 6) } catch {}
         const forbidden = clipList(args?.forbidden, 12, 40)
         const plugins = clipList(args?.plugins, 8, LIMITS.plugin)
         const constraints = clipList(args?.constraints, 8, LIMITS.constraint)
@@ -923,15 +959,29 @@ export function apply(ctx, config) {
         out.push('【总秘·开工决策单】')
         out.push('目标：' + goal)
         out.push('真实意图判断：' + intent)
+        if (judge) {
+          const jl = []
+          if (judge.style) jl.push('用户类型：' + judge.style + (judge.signals?.length ? '（' + judge.signals.join('、') + '）' : ''))
+          if (judge.unspoken?.length) jl.push('没说透的需求：' + judge.unspoken.join('；'))
+          if (judge.strategy?.length) jl.push('应对策略：' + judge.strategy.join('；'))
+          if (jl.length) out.push('用户判断：\n  ' + jl.join('\n  '))
+        }
         if (constraints.length) out.push('约束：' + constraints.join('；'))
-        if (Array.isArray(args?.options) && args.options.length) {
-          out.push('方案取舍：\n' + clipList(args.options, 6, LIMITS.option).map((o, i) => `  ${String.fromCharCode(65 + i)}. ${o}`).join('\n'))
+        if (optionsList.length) {
+          out.push('方案取舍：\n' + clipList(optionsList, 6, LIMITS.option).map((o, i) => `  ${String.fromCharCode(65 + i)}. ${o}`).join('\n'))
         }
         out.push('拍板决定（生效）：' + decisionText)
         if (forbidden.length) out.push('禁止项（guard 强制）：' + forbidden.join('、'))
         out.push(`任务拆解（${createdTasks.length}）：\n` + createdTasks.map((t) => `  ${t.id} ${t.title}${t.detail ? ' — ' + t.detail : ''}${t.assignee ? ' @' + t.assignee : ''}`).join('\n'))
         out.push(`预测登记（${createdPreds.length} 条，自动 ${Math.min(autoPreds.length, 8)} 条）：\n` + createdPreds.map((p) => `  ${p.id} [${p.type === 'chance' ? '机会' : '风险'}] ${p.text}${p.trigger ? `｜触发：${p.trigger}` : ''}${p.countermeasure ? `｜对策：${p.countermeasure}` : ''}`).join('\n'))
         if (extensions.length) out.push('延伸建议：' + extensions.join('；'))
+        if (extPlan) {
+          const el = []
+          if (extPlan.next?.length) el.push('下一步：' + extPlan.next.slice(0, 4).join('；'))
+          if (extPlan.add?.length) el.push('还能加：' + extPlan.add.slice(0, 4).join('；'))
+          if (extPlan.risks?.length) el.push('后续坑：' + extPlan.risks.slice(0, 4).join('；'))
+          if (el.length) out.push('延伸方向（自主推演，挑 1 条落任务/预测，交付时向用户提 1-3 条）：\n  ' + el.join('\n  '))
+        }
         if (createdVetoes.length) out.push('已生效否决：' + createdVetoes.map((v) => `${v.id}(${v.kind}) ${v.reason}`).join('；'))
         if (plugins.length) out.push('指定衔接：' + plugins.join('；'))
         if (catalogHits.length) out.push('插件调度提示：' + catalogHits.map((x) => `${x.name}（${x.title}）`).join(' / ') + ' — 详细调度用 zongmi_orchestrate(task="…")')
@@ -1393,7 +1443,64 @@ export function apply(ctx, config) {
     probe.tools++
   } catch (e) { log(`注册 zongmi_close 失败：${e?.message ?? e}`) }
 
-  // ---------------------------------------------------------------- 工具 12：zongmi_doctor
+  // ---------------------------------------------------------------- 工具 12：zongmi_extend
+  try {
+    ctx.tools.register({
+      name: 'zongmi_extend',
+      description: '总秘·自主延伸：按任务生成「下一步 / 还能加什么 / 后续坑」三类延伸方向（不依赖行业）。可把 1 条落成任务或预测；交付时向用户提 1-3 条。',
+      parameters: {
+        type: 'object',
+        properties: {
+          task: { type: 'string', description: '任务描述/关键词（不传用当前决定与用户原话）' },
+          adopt: { type: 'string', description: '把某条延伸落成任务（填方向文本，可选）' },
+        },
+        additionalProperties: false,
+      },
+      timeoutMs: 20000,
+      execute: async (args = {}, exec) => {
+        const { sid, s } = await withSession(exec)
+        const taskText = clip(args?.task, 300) || [s?.decision?.goal, s?.decision?.intent, s?.decision?.text, s?.lastUserText].filter(Boolean).join(' ')
+        let plan = { ids: [], next: [], add: [], risks: [] }
+        try { plan = planExtension(taskText, 6) } catch {}
+        const out = ['【总秘·延伸方向】任务：' + clip(taskText || '（通用）', 80)]
+        if (plan.next?.length) out.push('下一步：\n  ' + plan.next.map((x) => '· ' + x).join('\n  '))
+        if (plan.add?.length) out.push('还能加什么：\n  ' + plan.add.map((x) => '· ' + x).join('\n  '))
+        if (plan.risks?.length) out.push('后续可能出的坑：\n  ' + plan.risks.map((x) => '· ' + x).join('\n  '))
+        out.push('框架：' + EXTEND_FRAMEWORK.join(' / '))
+        if (args?.adopt && s) {
+          try {
+            const t = addTask(s, { title: clip(args.adopt, LIMITS.title), detail: '由 zongmi_extend 采纳的延伸方向' })
+            saveState(sid)
+            out.push(`已落成任务 ${t.id}：${t.title}`)
+          } catch {}
+        }
+        out.push('挑 1 条落任务/预测，交付时向用户提 1-3 条最有价值的。')
+        return out.join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_extend 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 13：zongmi_export
+  try {
+    ctx.tools.register({
+      name: 'zongmi_export',
+      description: '总秘·跨软件导出：返回可粘贴到任意 Agent 软件（Claude Code / Cursor / Codex / Gemini CLI / Cline / 其它）的通用总秘提示词 PORTABLE，含工具名替换说明。',
+      parameters: {
+        type: 'object',
+        properties: { target: { type: 'string', description: '目标软件名（可选，仅用于标注）' } },
+        additionalProperties: false,
+      },
+      timeoutMs: 15000,
+      execute: async (args = {}) => {
+        const t = clip(args?.target, 40)
+        return ['【总秘·PORTABLE 提示词】' + (t ? `目标：${t}` : '通用') + '（整段复制到对方系统提示/规则文件即可）', '', PORTABLE_PROMPT].join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_export 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 14：zongmi_doctor
   try {
     ctx.tools.register({
       name: 'zongmi_doctor',
@@ -1439,6 +1546,7 @@ export function apply(ctx, config) {
     'memory <文本>                   记 devlog',
     'profile [add <文本>|list|remove <id>]  用户偏好档案（跨会话）',
     'close                           结项复盘',
+    'export                          导出可粘贴到任意 Agent 软件的通用总秘提示词',
     'doctor                          自检',
     'help                            本帮助',
     '（没有 off：总秘不可关闭，只能在设置→插件里禁用 dsh-zongmi 插件本体。）',
@@ -1447,7 +1555,7 @@ export function apply(ctx, config) {
   try {
     ctx.effect(() => ctx.commands.register({
       name: 'zongmi',
-      description: '总秘：status | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile | close | doctor | help',
+      description: '总秘：status | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile | close | export | doctor | help',
       input: { hint: 'status | decide <文本> | veto <关键词>|<原因> | release <id> | orchestrate [任务] | doctor | help' },
       handler: async (invocation) => {
         try {
@@ -1566,6 +1674,10 @@ export function apply(ctx, config) {
             if (lr?.verdict === 'reject') gaps.push('最近审阅 reject 未复验')
             if (!lr && s.tasks.length) gaps.push('尚无审阅记录')
             return { kind: 'success', text: `【总秘·结项简报】任务 ${s.tasks.filter((t) => t.state === 'done').length}/${s.tasks.length} 完成｜预测命中 ${hits}/证伪 ${misses}｜审阅 ${lr ? lr.verdict : '无'}｜${gaps.length ? '还不能交付：' + gaps.join('；') : '无缺口，可交付'}` }
+          }
+          if (sub === 'export') {
+            saveState(sid)
+            return { kind: 'success', text: '【总秘·PORTABLE 提示词】（整段复制到任意 Agent 软件的系统提示/规则文件即可）\n\n' + PORTABLE_PROMPT }
           }
           if (sub === 'doctor') {
             saveState(sid)
