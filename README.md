@@ -1,20 +1,36 @@
-# 总秘 · Maple Code 插件
+# 总秘 · ciyuan-zongmi
 
 给你这个会话加一个**能拍板、能动手、会挑毛病**的角色。
 
 它不是聊天机器人，也不写小作文。它每轮做五件事：**先听懂你 → 给判断和方案 → 直接干完 → 交前复核 → 给下一步**。
 
+同一个包，三个地方能用：**Maple Code（手机）**、**DSH / DSH-Go（电脑端）**、以及任何别的 AI 软件（用 `PORTABLE.md` 提示词）。
+
 ---
 
-## 30 秒上手
+## 30 秒上手（Maple Code）
 
-1. 在 Maple Code「设置 → 插件」里启用它（或用「导入插件包」导入 `zongmi-7.0.0-ciyuan.10.tar.gz`）。
+1. 下载 `ciyuan-zongmi-7.1.0-ciyuan.11.tgz`，在 Maple Code「设置 → 插件 → 导入插件包」里选它（也可以直接装 `plugin-entry.json` 那种手动方式，见下）。
 2. 重启 Maple Code。
 3. 正常说话就行，比如「把插件界面上的英文换成中文」。
 
-输入框上会出现一个 **总秘** 胶囊，点开是指挥台面板（当前方案、做到哪、拦下了什么）。
+输入框上会出现一个 **总秘** 胶囊（带任务进度），点开是指挥台面板（下一步、当前方案、做到哪、拦下了什么）。
 
 不用记命令。想手动指挥时，输入 `/zongmi` 再加子命令。
+
+---
+
+## 电脑端（DSH 0.3 / DSH 桌面 / DSH-Go）
+
+和 Maple Code 是同一份代码，电脑端只需要选对安装包：
+
+| 你用什么 | 下载哪个 | 怎么装 |
+|---|---|---|
+| Maple Code（手机） | `ciyuan-zongmi-7.1.0-ciyuan.11.tgz` | 设置 → 插件 → 导入插件包 |
+| DSH 桌面 / DSH CLI（电脑） | `ciyuan-zongmi-7.1.0-ciyuan.11-dsh.tgz` | 解压得到 `ciyuan-zongmi/`，运行里面的 `install-dsh.sh`，或手动拷到 `~/.dsh/plugins/ciyuan-zongmi` 再在 `cordis.yml` 加一条 `insert` |
+| 电脑端图省事（含 Windows 脚本 + 其它 AI 软件提示词） | `ciyuan-zongmi-7.1.0-ciyuan.11-pc.zip` | 解压后看 `README-电脑端.md`，双击/运行 `install-dsh.ps1`（Windows）或 `install-dsh.sh`（Mac/Linux） |
+
+电脑端（DSH）没有 `dshGo` 时总秘会自动把状态存在 `~/.dsh/ciyuan-zongmi/` 下，重启不丢；门禁、否决、红线照常生效，只是没有胶囊和面板（那是 Maple Code 的界面件）。
 
 ---
 
@@ -29,6 +45,7 @@
 | 事情可能黄 | 拍板前先倒推「最可能怎么失败」，给早期信号和对策 |
 | 大改动交付前 | 交第二个模型独立复核，不通过不交给你 |
 | 每轮结束 | 顺手给 1-3 条下一步建议 |
+| 模型忘了先开工 | 门禁拦一次提醒；它还硬闯就直接替你补一张最小开工单，不会卡死 |
 
 ### 权限：执行权 + 操作权
 
@@ -46,15 +63,7 @@
 
 ---
 
-## 安装（给朋友）
-
-### 方式一：导入插件包（推荐）
-
-1. 下载 `zongmi-7.0.0-ciyuan.10.tar.gz`（或 `.zip`）。
-2. Maple Code → 设置 → 插件 → **导入插件包** → 选这个文件。
-3. 重启 Maple Code。
-
-### 方式二：手动放
+## 安装（Maple Code 手动放）
 
 1. 解压后得到一堆文件（`index.js`、`package.json`、`lib/`、`adapters/`…），把它们放进 Maple Code 的插件包目录，目录名用插件自己的 ID：
 
@@ -69,8 +78,8 @@
      "directory": "8757edfa-9b04-4de9-bd2f-bc59c8972a0a",
      "active": true,
      "local": true,
-     "name": "dsh-zongmi",
-     "version": "7.0.0-ciyuan.10",
+     "name": "ciyuan-zongmi",
+     "version": "7.1.0-ciyuan.11",
      "settings": { "authority": "full" }
    }
    ```
@@ -87,7 +96,7 @@
 
 | 命令 | 作用 |
 |---|---|
-| `status` | 看当前：定下的方案、任务进度、拦下的操作、最近复核 |
+| `status` | 看当前：下一步该干嘛、定下的方案、任务进度、拦下的操作、最近复核 |
 | `brief <目标>` | 记下目标，让助手先开工（一般不需要手动用） |
 | `decide <文本>` | 你直接拍板，覆盖当前方案 |
 | `veto <关键词>\|<原因>` | 禁止某类操作（含该关键词的工具调用会被拦下） |
@@ -104,7 +113,7 @@
 | `close` | 收尾检查：能不能交付 |
 | `export` | 导出通用提示词，贴到别的 AI 软件用 |
 | `authority` / `grant` / `revoke` | 权限查看 / 授予 / 收回 |
-| `doctor` | 自检：各部件是否正常 |
+| `doctor` | 自检：各部件是否正常（含宿主与存储类型） |
 | `help` | 全部命令 |
 
 `/zongmi off` 无效——它在本会话里关不掉，只能在设置里禁用或卸载插件。
@@ -115,8 +124,8 @@
 
 | 工具 | 一句话 |
 |---|---|
-| `zongmi_brief` | 开工单：听懂你、给判断、定方案、列任务、说清做完的标准 |
-| `zongmi_status` | 当前状态 |
+| `zongmi_brief` | 开工单：听懂你、给判断、定方案、列任务、说清做完的标准（goal 可省，默认用你上一句话） |
+| `zongmi_status` | 当前状态（第一行就是「下一步」） |
 | `zongmi_decide` | 改方案（留痕） |
 | `zongmi_veto` | 拦操作 / 解除拦操作 |
 | `zongmi_task` | 任务清单与验收（只凭实际产物） |
@@ -136,8 +145,8 @@
 
 ## 常见问题
 
-**Q：文件名里的 dsh 是什么？**
-A：Maple Code 插件系统的统一前缀（类似 Android 的 `com.`），`dsh-master`、`dsh-advisor`、`dsh-context` 都一样，不是笔误。发给你朋友的安装包叫 `zongmi-*`，解压后直接是插件文件，不需要手动建文件夹。
+**Q：为什么仓库叫 ciyuan-zongmi？**
+A：`ciyuan` 是这次重做的一版（自用版分支），功能上就是总秘。早期包名 `dsh-zongmi` / `zongmi-*` 已作废，新包一律 `ciyuan-zongmi-*`。
 
 **Q：插件列表里为什么有两个跟总秘有关的条目？**
 A：一个是插件本体（面板 + 胶囊 + 工具）；另一个是它自带的速查技能「总秘速查」，只是一张给模型查工具用法的表，不参与运行。
@@ -147,6 +156,9 @@ A：不会。总秘不调用它们、不依赖它们；它们开着，各走各�
 
 **Q：它会不会自作主张把我的东西改坏？**
 A：默认会动手（这是给它的权限）。但根级删除、格式化、刷机分区这类不可逆操作有硬红线拦截；你也可以 `/zongmi revoke` 收回权限，或用 `/zongmi veto <关键词>` 禁止某类操作。
+
+**Q：DSH 上没有胶囊/面板？**
+A：胶囊与面板是 Maple Code 的界面件（`dshGo`）。在 DSH 电脑端，总秘的工具、门禁、否决、红线、命令（`/zongmi`）都正常；状态会存到 `~/.dsh/ciyuan-zongmi/`。
 
 **Q：放在别的 AI 软件里能用吗？**
 A：能。`PORTABLE.md` 是通用版提示词，`adapters/` 里给了 Claude Code、Cursor、Codex、Gemini CLI、Cline、Windsurf 各自该放哪个文件。
@@ -161,7 +173,8 @@ A：能。`PORTABLE.md` 是通用版提示词，`adapters/` 里给了 Claude Cod
 | `DESIGN.md` | 维护者：结构与设计原则 |
 | `PORTABLE.md` | 复制到别的 AI 软件用的通用提示词 |
 | `adapters/` | 各 AI 软件的接入位置 |
-| `install.sh` | 一键拷贝脚本 |
+| `install.sh` | Maple Code 一键拷贝脚本 |
+| `install-dsh.sh` / `install-dsh.ps1` / `README-电脑端.md` | DSH 电脑端安装脚本与说明（在 `-dsh.tgz` / `-pc.zip` 里） |
 | `index.js` / `lib/` | 插件本体 |
 
 ---

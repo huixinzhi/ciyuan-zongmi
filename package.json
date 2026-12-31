@@ -1,10 +1,11 @@
 {
-  "name": "dsh-zongmi",
-  "version": "7.0.0-ciyuan.10",
-  "description": "总秘（dsh-zongmi）：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；执行权 + 操作权全授。",
+  "name": "ciyuan-zongmi",
+  "version": "7.1.0-ciyuan.11",
+  "description": "总秘（ciyuan-zongmi）：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；Maple Code / DSH 双宿主，执行权 + 操作权全授。",
   "keywords": [
     "dsh-plugin",
     "dsh",
+    "deepseek-harness",
     "zongmi",
     "总秘",
     "advisor",
@@ -40,14 +41,14 @@
   },
   "dshGo": {
     "v": 1,
-    "title": "总秘 · dsh-zongmi",
+    "title": "总秘 · ciyuan-zongmi",
     "capabilities": [
       "before-send"
     ],
     "contributes": {
       "panels": [
         {
-          "id": "dsh-zongmi",
+          "id": "ciyuan-zongmi",
           "title": "总秘",
           "placement": [
             "session.tab",
@@ -61,21 +62,21 @@
           "id": "strip",
           "icon": "sparkle",
           "text": "总秘",
-          "panel": "dsh-zongmi"
+          "panel": "ciyuan-zongmi"
         }
       ]
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "*",
-    "@deepseek-ai/schemastery": "*"
+    "@deepseek-ai/cordis": "*"
   },
-  "homepage": "https://github.com/huixinzhi/dsh-zongmi",
+  "homepage": "https://github.com/huixinzhi/ciyuan-zongmi",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/huixinzhi/dsh-zongmi.git"
+    "url": "git+https://github.com/huixinzhi/ciyuan-zongmi.git"
   },
   "engines": {
+    "node": ">=20",
     "dsh": ">=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0"
   }
 }

@@ -1,4 +1,4 @@
-# 总秘（dsh-zongmi）· 设计
+# 总秘（ciyuan-zongmi）· 设计
 
 ## 一句话
 
@@ -21,6 +21,24 @@
 - 其他：`zongmi_orchestrate`（插件调度）、`zongmi_memory`、`zongmi_profile`、`zongmi_export`、`zongmi_close`
 
 ## 版本记录
+
+### 7.1.0-ciyuan.11：改名 ciyuan-zongmi + DSH 电脑端 + 体验升级
+
+- **改名**：仓库、包名、技能、面板 id、存储命名空间全部去掉 `dsh-` 前缀 → `ciyuan-zongmi`
+- **DSH 0.3 电脑端适配**：
+  - 门禁/操作权/红线集补上 DSH 工具名（`bash` `pwsh` `write` `edit` `apply_patch` `web_fetch` `subagent_fork` `run_code` …）
+  - 没有 `dshGo` 时状态改存本地文件 `~/.dsh/ciyuan-zongmi/`（重启不丢），`doctor` 显示宿主与存储类型
+  - `commands` 从顶层 inject 改成 `ctx.inject(['commands'], …)` 局部注入，`/zongmi` 兼容两种 handler 签名（Maple Code 的 invocation 对象 / DSH 字符串+ctx）
+  - 配置改用标准 `~standard.validate` 且空对象不再覆盖默认值
+  - 去掉 `@deepseek-ai/schemastery` peer 依赖；新增 `engines.node >= 20`
+- **体验升级**：
+  - 门禁不死锁：模型第一次被门禁提醒后还硬闯（第 2 次）→ 自动补一张最小开工单并放行
+  - `zongmi_brief` 的 `goal` 可省（默认用用户最近一句话）
+  - 状态/面板新增「下一步」提示（`nextHint`），胶囊显示任务进度（在办 1/3）
+  - 面板/状态里「拦下 → 下一步该干什么」一句话直达（如 `/zongmi release V1`）
+- **发布物**：`ciyuan-zongmi-<ver>.tgz`（Maple Code 导入）、`-dsh.tgz`（DSH 电脑端）、`-pc.zip`（电脑端整套 + Windows/Linux/Mac 脚本）
+- 发布前清理：删除 142 个已退出的 runtime 目录、proot /tmp 临时文件、workspace 旧备份与旧包
+
 
 ### 7.0.0-ciyuan.10：DSH 0.3 兼容修复（实机排查）
 

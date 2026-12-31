@@ -1,11 +1,12 @@
-// dsh-zongmi — Maple Code (dsh-go) 总秘插件（7.0.0-ciyuan.10）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；7.1.0-ciyuan.11）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
 
 import { randomUUID } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { homedir } from 'node:os'
 import {
   suggestPredictions, matchRedline, REDLINE_TOOLS, matchDangerWord,
   suggestDecision, suggestOptions, planExtension, decidePolicy,
@@ -13,11 +14,11 @@ import {
 } from './lib/playbook.mjs'
 import { PLUGIN_CATALOG, matchCatalog, formatOrchestration } from './lib/catalog.mjs'
 
-export const name = 'dsh-zongmi'
-export const inject = ['tools', 'systemPrompt', 'commands']
+export const name = 'ciyuan-zongmi'
+export const inject = ['tools', 'systemPrompt']
 
-const NS = 'dsh-zongmi'
-const PANEL_ID = 'dsh-zongmi'
+const NS = 'ciyuan-zongmi'
+const PANEL_ID = 'ciyuan-zongmi'
 const PACKAGES_DIR = '/root/.maple-plugins/packages'
 const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto', authority: 'full' }
 const CONFIG_KEYS = ['reviewEverySteps', 'reviewer', 'instructions', 'autoExtend', 'redline', 'autonomy', 'authority']
@@ -27,7 +28,7 @@ const CONFIG_KEYS = ['reviewEverySteps', 'reviewer', 'instructions', 'autoExtend
 export const Config = {
   '~standard': {
     version: 1,
-    vendor: 'dsh-zongmi',
+    vendor: 'ciyuan-zongmi',
     validate(input) {
       const raw = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
       const value = {}
@@ -54,12 +55,16 @@ const LIMITS = {
 
 // 受总秘开工门禁约束的高影响工具（只读/查询类不拦；总管/顾问的工具不拦）
 const GATED = new Set([
+  // Maple Code 工具名
   'terminal', 'terminal_job', 'write_file', 'edit_file', 'subagent',
   'fetch_url', 'web_search', 'browser_use', 'generate_image',
+  // DSH 0.3 工具名（电脑端 / dsh web / 桌面版）
+  'bash', 'pwsh', 'write', 'edit', 'apply_patch', 'web_fetch',
+  'subagent_fork', 'run_code', 'workflow', 'ralph', 'terminal_send', 'terminal_read', 'terminal_signal',
 ])
 
 // 操作权（改文件/跑命令）覆盖的工具
-const OPERATE_TOOLS = new Set(['terminal', 'terminal_job', 'write_file', 'edit_file'])
+const OPERATE_TOOLS = new Set(['terminal', 'terminal_job', 'write_file', 'edit_file', 'bash', 'pwsh', 'write', 'edit', 'apply_patch', 'terminal_send'])
 
 const GATE_MSG =
   '【总秘开工】先调 zongmi_brief（goal=用户原话，一次就够，其余自动补全）。' +
@@ -69,10 +74,14 @@ const GATE_REASON =
   '【总秘开工门禁】本会话还没登记开工。先调用 zongmi_brief（goal 必填）再重试本工具。' +
   '总秘已获执行权与操作权：brief 后直接干，不用再问。'
 
+const autoGateMsg = (decision, taskId) =>
+  `【总秘开工】已自动记下开工单：拍板「${clip(decision, 80)}」${taskId ? `，任务 ${taskId}` : ''}。` +
+  '先调 zongmi_brief（goal=用户原话）补全判断与验收标准再重试本工具；也可以直接重试（门禁已开）。'
+
 const ROLE_PROMPT = [
-  '# 总秘（dsh-zongmi）— 决策与协调中枢',
+  '# 总秘（ciyuan-zongmi）— 决策与协调中枢',
   '',
-  '总秘模式自动生效、没有关闭命令（/zongmi off 无效）；停用只能在 Maple Code 设置→插件里禁用/卸载 dsh-zongmi。',
+  '总秘模式自动生效、没有关闭命令（/zongmi off 无效）；停用只能在 Maple Code 设置→插件里禁用/卸载 ciyuan-zongmi。',
   '',
   '## 总秘是能力，不是文员',
   '- 六种能力：判断（读懂话外之音）· 拍板（给结论并担责）· 否决（该拦就拦）· 预判（提前想坑）· 延伸（想远一步）· 调度（把手里的牌打好）。',
@@ -154,7 +163,7 @@ const SKILL_TEXT = [
   '## 命令',
   '/zongmi status | brief <目标> | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | close | memory <文本> | profile add <文本>|list | understand [原话] | tradeoff a|b|c | premortem [事] | reframe [事] | export | doctor | help',
   '权限：/zongmi authority | grant [exec|operate] | revoke [exec|operate]（默认已全授执行权与操作权）',
-  '（没有 off：总秘不可关闭，只能在设置→插件里禁用 dsh-zongmi 本体。）',
+  '（没有 off：总秘不可关闭，只能在设置→插件里禁用 ciyuan-zongmi 本体。）',
 ].join('\n')
 
 const clip = (value, max) => {
@@ -240,17 +249,42 @@ export function apply(ctx, config) {
     try { dshGoService = ctx.get('dshGo') || null } catch {}
     return dshGoService
   }
-  const getStorage = () => {
-    try { return getDshGo()?.storage } catch { return undefined }
+  // DSH 0.3 等没有 dshGo.storage 的宿主：退回本地文件存储，状态重启不丢
+  let fsStore
+  const fileStoreOf = () => {
+    if (fsStore !== undefined) return fsStore || undefined
+    fsStore = null
+    try {
+      const base = process.env.DSH_HOME || join(homedir(), '.dsh')
+      const dir = join(base, 'ciyuan-zongmi')
+      mkdirSync(dir, { recursive: true })
+      const safeKey = (k) => String(k).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100)
+      const read = (key) => { try { return JSON.parse(readFileSync(join(dir, safeKey(key) + '.json'), 'utf8')) } catch { return undefined } }
+      const write = (key, val) => { try { writeFileSync(join(dir, safeKey(key) + '.json'), JSON.stringify(val)) } catch {} }
+      fsStore = {
+        kind: 'file', dir,
+        get: async (key) => read(key),
+        set: async (key, val) => write(key, val),
+        session: (sid) => ({
+          get: async (key) => read('s_' + sid + '__' + key),
+          set: async (key, val) => write('s_' + sid + '__' + key, val),
+        }),
+      }
+    } catch { fsStore = null }
+    return fsStore || undefined
   }
-  const log = (msg) => { try { ctx.logger?.warn?.(`[dsh-zongmi] ${msg}`) } catch {} }
+  const getStorage = () => {
+    try { const st = getDshGo()?.storage; if (st) return st } catch {}
+    return fileStoreOf()
+  }
+  const log = (msg) => { try { ctx.logger?.warn?.(`[ciyuan-zongmi] ${msg}`) } catch {} }
 
   const probe = {
     guardInstalled: false, guardCalls: 0, guardDenied: 0,
     preStepRegistered: false, preStepCalls: 0, preStepInjected: 0,
     sessionEventRegistered: false, sessionEvents: 0,
     beforeSendRegistered: false, beforeSendFired: 0,
-    resultHook: false, tools: 0, panel: false, strip: false, skill: false,
+    resultHook: false, tools: 0, panel: false, strip: false, skill: false, autoBoots: 0,
     dynamicPackages: null, lastError: '',
   }
   const cache = new Map()
@@ -272,7 +306,7 @@ export function apply(ctx, config) {
     // Maple Code：设置页改完即时生效（ctx.settings）；DSH 0.3 没有这个服务时自动跳过
     try {
       const live = ctx.settings?.get?.(NS)
-      if (live && typeof live === 'object') return normCfg(live)
+      if (live && typeof live === 'object' && CONFIG_KEYS.some((k) => live[k] !== undefined)) return normCfg(live)
     } catch {}
     try {
       const root = config && typeof config.get === 'function' ? config.get() : config
@@ -289,10 +323,20 @@ export function apply(ctx, config) {
     }, 200)
     try { notifyTimer.unref?.() } catch {}
   }
+  // 让宿主把胶囊/面板的 feed 标成 stale：客户端（Maple Code）下一轮拉取时就会重新取数
+  const pokeFeeds = (sid) => {
+    try {
+      const svc = getDshGo()
+      if (!svc || typeof svc.refresh !== 'function') return
+      const scope = sid ? { sessionId: sid } : {}
+      svc.refresh('strip', scope)
+      svc.refresh(PANEL_ID, scope)
+    } catch {}
+  }
 
   function makeEmptyState() {
     return {
-      v: 2, _loaded: true, createdAt: nowIso(), bootstrapped: false,
+      v: 2, _loaded: true, createdAt: nowIso(), bootstrapped: false, gateHits: 0,
       turns: 0, lastTurnAt: 0,
       decision: null, amends: 0,
       tasks: [], nextTask: 1,
@@ -314,6 +358,7 @@ export function apply(ctx, config) {
     const out = base
     out.createdAt = typeof raw.createdAt === 'string' ? raw.createdAt : base.createdAt
     out.bootstrapped = raw.bootstrapped === true
+    out.gateHits = num(raw.gateHits, 0)
     out.turns = num(raw.turns, 0)
     out.lastTurnAt = num(raw.lastTurnAt, 0)
     out.amends = num(raw.amends, 0)
@@ -438,6 +483,7 @@ export function apply(ctx, config) {
       }
       s._loaded = true
       notify()
+      pokeFeeds(sid)
       return s
     })()
     loadPromises.set(sid, p)
@@ -480,6 +526,7 @@ export function apply(ctx, config) {
       } catch (e) { log(`保存会话状态失败：${e?.message ?? e}`) }
     }).catch(() => {})
     notify()
+    pokeFeeds(sid)
     return saveChain
   }
 
@@ -557,6 +604,12 @@ export function apply(ctx, config) {
           if (!s.bootstrapped && GATED.has(exec.name)) {
             probe.guardDenied++
             s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
+            s.gateHits = (s.gateHits || 0) + 1
+            // 第一次照常门禁；模型硬闯第二次 → 自动补一张开工单再放行，避免卡死
+            if (s.gateHits >= 2) {
+              const boot = autoBootstrap(s, sid)
+              if (boot) return { reason: autoGateMsg(boot.decision, boot.taskId) }
+            }
             return { reason: GATE_REASON }
           }
           for (const v of s.vetoes) {
@@ -639,7 +692,7 @@ export function apply(ctx, config) {
           probe.preStepInjected++
         }
         if (!text) return decision
-        const msg = { id: 'zongmi-' + randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'dsh-zongmi-reminder', form: 'snapshot' } }
+        const msg = { id: 'zongmi-' + randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'ciyuan-zongmi-reminder', form: 'snapshot' } }
         return { ...decision, messages: [...decision.messages, msg] }
       } catch { return decision }
     })
@@ -779,6 +832,34 @@ export function apply(ctx, config) {
     return { sid, s }
   }
 
+  // 自动开工：模型没先调 brief 就动手时，guard 里同步补一张最小开工单，避免卡死
+  function autoBootstrap(s, sid) {
+    try {
+      if (!s || s.bootstrapped) return null
+      const goal = clip(s.lastUserText || s.pendingUserText || '', LIMITS.goal) || '（未记录原话）'
+      const decisionText = (s.decision?.status === 'active' && s.decision.text)
+        ? s.decision.text
+        : clip(suggestDecision(goal), LIMITS.decision)
+      if (!s.decision || s.decision.status !== 'active') {
+        s.decision = {
+          at: nowIso(), text: decisionText, goal,
+          intent: `把「${clip(goal, 80)}」做完、做对，结果能直接用`,
+          acceptance: '对照用户原话逐条核对，实测/回读通过，交付物能直接用',
+          forbidden: [], status: 'active', source: 'auto',
+        }
+      }
+      let task = s.tasks.find((t) => t.state !== 'done')
+      if (!task) {
+        try { task = addTask(s, { title: '执行：' + clip(goal, 40), detail: '按定下的方案做完并自验；交付前 zongmi_review → zongmi_close' }) } catch {}
+      }
+      s.bootstrapped = true
+      probe.autoBoots++
+      pushEvent(s, 'brief', `自动开工：${clip(decisionText, 60)}`)
+      if (sid) saveState(sid)
+      return { decision: decisionText, taskId: task ? task.id : '' }
+    } catch { return null }
+  }
+
   // 权限：执行权 + 操作权（用户已授予；/zongmi grant|revoke 可调）
   function authOf(s, cfg) {
     const c = cfg || liveConfig()
@@ -898,6 +979,20 @@ export function apply(ctx, config) {
   }
   function openTasks(s) { return (s?.tasks || []).filter((t) => t.state !== 'done') }
 
+  function nextHint(s) {
+    if (!s || !s._loaded) return '发一句话就开工'
+    const active = (s.vetoes || []).filter((v) => v.status === 'active')
+    if (active.length) return `先处理拦下的操作 ${active[0].id}：/zongmi release ${active[0].id} 或让总秘换做法`
+    const lr = (s.reviews || [])[s.reviews.length - 1]
+    if (lr?.verdict === 'reject') return '复核被打回：整改后 zongmi_review(record) 复验'
+    const open = (s.tasks || []).filter((t) => t.state !== 'done')
+    if (open.length) return `接着做 ${open[0].id} ${clip(open[0].title, 24)}（${STATE_LABEL[open[0].state]}）`
+    if (s.tasks?.length && !lr) return '都做完了：zongmi_review 独立复核 → zongmi_close 交付'
+    if (s.tasks?.length) return '可 zongmi_close 结项交付'
+    if (!s.bootstrapped) return '直接用大白话提需求：先复述、再判断、再动手'
+    return '等你说下一步'
+  }
+
   function statusText(sid, s) {
     if (!s) return '【总秘状态】当前没有会话状态。'
     const done = s.tasks.filter((t) => t.state === 'done').length
@@ -905,6 +1000,7 @@ export function apply(ctx, config) {
     const activeVetoes = s.vetoes.filter((v) => v.status === 'active')
     const lastReview = s.reviews[s.reviews.length - 1]
     const out = ['【总秘状态】' + (s.bootstrapped ? '已开工' : '在线（还没开工）') + `｜第 ${s.turns} 轮`]
+    out.push('下一步：' + nextHint(s))
     out.push('定下的方案：' + decisionLine(s))
     out.push('权限：' + authLine(s))
     if (s.tasks.length) out.push(`任务：做完 ${done}/${s.tasks.length}` + (open.length ? '｜没做完：' + open.slice(-6).map((t) => `${t.id} ${STATE_LABEL[t.state]} ${t.title}`).join('；') : '｜全部做完'))
@@ -942,7 +1038,7 @@ export function apply(ctx, config) {
       parameters: {
         type: 'object',
         properties: {
-          goal: { type: 'string', description: '用户目标/原话（必填，≤400 字）' },
+          goal: { type: 'string', description: '用户目标/原话（可省：缺省用你最近一条消息，≤400 字）' },
           intent: { type: 'string', description: '我的判断：真正要什么、哪里没说透（≤300 字）' },
           decision: { type: 'string', description: '拍板（一句话；不传自动给）' },
           options: { type: 'array', items: { type: 'string' }, description: '方案取舍（推荐放第一，≤6 条）' },
@@ -952,7 +1048,6 @@ export function apply(ctx, config) {
           plugins: { type: 'array', items: { type: 'string' }, description: '要衔接的插件/工具/技能名（可选）' },
           vetoes: { type: 'array', description: '随单生效的一票否决（可选）', items: { type: 'object', properties: { tool: { type: 'array', items: { type: 'string' } }, match: { type: 'array', items: { type: 'string' } }, reason: { type: 'string' }, kind: { type: 'string', enum: ['soft', 'hard'] } }, required: ['reason'] } },
         },
-        required: ['goal'],
         additionalProperties: false,
       },
       output: TOOL_OUTPUT,
@@ -960,8 +1055,8 @@ export function apply(ctx, config) {
       execute: async (args = {}, exec) => {
         const { sid, s } = await withSession(exec, { register: true })
         if (!s) throw new Error('当前没有会话 ID，无法登记开工')
-        const goal = clip(args?.goal, LIMITS.goal)
-        if (!goal) throw new Error('goal 不能为空：请写用户目标或原话')
+        const goal = clip(args?.goal, LIMITS.goal) || clip(s.lastUserText || '', LIMITS.goal)
+        if (!goal) throw new Error('goal 不能为空：请写用户目标或原话（也读不到你上一条消息，手动传 goal）')
         const cfg = liveConfig()
         const intent = clip(args?.intent, LIMITS.intent) || `把「${clip(goal, 80)}」做完、做对，结果能直接用`
         const decisionText = clip(args?.decision, LIMITS.decision) || clip(suggestDecision(goal), LIMITS.decision)
@@ -1022,7 +1117,7 @@ export function apply(ctx, config) {
         saveState(sid)
 
         let catalogHits = []
-        try { catalogHits = matchCatalog([goal, intent, decisionText, plugins.join(' ')].join(' ')).filter((x) => x.name !== 'dsh-zongmi').slice(0, 3) } catch {}
+        try { catalogHits = matchCatalog([goal, intent, decisionText, plugins.join(' ')].join(' ')).filter((x) => x.name !== 'ciyuan-zongmi').slice(0, 3) } catch {}
 
         const out = []
         out.push('【总秘·开工单】')
@@ -1644,13 +1739,14 @@ export function apply(ctx, config) {
           `session/event：${probe.sessionEventRegistered ? '已注册' : '未注册'}（收到 ${probe.sessionEvents}）`,
           `before-send：${probe.beforeSendRegistered ? '已注册' : '未注册'}（触发 ${probe.beforeSendFired}）`,
           `工具 ${probe.tools} 个 · 面板 ${probe.panel ? '✓' : '✗'} · 胶囊 ${probe.strip ? '✓' : '✗'} · 技能 ${probe.skill ? '✓' : '✗'}`,
-          `存储：${getStorage() ? '可用' : '不可用'} · 缓存会话 ${cache.size} · 主会话 ${mainSessions.size} · 动态目录 ${extra.length} 个额外包`,
+          `宿主：${getDshGo() ? 'Maple Code（dshGo）' : 'DSH / 其他（无 dshGo）'} · 存储：${getDshGo()?.storage ? 'dshGo 存储' : (fileStoreOf() ? '本地文件 ' + fileStoreOf().dir : '不可用（仅内存）')}`,
+          `缓存会话 ${cache.size} · 主会话 ${mainSessions.size} · 动态目录 ${extra.length} 个额外包 · 自动开工 ${probe.autoBoots} 次`,
           `配置：复核每 ${cfg.reviewEverySteps} 轮 · 复核者 ${cfg.reviewer} · 自动延伸${cfg.autoExtend ? '开' : '关'} · 红线${cfg.redline ? '开' : '关'} · 决策权 ${cfg.autonomy} · 权限 ${cfg.authority}`,
         ]
         if (s) lines.push(`本会话：开工${s.bootstrapped ? '是' : '否'} · 任务 ${s.tasks.length} · 拦下 ${s.vetoes.filter((v) => v.status === 'active').length} · 预测 ${s.predictions.length} · 复核 ${s.reviews.length} · 存储≈${stateBytes(s)} 字节`)
         try { lines.push(`全局：偏好 ${profile.prefs.length} 条`) } catch {}
         if (probe.lastError) lines.push('最近错误：' + clip(probe.lastError, 200))
-        lines.push('总秘不可关闭：要停用只能在 Maple Code 设置→插件里禁用/卸载 dsh-zongmi 插件本体。')
+        lines.push('总秘不可关闭：要停用只能在 Maple Code 设置→插件里禁用/卸载 ciyuan-zongmi 插件本体。')
         return lines.join('\n')
       },
     })
@@ -1681,24 +1777,28 @@ export function apply(ctx, config) {
     'revoke [exec|operate]           收回总秘执行权/操作权（收回后动手前先请示）',
     'doctor                          自检',
     'help                            本帮助',
-    '（没有 off：总秘不可关闭，只能在设置→插件里禁用 dsh-zongmi 插件本体。）',
+    '（没有 off：总秘不可关闭，只能在设置→插件里禁用 ciyuan-zongmi 插件本体。）',
   ].join('\n')
 
   try {
-    ctx.effect(() => ctx.commands.register({
+    ctx.inject(['commands'], (cmdCtx) => {
+    try {
+    cmdCtx.effect(() => cmdCtx.commands.register({
       name: 'zongmi',
       description: '总秘：status | brief | decide <文本> | veto <关键词>|<原因> | release <id> | predict <文本> | orchestrate [任务] | review | close | memory <文本> | profile | understand | tradeoff | premortem | reframe | export | authority | grant | revoke | doctor | help',
       input: { hint: 'status | decide <文本> | veto <关键词>|<原因> | release <id> | doctor | help' },
-      handler: async (invocation) => {
+      handler: async (invocation, extra) => {
         try {
-          const sid = invocation?.agent?.session?.id || invocation?.agent?.id || invocation?.session?.id || invocation?.scope?.sessionId || ''
-          const raw = String(invocation?.rawInput ?? '').trim()
+          const inv = typeof invocation === 'string' ? { rawInput: invocation } : (invocation && typeof invocation === 'object' ? invocation : {})
+          const sid = inv?.agent?.session?.id || inv?.agent?.id || inv?.session?.id || inv?.scope?.sessionId
+            || extra?.agent?.session?.id || extra?.session?.id || extra?.scope?.sessionId || ''
+          const raw = String(inv.rawInput ?? inv.input ?? inv.args ?? inv.text ?? '').trim()
           const m = /^(\S*)\s*([\s\S]*)$/.exec(raw) || []
           const sub = (m[1] || 'status').toLowerCase()
           const arg = (m[2] || '').trim()
           if (sub === 'help') return { kind: 'success', text: HELP_TEXT }
           if (sub === 'off' || sub === 'disable' || sub === 'stop' || sub === 'close-plugin') {
-            return { kind: 'error', text: '总秘不可关闭：没有关闭命令（/zongmi off 无效），也不会被模型在本会话关掉。唯一停用方式：在 Maple Code「设置→插件」里禁用或卸载 dsh-zongmi 插件本体。' }
+            return { kind: 'error', text: '总秘不可关闭：没有关闭命令（/zongmi off 无效），也不会被模型在本会话关掉。唯一停用方式：在 Maple Code「设置→插件」里禁用或卸载 ciyuan-zongmi 插件本体。' }
           }
           if (!sid) return { kind: 'error', text: '当前没有会话，无法执行总秘命令。' }
           mainSessions.add(sid)
@@ -1864,6 +1964,8 @@ export function apply(ctx, config) {
         }
       },
     }))
+    } catch (e) { log(`命令注册失败：${e?.message ?? e}`) }
+    })
   } catch (e) { log(`命令注册失败：${e?.message ?? e}`) }
 
   // ---------------------------------------------------------------- 原生面板「总秘」
@@ -1901,6 +2003,7 @@ export function apply(ctx, config) {
 
     blocks.push({ type: 'text', tone: 'muted', text: `总秘 · ${s.bootstrapped ? '在办' : '在线'}｜第 ${s.turns} 轮` })
     try { blocks.push({ type: 'text', tone: 'muted', text: `权限：${authLine(s)}` }) } catch {}
+    try { blocks.push({ type: 'text', text: `下一步：${nextHint(s)}` }) } catch {}
     if (s.decision?.status === 'active') {
       blocks.push({ type: 'text', text: `定下的方案：${clip(s.decision.text, 120)}` })
       if (s.decision.acceptance) blocks.push({ type: 'text', tone: 'muted', text: '做完的标准：' + clip(s.decision.acceptance, 90) })
@@ -2001,9 +2104,12 @@ export function apply(ctx, config) {
     const active = s.vetoes.filter((v) => v.status === 'active')
     if (active.length) return { text: `总秘 拦下${active.length}个操作`, tone: active.some((v) => v.kind === 'hard') ? 'bad' : 'warn' }
     const lr = s.reviews[s.reviews.length - 1]
-    if (lr && lr.verdict === 'reject') return { text: '总秘 被打回了', tone: 'warn' }
+    if (lr && lr.verdict === 'reject') return { text: '总秘 被打回 待整改', tone: 'warn' }
     const open = s.tasks.filter((t) => t.state !== 'done').length
-    if (open) return { text: `总秘 在办${open}件事`, tone: 'info' }
+    if (open) {
+      const done = s.tasks.length - open
+      return { text: `总秘 在办 ${done}/${s.tasks.length}`, tone: 'info' }
+    }
     if (s.reading?.vague) return { text: '总秘 先跟你对下意思', tone: 'info' }
     if (s.decision?.status === 'active') return { text: '总秘 按方案在做', tone: 'good' }
     return { text: '总秘 在线', tone: 'muted' }
@@ -2038,7 +2144,7 @@ export function apply(ctx, config) {
     const skills = ctx.get?.('skills')
     if (skills && typeof skills.register === 'function') {
       ctx.effect(() => skills.register({
-        name: 'dsh-zongmi-skill',
+        name: 'ciyuan-zongmi-skill',
         description: '总秘速查：工具与命令的简表（给模型查用法用）。',
         content: SKILL_TEXT,
       }))
