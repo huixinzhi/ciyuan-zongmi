@@ -97,4 +97,4 @@ A：本会话里关不掉（`/zongmi off` 无效）；停用只能在 Maple Code
 
 ## 许可
 
-MIT
+MIT © 2026 huixinzhi（作者：huixinzhi · github.com/huixinzhi）
