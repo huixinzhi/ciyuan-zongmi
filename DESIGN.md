@@ -22,6 +22,14 @@
 
 ## 版本记录
 
+### 7.1.0-ciyuan.12：npm pack 打包，修 dshGo「从本地导入」报「请选择由 npm pack 生成的 .tgz 插件包」
+
+- 发布 tgz 改用 `npm pack` 产物（tar 条目 mtime 固定 1985-10-26、无目录条目、npm 条目顺序）。DSH-Go App（`io.github.ccch1mneyyy.dsh_app`）的「从本地导入」按 Dart 侧校验只认这种；手工 `tar czf` 的包（带目录条目、当前 mtime）会被拒
+- `package.json` 的 `files` 增补 `README-电脑端.md`、`install.sh`、`install-dsh.sh`、`install-dsh.ps1`、`plugin-entry.json`，npm 包里内容与之前手打包一致（22 条）
+- Release 资产精简为两个：`ciyuan-zongmi-<v>.tgz`（npm pack；Maple Code 导入 / DSH-Go 从本地导入 / DSH 桌面通用）和 `ciyuan-zongmi-<v>-pc.zip`（电脑端整套）；删掉 `-dsh.tgz`（易误选成它才报那个提示）
+- README 补：DSH-Go App 本地导入怎么装 + 「请选择由 npm pack 生成的 .tgz 插件包」的 FAQ
+
+
 ### 7.1.0-ciyuan.11：改名 ciyuan-zongmi + DSH 电脑端 + 体验升级
 
 - **改名**：仓库、包名、技能、面板 id、存储命名空间全部去掉 `dsh-` 前缀 → `ciyuan-zongmi`

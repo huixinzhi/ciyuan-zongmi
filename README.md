@@ -4,14 +4,16 @@
 
 它不是聊天机器人，也不写小作文。它每轮做五件事：**先听懂你 → 给判断和方案 → 直接干完 → 交前复核 → 给下一步**。
 
-同一个包，三个地方能用：**Maple Code（手机）**、**DSH / DSH-Go（电脑端）**、以及任何别的 AI 软件（用 `PORTABLE.md` 提示词）。
+同一个包，四个地方能用：**Maple Code（手机）**、**DSH-Go App（手机，从本地导入）**、**DSH 桌面 / CLI（电脑）**，以及任何别的 AI 软件（用 `PORTABLE.md` 提示词）。
 
 ---
 
-## 30 秒上手（Maple Code）
+## 30 秒上手（Maple Code / DSH-Go App）
 
-1. 下载 `ciyuan-zongmi-7.1.0-ciyuan.11.tgz`，在 Maple Code「设置 → 插件 → 导入插件包」里选它（也可以直接装 `plugin-entry.json` 那种手动方式，见下）。
-2. 重启 Maple Code。
+1. 下载 `ciyuan-zongmi-7.1.0-ciyuan.12.tgz`（npm pack 打的包，两种 App 都能导入）。
+   - Maple Code：设置 → 插件 → **导入插件包** → 选它。
+   - DSH-Go App：设置 → 插件 → 已安装 页顶部 **从本地导入** → 选它（只认 npm pack 的 `.tgz`，别选 zip）。
+2. 重启（Maple Code 要重启；DSH-Go 本机引擎导入后按提示重启引擎）。
 3. 正常说话就行，比如「把插件界面上的英文换成中文」。
 
 输入框上会出现一个 **总秘** 胶囊（带任务进度），点开是指挥台面板（下一步、当前方案、做到哪、拦下了什么）。
@@ -20,17 +22,17 @@
 
 ---
 
-## 电脑端（DSH 0.3 / DSH 桌面 / DSH-Go）
+## 电脑端（DSH 0.3 / DSH 桌面 / CLI）
 
-和 Maple Code 是同一份代码，电脑端只需要选对安装包：
+和 Maple Code 是同一份代码。按你在哪用选文件：
 
-| 你用什么 | 下载哪个 | 怎么装 |
+| 你在哪用 | 下载哪个 | 怎么装 |
 |---|---|---|
-| Maple Code（手机） | `ciyuan-zongmi-7.1.0-ciyuan.11.tgz` | 设置 → 插件 → 导入插件包 |
-| DSH 桌面 / DSH CLI（电脑） | `ciyuan-zongmi-7.1.0-ciyuan.11-dsh.tgz` | 解压得到 `ciyuan-zongmi/`，运行里面的 `install-dsh.sh`，或手动拷到 `~/.dsh/plugins/ciyuan-zongmi` 再在 `cordis.yml` 加一条 `insert` |
-| 电脑端图省事（含 Windows 脚本 + 其它 AI 软件提示词） | `ciyuan-zongmi-7.1.0-ciyuan.11-pc.zip` | 解压后看 `README-电脑端.md`，双击/运行 `install-dsh.ps1`（Windows）或 `install-dsh.sh`（Mac/Linux） |
+| Maple Code（手机） | `ciyuan-zongmi-7.1.0-ciyuan.12.tgz` | 设置 → 插件 → 导入插件包 |
+| DSH-Go App（手机） | 同一个 `.tgz` | 设置 → 插件 → 已安装 → 从本地导入（只认 npm pack 的 `.tgz`） |
+| DSH 桌面 / DSH CLI（电脑） | `ciyuan-zongmi-7.1.0-ciyuan.12-pc.zip` | 解压后看 `README-电脑端.md`：跑 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）；也可以手动拷到 `~/.dsh/plugins/ciyuan-zongmi` 再在 `cordis.yml` 加一条 `insert` |
 
-电脑端（DSH）没有 `dshGo` 时总秘会自动把状态存在 `~/.dsh/ciyuan-zongmi/` 下，重启不丢；门禁、否决、红线照常生效，只是没有胶囊和面板（那是 Maple Code 的界面件）。
+电脑端（DSH）没有 `dshGo` 时总秘会自动把状态存在 `~/.dsh/ciyuan-zongmi/` 下，重启不丢；门禁、否决、红线照常生效。胶囊和面板要宿主带 dshGo 桥（Maple Code 和 DSH-Go App 都有；纯 DSH 桌面 / CLI 没有）。
 
 ---
 
@@ -79,7 +81,7 @@
      "active": true,
      "local": true,
      "name": "ciyuan-zongmi",
-     "version": "7.1.0-ciyuan.11",
+     "version": "7.1.0-ciyuan.12",
      "settings": { "authority": "full" }
    }
    ```
@@ -157,8 +159,11 @@ A：不会。总秘不调用它们、不依赖它们；它们开着，各走各�
 **Q：它会不会自作主张把我的东西改坏？**
 A：默认会动手（这是给它的权限）。但根级删除、格式化、刷机分区这类不可逆操作有硬红线拦截；你也可以 `/zongmi revoke` 收回权限，或用 `/zongmi veto <关键词>` 禁止某类操作。
 
-**Q：DSH 上没有胶囊/面板？**
-A：胶囊与面板是 Maple Code 的界面件（`dshGo`）。在 DSH 电脑端，总秘的工具、门禁、否决、红线、命令（`/zongmi`）都正常；状态会存到 `~/.dsh/ciyuan-zongmi/`。
+**Q：DSH 桌面 / CLI 上没有胶囊/面板？**
+A：胶囊与面板要宿主带 dshGo 桥（Maple Code 和 DSH-Go App 都有，纯 DSH 桌面 / CLI 没有）。工具、门禁、否决、红线、命令（`/zongmi`）都正常；状态会存到 `~/.dsh/ciyuan-zongmi/`。
+
+**Q：在 DSH-Go App「从本地导入」里选文件，提示「请选择由 npm pack 生成的 .tgz 插件包」？**
+A：那个入口只认 npm pack 打的 `.tgz`（主包 `ciyuan-zongmi-7.1.0-ciyuan.12.tgz` 就是），不能选 `-pc.zip`，也不能选别的压缩包。7.1.0-ciyuan.12 起发布的主 tgz 就是 npm pack 产物，直接选它。
 
 **Q：放在别的 AI 软件里能用吗？**
 A：能。`PORTABLE.md` 是通用版提示词，`adapters/` 里给了 Claude Code、Cursor、Codex、Gemini CLI、Cline、Windsurf 各自该放哪个文件。
@@ -174,7 +179,7 @@ A：能。`PORTABLE.md` 是通用版提示词，`adapters/` 里给了 Claude Cod
 | `PORTABLE.md` | 复制到别的 AI 软件用的通用提示词 |
 | `adapters/` | 各 AI 软件的接入位置 |
 | `install.sh` | Maple Code 一键拷贝脚本 |
-| `install-dsh.sh` / `install-dsh.ps1` / `README-电脑端.md` | DSH 电脑端安装脚本与说明（在 `-dsh.tgz` / `-pc.zip` 里） |
+| `install-dsh.sh` / `install-dsh.ps1` / `README-电脑端.md` | DSH 电脑端安装脚本与说明（在 `-pc.zip` 里，也在 npm 包里） |
 | `index.js` / `lib/` | 插件本体 |
 
 ---
