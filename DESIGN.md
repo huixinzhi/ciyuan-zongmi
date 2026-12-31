@@ -22,7 +22,17 @@
 
 ## 版本记录
 
-### 7.0-ciyuan.8：权限生效 + 门禁收口（复查修复）
+### 7.0.0-ciyuan.9：修「导入插件包」的归档格式（真机验证）
+
+- 导入器只认 `package/` 开头的归档：`package/package.json`、`package/index.js`…
+  - `./index.js`（7.0-ciyuan.4~8）被拒：`归档包含无效的包路径：./index.js`
+  - 外包一层 `dsh-zongmi-x/`（7.0-ciyuan.3）也被拒
+  - 归档路径里任何一段以 `.` 开头、含空格、`..`、保留名都会被拒（所以不能带 `.gitignore`）
+- 版本号必须是严格 semver（`major.minor.patch`）：`7.0-ciyuan.x` 不合法 → 改成 `7.0.0-ciyuan.x`
+- 发布包改为 `package/` 前缀；本地包目录部署方式不变
+
+
+### 7.0.0-ciyuan.9：权限生效 + 门禁收口（复查修复）
 
 - `/zongmi revoke` 以前只改显示、不拦工具 → 现在 guard 真拦：
   - 收回执行权（`revoke` / `revoke exec`）→ 所有动手类工具（terminal、terminal_job、write_file、edit_file、subagent、fetch_url、web_search、browser_use、generate_image）被拒

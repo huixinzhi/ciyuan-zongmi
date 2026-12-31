@@ -8,7 +8,7 @@
 
 ## 30 秒上手
 
-1. 在 Maple Code「设置 → 插件」里启用它（或用「导入插件包」导入 `zongmi-7.0-ciyuan.8.tar.gz`）。
+1. 在 Maple Code「设置 → 插件」里启用它（或用「导入插件包」导入 `zongmi-7.0.0-ciyuan.9.tar.gz`）。
 2. 重启 Maple Code。
 3. 正常说话就行，比如「把插件界面上的英文换成中文」。
 
@@ -50,7 +50,7 @@
 
 ### 方式一：导入插件包（推荐）
 
-1. 下载 `zongmi-7.0-ciyuan.8.tar.gz`（或 `.zip`）。
+1. 下载 `zongmi-7.0.0-ciyuan.9.tar.gz`（或 `.zip`）。
 2. Maple Code → 设置 → 插件 → **导入插件包** → 选这个文件。
 3. 重启 Maple Code。
 
@@ -70,7 +70,7 @@
      "active": true,
      "local": true,
      "name": "dsh-zongmi",
-     "version": "7.0-ciyuan.8",
+     "version": "7.0.0-ciyuan.9",
      "settings": { "authority": "full" }
    }
    ```
