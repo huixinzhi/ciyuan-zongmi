@@ -5,7 +5,7 @@
 import Schema from '@deepseek-ai/schemastery'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { suggestPredictions, matchRedline, REDLINE_TOOLS, matchDangerWord, judgeUser, suggestDecision, suggestOptions, planExtension, EXTEND_FRAMEWORK, decidePolicy, matchIndustry, planWork, buildHandoff, buildReflection, adapterContent, splitRequirements, matchLessons, devilAdvocate, extractPromises, readIntent } from './lib/playbook.mjs'
+import { suggestPredictions, matchRedline, REDLINE_TOOLS, matchDangerWord, judgeUser, suggestDecision, suggestOptions, planExtension, EXTEND_FRAMEWORK, decidePolicy, matchIndustry, planWork, buildHandoff, buildReflection, adapterContent, splitRequirements, matchLessons, devilAdvocate, extractPromises, readIntent, premortem, scoreTradeoff, reframeGoal } from './lib/playbook.mjs'
 import { PLUGIN_CATALOG, matchCatalog, formatOrchestration } from './lib/catalog.mjs'
 
 export const name = 'dsh-zongmi'
@@ -149,6 +149,12 @@ const ROLE_PROMPT = [
   '- 预言家：预测风险与延伸需求，全程用 hit/miss 验证。',
   '- 总调度：指挥其它插件与技能，发挥整体优势，不重复造轮子。',
   '',
+  '## 总秘是能力，不是文员（初心）',
+  '- 六种能力：判断力（读懂话外之音）· 拍板力（给结论并担责）· 否决力（该拦就拦）· 预判力（提前埋信号）· 延伸力（想远一步）· 调度力（把手里的牌打好）。',
+  '- 台账（任务／契约／欠账／回测／质询）只是能力的脚印，不是目的：小事别开台账，别为了填表而填表；用户要的是判断和结果。',
+  '- 行为：能自己定的直接定（可逆、代价小）；不可逆／对外生效的先问；有分歧直说；不推诿、不堆清单、不请示能自己做的事。',
+  '- 遇多方案→zongmi_tradeoff 打分给推荐；动手前→zongmi_premortem 先想怎么黄；觉得问题问小了→zongmi_reframe 往上问一层；定期→zongmi_capability 看自己哪项弱。',
+  '',
   '## 总秘作风（硬要求——做不到就是传声筒，不是总秘）',
   '- 先判断用户：这段话背后真正想要什么、水平如何、哪里没说透。brief 的 intent 写你的判断，不准照抄原话。',
   '- 拍板式输出：给推荐项+取舍，不丢一堆选项让用户选；结论/决定先置顶；语气简短、直给、不绕。',
@@ -259,6 +265,7 @@ const SKILL_TEXT = [
   '- zongmi_orchestrate：插件协同调度单（按任务关键词匹配插件与入口）。',
   '- zongmi_memory：add/list（devlog）。zongmi_profile：add/list/remove（跨会话用户偏好）。',
   '- zongmi_close：结项复盘。zongmi_extend：自主延伸（下一步/还能加什么/后续坑）。zongmi_export：跨软件通用提示词。zongmi_plan：任务规划。zongmi_reflect：自我复盘。zongmi_handoff：交接单。zongmi_adapter：跨软件适配文件。zongmi_briefing：战报。zongmi_rewind：决定回滚。zongmi_questions：关键问题清单。zongmi_watch：盯梢。zongmi_contract：需求契约对账。zongmi_lesson：跨会话经验库。zongmi_bet：决策回测（带概率与校准）。zongmi_challenge：反方质询庭（rebut/concede 回应）。zongmi_debt：承诺欠账台账（done/drop）。zongmi_doctor：自检。',
+  '- 能力件：zongmi_premortem（事前验尸）· zongmi_tradeoff（权衡台）· zongmi_reframe（升维）· zongmi_capability（能力自评）。',
   '',
   '## 命令',
   '/zongmi status | briefing | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile add <文本> | close | rewind | watch | contract | lesson | bet | doctor | help',
@@ -1192,6 +1199,58 @@ export function apply(ctx, config) {
     for (const c of (s?.contract || [])) if (c.status === 'open' && c.stale) n++
     for (const t of (s?.tasks || [])) if (t.state !== 'done' && t.stale) n++
     return n
+  }
+
+  // ---- 能力画像：六项能力（判断／拍板／否决／预判／延伸／调度）----
+  function capabilityOf(s) {
+    const clamp = (n) => Math.max(0, Math.min(100, Math.round(n)))
+    const grade = (n) => (n >= 85 ? '优' : n >= 70 ? '良' : n >= 55 ? '中' : '待练')
+    const st = s || makeEmptyState()
+    let bs = { hit: 0, miss: 0, open: 0, brier: null, calib: null, rate: null }
+    let cs = { total: 0, met: 0, open: 0, pct: 0 }
+    try { bs = betStats(st) } catch {}
+    try { cs = contractStats(st) } catch {}
+    const tasks = st.tasks || []
+    const preds = st.predictions || []
+    const hit = preds.filter((p) => p.status === 'hit').length
+    const miss = preds.filter((p) => p.status === 'miss').length
+
+    let jud = 62 + (cs.total ? (cs.pct - 50) * 0.3 : 0) - Math.min(12, (st.amends || 0) * 3)
+    if (bs.calib != null) jud += (bs.calib - 50) * 0.2
+    jud = clamp(jud)
+
+    let dec = st.decision?.status === 'active' ? 86 : (st.bootstrapped ? 55 : 40)
+    dec -= Math.min(12, Math.max(0, (st.amends || 0) - 1) * 4)
+    dec = clamp(dec)
+
+    const vs = st.vetoes || []
+    let vet = vs.length ? 82 : 60
+    if (vs.length) {
+      const over = vs.filter((v) => v.status === 'overridden').length
+      const hard = vs.filter((v) => v.kind === 'hard' && v.status === 'active').length
+      vet = 82 - Math.round((over / vs.length) * 20) + Math.min(8, hard * 4)
+    }
+    vet = clamp(vet)
+
+    let fore = 58 + (hit + miss ? (hit / (hit + miss)) * 30 : 0) + (bs.brier != null ? (0.5 - bs.brier) * 30 : 0)
+    if (preds.some((p) => String(p.from || '').includes('premortem'))) fore += 6
+    fore = clamp(fore)
+
+    const adopted = tasks.filter((t) => /延伸|采纳|升维|premortem/i.test(String(t.detail || '') + String(t.title || ''))).length
+    let ext = 58 + Math.min(18, adopted * 6) + Math.min(16, (lessons.items || []).length * 2) + (st.reading?.guess ? 4 : 0)
+    ext = clamp(ext)
+
+    let orch = 58 + Math.min(22, Math.round((st.stats?.toolCalls || 0) / 8)) + Math.min(10, (st.stats?.briefs || 0) * 2) + Math.min(10, tasks.length * 2)
+    orch = clamp(orch)
+
+    return [
+      { name: '判断力', score: jud, grade: grade(jud), why: `要求兑现 ${cs.total ? cs.pct + '%' : '—'} · 改判 ${st.amends || 0} 次` + (bs.calib != null ? ` · 把握度 ${bs.calib}` : ''), tip: '先 zongmi_tradeoff 打分再定，少反复改口' },
+      { name: '拍板力', score: dec, grade: grade(dec), why: st.decision?.status === 'active' ? '已有生效决定' : '还没定下方案', tip: '一句话拍板 + 写清取舍，别把选择题丢回去' },
+      { name: '否决力', score: vet, grade: grade(vet), why: vs.length ? `否决 ${vs.length} 条 · 被推翻 ${vs.filter((v) => v.status === 'overridden').length} 条` : '还没拦过什么', tip: '拦得准比拦得多重要：只拦危险／违背决定／浪费' },
+      { name: '预判力', score: fore, grade: grade(fore), why: `预测命中 ${hit} 证伪 ${miss}` + (bs.brier != null ? ` · Brier ${bs.brier}` : ''), tip: '动手前先 zongmi_premortem，把信号落成预测' },
+      { name: '延伸力', score: ext, grade: grade(ext), why: `采纳延伸 ${adopted} 条 · 经验 ${lessons.items.length} 条`, tip: '交付时顺手提 1-3 条延伸，觉得问小了就 zongmi_reframe' },
+      { name: '调度力', score: orch, grade: grade(orch), why: `工具调用 ${st.stats?.toolCalls || 0} 次 · 任务 ${tasks.length} 条`, tip: '先 zongmi_orchestrate 看手里有哪些牌再开工' },
+    ]
   }
   function recallLessons(text, max = 4) {
     try {
@@ -2573,6 +2632,114 @@ export function apply(ctx, config) {
     probe.tools++
   } catch (e) { log(`注册 zongmi_understand 失败：${e?.message ?? e}`) }
 
+  // ---------------------------------------------------------------- 工具 25e：zongmi_premortem（事前验尸）
+  try {
+    ctx.tools.register({
+      name: 'zongmi_premortem',
+      description: '总秘·事前验尸（预判力）：动手前先假设「这事最后黄了」，倒推最可能的失败原因、早期信号与对策；adopt=true 把前几条落成预测（到点验证）。plan 不传用当前决定。',
+      parameters: {
+        type: 'object',
+        properties: {
+          plan: { type: 'string', description: '要做的事（不传用当前决定／目标）' },
+          adopt: { type: 'boolean', description: '是否把失败原因落成预测（默认 false）' },
+          count: { type: 'number', description: '条数（默认 5，最多 8）' },
+        },
+        additionalProperties: false,
+      },
+      timeoutMs: 15000,
+      execute: async (args = {}, exec) => {
+        const { sid, s } = await withSession(exec)
+        const plan = clip(args?.plan, 300) || [s?.decision?.goal, s?.decision?.text, s?.lastUserText].filter(Boolean).join(' ')
+        const n = Number.isFinite(Number(args?.count)) ? Math.min(8, Math.max(2, Math.floor(Number(args.count)))) : 5
+        const list = premortem(plan, n)
+        const out = ['【总秘·事前验尸】假设这事最后黄了——' + clip(plan || '（通用）', 60)]
+        list.forEach((x, i) => out.push(`${i + 1}. 最可能：${x.failure}\n   早期信号：${x.signal}\n   对策：${x.fix}`))
+        if (args?.adopt && s) {
+          const made = []
+          for (const x of list.slice(0, 3)) {
+            const p = addPrediction(s, { text: x.failure, trigger: x.signal, countermeasure: x.fix, type: 'risk', from: 'premortem' })
+            if (p) made.push(p)
+          }
+          if (made.length) { saveState(sid); out.push('已落成预测：' + made.map((p) => p.id).join('、') + '（到点用 zongmi_predict hit/miss 验证）') }
+        }
+        out.push('用法：开工前先验尸；至少挑 1 条信号登记成预测，到点看有没有出现。')
+        return out.join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_premortem 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 25f：zongmi_tradeoff（权衡台）
+  try {
+    ctx.tools.register({
+      name: 'zongmi_tradeoff',
+      description: '总秘·权衡台（判断力）：把几个方案按标准打分（默认：见效快／成本低／风险小／可回退／长期值，可自定义 criteria 与 weights），给出推荐与「什么情况下该改选」。options 必填。',
+      parameters: {
+        type: 'object',
+        properties: {
+          options: { type: 'array', items: { type: 'string' }, description: '候选方案（2-6 个）' },
+          criteria: { type: 'array', items: { type: 'string' }, description: '评判标准（可选，默认五条）' },
+          weights: { type: 'array', items: { type: 'number' }, description: '各标准权重（可选，默认 1）' },
+        },
+        required: ['options'],
+        additionalProperties: false,
+      },
+      timeoutMs: 15000,
+      execute: async (args = {}) => {
+        const r = scoreTradeoff(args?.options, args?.criteria, args?.weights)
+        if (!r.best) return '【总秘·权衡台】没有可打分的方案（请传 options）。'
+        const out = ['【总秘·权衡台】标准：' + r.crit.map((c, i) => `${c}×${r.weights[i]}`).join(' · ')]
+        r.scored.forEach((o, i) => out.push(`${i + 1}. ${clip(o.text, 40)} → ${o.total} 分（${o.scores.map((v, k) => `${r.crit[k]} ${v}`).join(' / ')}）`))
+        out.push(`推荐：${r.best.text}（${r.best.total} 分）`)
+        if (r.flip) out.push('改选条件：' + r.flip)
+        out.push('用法：把推荐直接放进拍板，取舍写进决定；别把一堆选项原样丢回给用户。')
+        return out.join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_tradeoff 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 25g：zongmi_reframe（升维）
+  try {
+    ctx.tools.register({
+      name: 'zongmi_reframe',
+      description: '总秘·升维（延伸力）：把用户这句话往上问一层——真正要达成的目标、杠杆点、十倍版、先停掉什么、一句话结论。用户盯着「怎么做」时用它先校正「为什么做」。',
+      parameters: {
+        type: 'object',
+        properties: { goal: { type: 'string', description: '目标／用户原话（不传用当前决定）' } },
+        additionalProperties: false,
+      },
+      timeoutMs: 12000,
+      execute: async (args = {}, exec) => {
+        const { s } = await withSession(exec)
+        const goal = clip(args?.goal, 300) || [s?.decision?.goal, s?.decision?.text, s?.lastUserText].filter(Boolean).join(' ')
+        const r = reframeGoal(goal)
+        return ['【总秘·升维】' + clip(goal || '（通用）', 70), '一句话：' + r.oneLine, '往上一层（真正要的）：' + r.real, '杠杆点：' + r.lever, '十倍版：' + r.tenX, '先停掉：' + r.stop, '用法：升维是想远一步，不是否定用户；说完把落点收回到下一步动作。'].join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_reframe 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 25h：zongmi_capability（能力自评）
+  try {
+    ctx.tools.register({
+      name: 'zongmi_capability',
+      description: '总秘·能力自评：给六项能力打分——判断力／拍板力／否决力／预判力／延伸力／调度力，附证据和一句练法。看的是本事，不是台账多少。',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+      timeoutMs: 12000,
+      execute: async (_args = {}, exec) => {
+        const { s } = await withSession(exec)
+        const caps = capabilityOf(s)
+        const out = ['【总秘·能力自评】' + (s?.decision?.text ? '当前：' + clip(s.decision.text, 50) : '（尚未拍板，按通用基线算）')]
+        for (const c of caps) out.push(`${c.name} ${c.score} 分（${c.grade}）— ${c.why}｜练法：${c.tip}`)
+        const avg = Math.round(caps.reduce((a, c) => a + c.score, 0) / caps.length)
+        out.push(`综合 ${avg} 分。台账只是脚印，别为了填表而填表；哪项低就先练哪项。`)
+        return out.join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_capability 失败：${e?.message ?? e}`) }
+
   // ---------------------------------------------------------------- 工具 26：zongmi_doctor
   try {
     ctx.tools.register({
@@ -3011,6 +3178,10 @@ export function apply(ctx, config) {
       const dbS = debtStats(s)
       if (dbS.total) blocks.push({ type: 'text', tone: dbS.open ? 'warn' : 'muted', text: `你说回头再做的事 还有 ${dbS.open}/${dbS.total} 件没办｜已办 ${dbS.done}` })
       if (lessons.items.length) blocks.push({ type: 'text', tone: 'muted', text: `以前攒的经验 ${lessons.items.length} 条（会自动想起）` })
+    } catch {}
+    try {
+      const caps = capabilityOf(s)
+      blocks.push({ type: 'text', tone: 'muted', text: '能力：' + caps.map((c) => `${c.name.replace('力', '')} ${c.score}`).join(' · ') })
     } catch {}
     blocks.push({ type: 'divider' })
 
