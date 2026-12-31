@@ -13,7 +13,7 @@
 
 ## 命令
 
-`/zongmi status | briefing | brief | decide | veto | release | predict | orchestrate | review | close | rewind | watch | contract | lesson | bet | export | doctor`
+`/zongmi status | briefing | brief | decide | veto | release | predict | orchestrate | review | close | rewind | watch | contract | lesson | bet | challenge | debt | export | doctor`
 
 ## 许可
 
