@@ -22,6 +22,12 @@
 
 ## 版本记录
 
+### 7.1.0-ciyuan.13：防「账本停在旧任务」
+
+- 每轮提醒（agent/pre-step）新增：还有未完成任务且任务清单 ≥30 分钟没更新 → 提醒「做完的马上 zongmi_task 结掉、整轮收尾 zongmi_close，别让面板还挂着旧任务」
+- 起因：改名/DSH/体验升级/发版这几轮一直没走总秘开单流程，面板停在 12-31 的旧开工单（T1/T2 0/2）——状态更新后已补账，这版防复发
+
+
 ### 7.1.0-ciyuan.12：npm pack 打包，修 dshGo「从本地导入」报「请选择由 npm pack 生成的 .tgz 插件包」
 
 - 发布 tgz 改用 `npm pack` 产物（tar 条目 mtime 固定 1985-10-26、无目录条目、npm 条目顺序）。DSH-Go App（`io.github.ccch1mneyyy.dsh_app`）的「从本地导入」按 Dart 侧校验只认这种；手工 `tar czf` 的包（带目录条目、当前 mtime）会被拒

@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；7.1.0-ciyuan.12）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；7.1.0-ciyuan.13）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -681,6 +681,13 @@ export function apply(ctx, config) {
           parts.push('本轮规矩：开头复述用户要什么 → 先给判断再动手 → 结尾 1-3 条延伸')
           if (s.decision?.status === 'active') parts.push(`定下的方案：${clip(s.decision.text, 70)}`)
           if (openTasks.length) parts.push(`未做完 ${openTasks.length} 件（${openTasks.slice(-3).map((t) => t.id + ' ' + clip(t.title, 18)).join('；')}）`)
+          try {
+            if (openTasks.length) {
+              const touched = Math.max(0, ...openTasks.map((t) => Date.parse(t.updatedAt || t.createdAt || '') || 0))
+              const staleMin = touched ? Math.round((Date.now() - touched) / 60000) : 0
+              if (staleMin >= 30) parts.push(`⚠ 任务清单 ${staleMin} 分钟没动过了：已经做完的马上 zongmi_task(review/update) 结掉，整轮收尾 zongmi_close —— 别让面板还挂着旧任务`)
+            }
+          } catch {}
           try {
             const ri = readIntent(s.lastUserText || '')
             if (ri.vague) parts.push(`用户这次说得简略（「${clip(s.lastUserText, 24)}」）：先一句话复述「你要的是${ri.guess.replace(/^你要我/, '我')}，对吗？」，再动手`)
