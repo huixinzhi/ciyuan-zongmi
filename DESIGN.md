@@ -22,6 +22,17 @@
 
 ## 版本记录
 
+### 7.0.0-ciyuan.10：DSH 0.3 兼容修复（实机排查）
+
+- **插件根本加载不了**：顶层 `import Schema from '@deepseek-ai/schemastery'` 在本地链接安装时解析不到宿主 node_modules → 改为零外部依赖的标准 Schema `Config`（宿主仍按 `~standard.validate` 校验配置）
+- **系统提示每次组装都抛错**：`systemPrompt.section` 的 `text` 写成 `async`，宿主同步取字符串后 `.trim()` 崩（appErrors 里 session/OtherError 的来源）→ 改为同步函数；会话摘要改读内存缓存（已加载才带，未加载时后台预取）
+- **17 个工具全部注册失败**：DSH 0.3 的 `tools.register` 要求 `output { schema, render }`，旧代码没写 → 全部补上纯文本输出声明
+- **`/zongmi` 所有命令报「当前没有会话」**：命令回调的 invocation 只有 `agent`，没有 `session` / `scope` → 改从 `invocation.agent.session.id` 取会话 ID
+- **`dshGo` 可选化**：顶层 inject 去掉 `dshGo` / `settings`，before-send、面板、胶囊改在 `ctx.inject(['dshGo'], …)` 里注册，无桥主机也能加载插件
+- **并发读会话竞态**：`loadSession` 先查 cache 会把「未加载占位状态」返回给并发调用者 → 先查 loadPromises，再查已加载缓存
+- **内置红线单次放行没消耗**：`/zongmi release redline:<id>` 放行一次后仍永久生效 → 命中后立即从 `releasedRedlines` 移除
+- 面板步骤状态改用视图 schema 规范值（current/todo/failed）；文本 tone 只用 muted；胶囊图标 `sparkles` → `sparkle`；pre-step 注入消息补 `id`；package.json 补 `engines.dsh`
+
 ### 7.0.0-ciyuan.9：修「导入插件包」的归档格式（真机验证）
 
 - 导入器只认 `package/` 开头的归档：`package/package.json`、`package/index.js`…
