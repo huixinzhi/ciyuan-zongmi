@@ -15,6 +15,8 @@
 
 `/zongmi status | briefing | brief | decide | veto | release | predict | orchestrate | review | close | rewind | watch | contract | lesson | bet | challenge | debt | export | doctor`
 
+面板与胶囊全部用大白话；助手会先用一句「你要的是…，对吗？」复述你的话，模糊时给几个可能的意思让你挑。
+
 ## 许可
 
 MIT

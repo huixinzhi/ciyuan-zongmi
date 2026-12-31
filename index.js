@@ -5,7 +5,7 @@
 import Schema from '@deepseek-ai/schemastery'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { suggestPredictions, matchRedline, REDLINE_TOOLS, matchDangerWord, judgeUser, suggestDecision, suggestOptions, planExtension, EXTEND_FRAMEWORK, decidePolicy, matchIndustry, planWork, buildHandoff, buildReflection, adapterContent, splitRequirements, matchLessons, devilAdvocate, extractPromises } from './lib/playbook.mjs'
+import { suggestPredictions, matchRedline, REDLINE_TOOLS, matchDangerWord, judgeUser, suggestDecision, suggestOptions, planExtension, EXTEND_FRAMEWORK, decidePolicy, matchIndustry, planWork, buildHandoff, buildReflection, adapterContent, splitRequirements, matchLessons, devilAdvocate, extractPromises, readIntent } from './lib/playbook.mjs'
 import { PLUGIN_CATALOG, matchCatalog, formatOrchestration } from './lib/catalog.mjs'
 
 export const name = 'dsh-zongmi'
@@ -205,6 +205,12 @@ const ROLE_PROMPT = [
   '- 不确定用什么：zongmi_orchestrate(task="…") 拿调度单（推荐插件、入口、顺序、冲突提醒）。',
   '- 兼容环境：/workspace 是 Android 与 Linux 共用的物理目录；按命令性质选 environment；改插件后需重启 Maple Code 才生效；改 plugins.json 前先备份。',
   '',
+  '## 说人话（用户不一定懂你的黑话）',
+  '- 对用户说话用大白话：不甩「契约／质询／欠账／回测／校准／闭环／门禁／拍板」这些内部词；换成「你提的要求」「我先替你挑的毛病」「你说回头再做的那件事」「我上次说得准不准」「还有什么没对上」。',
+  '- 每次回复开头先用一句话复述用户要什么（「你要的是…，我理解对没？」），再往下说。',
+  '- 用户表达模糊（短、口语、没对象：如「弄一下」「帮我搞」「随便」「继续」）时：别闷头猜。先在回复里说清「我按 X 理解」，并给出 2-3 个可能意思让用户一句话挑（如「是 A 还是 B？」）；猜错代价大就先问再做。',
+  '- 交付收尾用两句人话：「做完了什么」「你接下来要做什么」，不堆术语、不列内部编号。',
+  '',
   '## 输出风格',
   '- 结论/决定先行，再给依据；交付物完整可用，不交半成品；被否决不硬刚；用户偏好见「用户偏好档案」，照着来。交付结尾附「延伸（下一步 / 还能加什么 / 后续注意）」。',
 ].join('\n')
@@ -307,7 +313,7 @@ export function apply(ctx, config) {
       releasedRedlines: [],
       events: [], decisions: [], watches: [], nextWatch: 1,
       contract: [], nextContract: 1, bets: [], nextBet: 1,
-      challenges: [], nextChallenge: 1, debts: [], nextDebt: 1,
+      challenges: [], nextChallenge: 1, debts: [], nextDebt: 1, reading: null,
       lastUserText: '', pendingUserText: '',
       stats: { guardDenied: 0, overrides: 0, briefs: 0, toolCalls: 0, toolErrors: 0 },
     }
@@ -426,6 +432,13 @@ export function apply(ctx, config) {
       return { id: typeof d.id === 'string' ? d.id : 'D?', text: clip(d.text, LIMITS.debtText), status: st, from: clip(d.from || '', 10), at: typeof d.at === 'string' ? d.at : '', doneAt: typeof d.doneAt === 'string' ? d.doneAt : '' }
     }).filter(Boolean).slice(-16)
     out.nextDebt = Math.max(num(raw.nextDebt, 1), out.debts.reduce((n, d) => Math.max(n, parseInt(String(d.id).replace(/^\D+/, ''), 10) || 0), 0) + 1)
+    if (raw.reading && typeof raw.reading === 'object' && typeof raw.reading.guess === 'string') {
+      out.reading = {
+        at: typeof raw.reading.at === 'string' ? raw.reading.at : '',
+        raw: clip(raw.reading.raw || '', 80), guess: clip(raw.reading.guess, 100),
+        vague: raw.reading.vague === true, choices: clipList(raw.reading.choices, 3, 40),
+      }
+    }
     out.lastUserText = clip(raw.lastUserText || '', LIMITS.userText)
     out.pendingUserText = ''
     if (raw.stats && typeof raw.stats === 'object') {
@@ -683,6 +696,10 @@ export function apply(ctx, config) {
             if (openChallenges(s).length) parts.push(`反方质询待回应 ${openChallenges(s).length}（${openChallenges(s).slice(-2).map((c) => c.id).join('、')}）`)
             if (openDebts(s).length) parts.push(`承诺欠账未还 ${openDebts(s).length}（${openDebts(s).slice(-2).map((d) => d.id).join('、')}）`)
             if (staleCount(s)) parts.push(`改判待复核 ${staleCount(s)}`)
+          } catch {}
+          try {
+            const ri = readIntent(s.lastUserText || '')
+            if (ri.vague) parts.push(`用户这次说得简略（「${clip(s.lastUserText, 24)}」）：先一句话复述「你要的是${ri.guess.replace(/^你要我/, '我')}，对吗？」，再动手，别猜着干`)
           } catch {}
           if (activeVetoes.length) parts.push(`活跃否决 ${activeVetoes.length}（${activeVetoes.slice(-2).map((v) => v.id + (v.kind === 'hard' ? '·硬' : '')).join('、')}）`)
           if (lastReview?.verdict === 'reject') parts.push('审阅被拒：先整改再 zongmi_review(record) 复验')
@@ -1279,6 +1296,13 @@ export function apply(ctx, config) {
         if (!s) throw new Error('当前没有会话 ID，无法登记开工单')
         const goal = clip(args?.goal, LIMITS.goal)
         if (!goal) throw new Error('goal 不能为空：请写用户目标或原话')
+        let reading = null
+        try {
+          const rawUser = (s.lastUserText || goal).trim()
+          reading = readIntent(rawUser)
+          reading.raw = clip(rawUser, 80)
+          if (reading) { s.reading = { at: nowIso(), raw: reading.raw, guess: reading.guess, vague: reading.vague, choices: reading.choices } }
+        } catch {}
         const cfg = liveConfig()
         let judge = null
         try { judge = judgeUser(goal + ' ' + (args?.intent || '')) } catch {}
@@ -1378,6 +1402,13 @@ export function apply(ctx, config) {
 
         const out = []
         out.push('【总秘·开工决策单】')
+        if (reading) {
+          out.push(`我这样理解你的话：${reading.raw}`)
+          out.push(`→ 你是要：${reading.guess}`)
+          if (reading.vague) {
+            out.push(`⚠ 你这句话说得比较宽（${reading.missing || '范围可大可小'}）。先别猜着干：回复里先用一句话复述「你要的是…，对吗？」，再列可能的意思让用户挑：` + reading.choices.map((c, i) => `${i + 1}. ${c}`).join('  '))
+          }
+        }
         out.push('目标：' + goal)
         out.push('真实意图判断：' + intent)
         out.push(`决策权（${cfg.autonomy}）：${policy.label}（${policy.level}）— ${policy.rule}`)
@@ -2502,6 +2533,36 @@ export function apply(ctx, config) {
     probe.tools++
   } catch (e) { log(`注册 zongmi_debt 失败：${e?.message ?? e}`) }
 
+  // ---------------------------------------------------------------- 工具 25d：zongmi_understand（读懂用户）
+  try {
+    ctx.tools.register({
+      name: 'zongmi_understand',
+      description: '总秘·读懂用户（创新）：判断用户这句话是否模糊，给出「我这样理解你的话」复述 + 没说清的点 + 2-3 个可能意思让用户一句话挑。text 不传则用用户最近原话。回复前不确定用户意思时调用。',
+      parameters: {
+        type: 'object',
+        properties: { text: { type: 'string', description: '用户原话（不传用最近一条用户消息）' } },
+        additionalProperties: false,
+      },
+      timeoutMs: 10000,
+      execute: async (args = {}, exec) => {
+        const { sid, s } = await withSession(exec)
+        const raw = clip(args?.text, LIMITS.userText) || clip(s?.lastUserText || '', LIMITS.userText)
+        if (!raw) return '【总秘·读懂用户】没有可分析的话（请传 text）。'
+        const r = readIntent(raw)
+        if (s) {
+          s.reading = { at: nowIso(), raw: clip(raw, 80), guess: r.guess, vague: r.vague, choices: r.choices }
+          if (sid) saveState(sid)
+        }
+        const out = ['【总秘·读懂用户】用户原话：' + clip(raw, 80)]
+        out.push('我这样理解：' + r.guess)
+        out.push(r.vague ? `⚠ 表达比较宽：${r.missing || '范围可大可小'}` : '意思还算清楚，可以直接干')
+        if (r.vague) out.push('可能的几种意思（让用户一句话挑）：' + r.choices.map((c, i) => `${i + 1}. ${c}`).join('  ') + '｜回复开头先复述「你要的是…，对吗？」再动手')
+        return out.join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_understand 失败：${e?.message ?? e}`) }
+
   // ---------------------------------------------------------------- 工具 26：zongmi_doctor
   try {
     ctx.tools.register({
@@ -2887,19 +2948,20 @@ export function apply(ctx, config) {
     const lr = s.reviews?.[s.reviews.length - 1]
     const activeVetoes = (s.vetoes || []).filter((v) => v.status === 'active')
     const stages = []
-    stages.push({ label: '开工', detail: s.bootstrapped ? '已登记' : '待 zongmi_brief', status: s.bootstrapped ? 'done' : 'running' })
-    stages.push({ label: '拍板', detail: s.decision?.status === 'active' ? '决定生效' : '待拍板', status: s.decision?.status === 'active' ? 'done' : (s.bootstrapped ? 'running' : 'pending') })
+    stages.push({ label: '听需求', detail: s.bootstrapped ? '已听懂' : '等你提需求', status: s.bootstrapped ? 'done' : 'running' })
+    stages.push({ label: '定方案', detail: s.decision?.status === 'active' ? '方案已定' : '还没定', status: s.decision?.status === 'active' ? 'done' : (s.bootstrapped ? 'running' : 'pending') })
     const execDone = tasks.length > 0 && open.length === 0
-    stages.push({ label: '执行', detail: tasks.length ? `${tasks.length - open.length}/${tasks.length} 任务` : '暂无任务', status: execDone ? 'done' : (tasks.length ? 'running' : 'pending') })
+    stages.push({ label: '动手', detail: tasks.length ? `做了 ${tasks.length - open.length}/${tasks.length}` : '还没事做', status: execDone ? 'done' : (tasks.length ? 'running' : 'pending') })
     const reviewing = tasks.filter((t) => t.state === 'review').length
-    stages.push({ label: '验收', detail: reviewing ? `待验收 ${reviewing}` : (tasks.length ? '已验收' : '待开始'), status: reviewing ? 'running' : (execDone ? 'done' : 'pending') })
-    stages.push({ label: '审阅', detail: lr ? (lr.verdict === 'reject' ? '被驳回' : lr.verdict) : '待审阅', status: lr ? (lr.verdict === 'reject' ? 'error' : 'done') : (execDone ? 'running' : 'pending') })
+    stages.push({ label: '自查', detail: reviewing ? `待查 ${reviewing}` : (tasks.length ? '查过了' : '待开始'), status: reviewing ? 'running' : (execDone ? 'done' : 'pending') })
+    const vLabel = lr ? (lr.verdict === 'reject' ? '被打回' : lr.verdict === 'pass' ? '通过' : '有条件通过') : ''
+    stages.push({ label: '复核', detail: lr ? vLabel : '还没复核', status: lr ? (lr.verdict === 'reject' ? 'error' : 'done') : (execDone ? 'running' : 'pending') })
     const pendCh = openChallenges(s).length
     const pendD = openDebts(s).length
     const closed = execDone && lr && lr.verdict !== 'reject' && !activeVetoes.length && !pendCh && !pendD && !staleCount(s)
-    const tailWhy = activeVetoes.length ? `否决 ${activeVetoes.length}` : pendCh ? `质询 ${pendCh}` : pendD ? `欠账 ${pendD}` : '待收尾'
+    const tailWhy = activeVetoes.length ? `拦下 ${activeVetoes.length} 个操作` : pendCh ? `还有 ${pendCh} 个问题没答` : pendD ? `还有 ${pendD} 件答应的事` : '还没完'
     const tailBad = activeVetoes.length || pendCh || pendD || staleCount(s)
-    stages.push({ label: '收尾', detail: closed ? '可交付' : tailWhy, status: closed ? 'done' : (tailBad ? 'error' : (execDone ? 'running' : 'pending')) })
+    stages.push({ label: '交付', detail: closed ? '可以交了' : tailWhy, status: closed ? 'done' : (tailBad ? 'error' : (execDone ? 'running' : 'pending')) })
     return stages
   }
 
@@ -2920,25 +2982,25 @@ export function apply(ctx, config) {
     const watches = openWatches(s)
 
     // 顶部状态
-    blocks.push({ type: 'text', tone: h.level, text: `总秘 · ${h.label}${h.score}｜${s.bootstrapped ? '已开工' : '待开工'}｜第 ${s.turns} 轮` })
+    blocks.push({ type: 'text', tone: h.level, text: `总秘 · ${h.label}${h.score}｜${s.bootstrapped ? '在办' : '空闲'}｜第 ${s.turns} 轮` })
     blocks.push({ type: 'metric', label: '健康度', value: `${h.score}\/100`, caption: h.label + (h.reasons.length ? ' · ' + clip(h.reasons[0], 30) : ''), tone: h.level })
     blocks.push({ type: 'progress', value: pg.done, max: Math.max(pg.total, 1) })
-    blocks.push({ type: 'text', tone: 'muted', text: `任务进度 ${pg.done}\/${pg.total}（${pg.pct}%）` + (openPreds.length ? `｜未闭环预测 ${openPreds.length}` : '') + (active.length ? `｜否决 ${active.length}` : '') })
+    blocks.push({ type: 'text', tone: 'muted', text: `任务进度 ${pg.done}\/${pg.total}（${pg.pct}%）` + (openPreds.length ? `｜还留意的风险 ${openPreds.length}` : '') + (active.length ? `｜拦下 ${active.length}` : '') })
     try {
       const cs = contractStats(s)
       if (cs.total) {
         blocks.push({ type: 'progress', value: cs.met, max: Math.max(cs.total - cs.waived, 1) })
-        blocks.push({ type: 'text', tone: cs.open ? 'warn' : 'good', text: `需求契约 ${cs.met}/${cs.total - cs.waived} 已对账（${cs.pct}%）` + (cs.open ? `｜未对账 ${cs.open}` : '｜全部对账') })
+        blocks.push({ type: 'text', tone: cs.open ? 'warn' : 'good', text: `你提的要求 ${cs.met}/${cs.total - cs.waived} 已做到（${cs.pct}%）` + (cs.open ? `｜还差 ${cs.open} 条没对` : '｜全对上了') })
       }
       const bs = betStats(s)
       if (bs.total) {
-        blocks.push({ type: 'metric', label: '决策胜率', value: bs.rate != null ? bs.rate + '%' : '—', caption: `命中 ${bs.hit} · 证伪 ${bs.miss} · 待验 ${bs.open}` + (bs.brier != null ? ` · 校准 ${bs.calib}` : ''), tone: bs.rate == null ? 'muted' : bs.rate >= 60 ? 'good' : 'warn' })
+        blocks.push({ type: 'metric', label: '我说准了多少', value: bs.rate != null ? bs.rate + '%' : '—', caption: `说中 ${bs.hit} · 没说中 ${bs.miss} · 还没结果 ${bs.open}` + (bs.brier != null ? ` · 把握度 ${bs.calib}` : ''), tone: bs.rate == null ? 'muted' : bs.rate >= 60 ? 'good' : 'warn' })
       }
       const chS = challengeStats(s)
-      if (chS.total) blocks.push({ type: 'text', tone: chS.open ? 'warn' : 'muted', text: `反方质询 未回应 ${chS.open}\/${chS.total}` + (chS.adoptRate != null ? `｜采纳率 ${chS.adoptRate}%` : '') })
+      if (chS.total) blocks.push({ type: 'text', tone: chS.open ? 'warn' : 'muted', text: `我挑的毛病 还有 ${chS.open}/${chS.total} 条没答` + (chS.adoptRate != null ? `｜你采信 ${chS.adoptRate}%` : '') })
       const dbS = debtStats(s)
-      if (dbS.total) blocks.push({ type: 'text', tone: dbS.open ? 'warn' : 'muted', text: `承诺欠账 未还 ${dbS.open}\/${dbS.total}｜已还 ${dbS.done}` })
-      if (lessons.items.length) blocks.push({ type: 'text', tone: 'muted', text: `跨会话经验 ${lessons.items.length} 条（开工自动召回）` })
+      if (dbS.total) blocks.push({ type: 'text', tone: dbS.open ? 'warn' : 'muted', text: `你说回头再做的事 还有 ${dbS.open}/${dbS.total} 件没办｜已办 ${dbS.done}` })
+      if (lessons.items.length) blocks.push({ type: 'text', tone: 'muted', text: `以前攒的经验 ${lessons.items.length} 条（会自动想起）` })
     } catch {}
     blocks.push({ type: 'divider' })
 
@@ -2951,22 +3013,27 @@ export function apply(ctx, config) {
     // 决定
     try {
       const cfgNow = liveConfig()
-      blocks.push({ type: 'text', tone: 'muted', text: `决策权 ${cfgNow.autonomy} · 改判 ${s.amends || 0} 次 · 决定历史 ${(s.decisions || []).length} 条` })
+      blocks.push({ type: 'text', tone: 'muted', text: `谁拍板：${cfgNow.autonomy === 'ask' ? '大事先问你' : cfgNow.autonomy === 'balanced' ? '我拿主意、你点头' : '我直接定'} · 换过方案 ${s.amends || 0} 次 · 定过的方案 ${(s.decisions || []).length} 条` })
     } catch {}
     if (s.decision?.status === 'active') {
-      blocks.push({ type: 'text', text: `生效决定：${clip(s.decision.text, 120)}` })
-      if (s.decision.forbidden?.length) blocks.push({ type: 'text', tone: 'muted', text: '禁止项：' + s.decision.forbidden.join('、') })
-      if (s.decision.acceptance) blocks.push({ type: 'text', tone: 'muted', text: '验收：' + clip(s.decision.acceptance, 80) })
+      blocks.push({ type: 'text', text: `定下的方案：${clip(s.decision.text, 120)}` })
+      if (s.decision.forbidden?.length) blocks.push({ type: 'text', tone: 'muted', text: '不许碰的：' + s.decision.forbidden.join('、') })
+      if (s.decision.acceptance) blocks.push({ type: 'text', tone: 'muted', text: '做完的标准：' + clip(s.decision.acceptance, 80) })
     } else {
-      blocks.push({ type: 'text', tone: 'muted', text: '尚未拍板：助手开工先 zongmi_brief；也可 \/zongmi decide <文本> 直接拍板。' })
+      blocks.push({ type: 'text', tone: 'muted', text: '还没定方案：发一句话我就开工；也可以 \/zongmi decide <文本> 直接定。' })
     }
-    if (h.reasons.length) blocks.push({ type: 'callout', tone: h.level === 'bad' ? 'bad' : 'warn', text: '警戒：' + h.reasons.join('；') })
-    else blocks.push({ type: 'callout', tone: 'good', text: '状态健康：无阻塞、无活跃否决、审阅正常。' })
+    try {
+      if (s.reading && s.reading.guess) {
+        blocks.push({ type: 'text', tone: 'muted', text: `我这样理解你的话：「${clip(s.reading.raw || '', 40)}」→ ${s.reading.guess}` + (s.reading.vague ? '（说得比较宽，先按这个办，不对就说）' : '') })
+      }
+    } catch {}
+    if (h.reasons.length) blocks.push({ type: 'callout', tone: h.level === 'bad' ? 'bad' : 'warn', text: '要注意：' + h.reasons.join('；') })
+    else blocks.push({ type: 'callout', tone: 'good', text: '一切正常：没卡住的事、没拦下的操作、复核也过了。' })
 
     // 任务表
     if (openTasks.length) {
       const rows = openTasks.slice(-6).map((t) => [t.id, STATE_LABEL[t.state], clip(t.title, 28)])
-      blocks.push({ type: 'text', tone: 'muted', text: `未完成任务（${openTasks.length}）` })
+      blocks.push({ type: 'text', tone: 'muted', text: `还没做完的事（${openTasks.length}）` })
       try { blocks.push({ type: 'table', columns: ['编号', '状态', '任务'], rows }) } catch {
         for (const r of rows) blocks.push({ type: 'text', tone: 'muted', text: r.join(' · ') })
       }
@@ -2974,7 +3041,7 @@ export function apply(ctx, config) {
 
     // 否决
     if (active.length) {
-      blocks.push({ type: 'text', tone: 'warn', text: `活跃否决（${active.length}）` })
+      blocks.push({ type: 'text', tone: 'warn', text: `我拦下的操作（${active.length}）` })
       for (const v of active) {
         blocks.push({
           type: 'stack',
@@ -2988,25 +3055,25 @@ export function apply(ctx, config) {
 
     // 预测 / 盯梢 / 审阅 / 动态
     if (openPreds.length) {
-      blocks.push({ type: 'text', tone: 'muted', text: '未闭环预测：' + openPreds.slice(-4).map((p) => `${p.id} ${clip(p.text, 26)}`).join('；') })
+      blocks.push({ type: 'text', tone: 'muted', text: '还在留意的风险：' + openPreds.slice(-4).map((p) => `${p.id} ${clip(p.text, 26)}`).join('；') })
     }
-    if (watches.length) blocks.push({ type: 'text', tone: 'info', text: '盯梢：' + watches.slice(-4).map((w) => `${w.id} ${clip(w.text, 24)}`).join('；') })
+    if (watches.length) blocks.push({ type: 'text', tone: 'info', text: '记着要盯的事：' + watches.slice(-4).map((w) => `${w.id} ${clip(w.text, 24)}`).join('；') })
     try {
       const openC = (s.contract || []).filter((c) => c.status === 'open').slice(-3)
-      if (openC.length) blocks.push({ type: 'text', tone: 'warn', text: '未对账契约：' + openC.map((c) => `${c.id} ${clip(c.text, 22)}`).join('；') })
+      if (openC.length) blocks.push({ type: 'text', tone: 'warn', text: '你提的要求里还没做到的：' + openC.map((c) => `${c.id} ${clip(c.text, 22)}`).join('；') })
       const dueB = betsDue(s)
-      if (dueB.length) blocks.push({ type: 'text', tone: 'warn', text: '到期待验回测：' + dueB.map((b) => `${b.id} ${clip(b.claim, 22)}`).join('；') })
+      if (dueB.length) blocks.push({ type: 'text', tone: 'warn', text: '该回头看看当初说得准不准了：' + dueB.map((b) => `${b.id} ${clip(b.claim, 22)}`).join('；') })
       const ocL = openChallenges(s)
-      if (ocL.length) blocks.push({ type: 'text', tone: 'warn', text: '待回应反方质询：' + ocL.slice(-3).map((c) => `${c.id} ${clip(c.text, 22)}`).join('；') })
+      if (ocL.length) blocks.push({ type: 'text', tone: 'warn', text: '我挑的毛病你还没答：' + ocL.slice(-3).map((c) => `${c.id} ${clip(c.text, 22)}`).join('；') })
       const odL = openDebts(s)
-      if (odL.length) blocks.push({ type: 'text', tone: 'warn', text: '未还承诺欠账：' + odL.slice(-3).map((d) => `${d.id} ${clip(d.text, 22)}`).join('；') })
-      if (staleCount(s)) blocks.push({ type: 'text', tone: 'warn', text: `改判影响面：${staleCount(s)} 项待复核` })
+      if (odL.length) blocks.push({ type: 'text', tone: 'warn', text: '你说回头再做、还没办的事：' + odL.slice(-3).map((d) => `${d.id} ${clip(d.text, 22)}`).join('；') })
+      if (staleCount(s)) blocks.push({ type: 'text', tone: 'warn', text: `换了方案后要重新确认的：${staleCount(s)} 项` })
     } catch {}
-    if (lr) blocks.push({ type: 'text', tone: lr.verdict === 'reject' ? 'warn' : 'muted', text: `最近审阅 ${lr.id} · ${lr.verdict} · ${clip(lr.summary, 50)}` })
+    if (lr) blocks.push({ type: 'text', tone: lr.verdict === 'reject' ? 'warn' : 'muted', text: `最近一次独立复核 ${lr.id} · ${lr.verdict === 'reject' ? '被打回' : lr.verdict === 'pass' ? '通过' : '有条件通过'} · ${clip(lr.summary, 50)}` })
     const evs = (s.events || []).slice(-4)
     if (evs.length) blocks.push({ type: 'text', tone: 'muted', text: '最近动态：\n' + evs.slice().reverse().map((e) => `· ${fmtTime(e.at)} ${clip(e.text, 44)}`).join('\n') })
-    if (s.decisions?.length) blocks.push({ type: 'text', tone: 'muted', text: `决定历史 ${s.decisions.length} 条（\/zongmi rewind 可回滚）` })
-    if (s.memory.length) blocks.push({ type: 'text', tone: 'muted', text: `devlog ${s.memory.length} 条（最近：${clip(s.memory[s.memory.length - 1].text, 40)}）` })
+    if (s.decisions?.length) blocks.push({ type: 'text', tone: 'muted', text: `定过的方案 ${s.decisions.length} 条（\/zongmi rewind 可回退）` })
+    if (s.memory.length) blocks.push({ type: 'text', tone: 'muted', text: `备忘 ${s.memory.length} 条（最近：${clip(s.memory[s.memory.length - 1].text, 40)}）` })
     if (profile.prefs.length) blocks.push({ type: 'text', tone: 'muted', text: `用户偏好 ${profile.prefs.length} 条（\/zongmi profile 查看）` })
     blocks.push({ type: 'divider' })
     blocks.push({ type: 'text', tone: 'muted', text: '命令 \/zongmi status|briefing|decide|veto|release|orchestrate|review|close|rewind|questions|watch|export|doctor；总秘不可关闭（只能禁用插件本体）。' })
@@ -3053,21 +3120,18 @@ export function apply(ctx, config) {
 
   // ---------------------------------------------------------------- 胶囊（composer.strip，≤24 字）
   const stripLabel = (s) => {
-    if (!s || !s._loaded) return { text: '总秘 待命', tone: 'muted' }
-    if (!s.bootstrapped) return { text: '总秘 待开工', tone: 'info' }
+    if (!s || !s._loaded) return { text: '总秘 在线', tone: 'muted' }
+    if (!s.bootstrapped) return { text: '总秘 在线', tone: 'muted' }
     const active = s.vetoes.filter((v) => v.status === 'active')
-    if (active.length) return { text: `总秘 否决${active.length}`, tone: active.some((v) => v.kind === 'hard') ? 'bad' : 'warn' }
-    if (openChallenges(s).length) return { text: `总秘 质询${openChallenges(s).length}`, tone: 'warn' }
-    if (openDebts(s).length) return { text: `总秘 欠账${openDebts(s).length}`, tone: 'warn' }
+    if (active.length) return { text: `总秘 拦下${active.length}个操作`, tone: active.some((v) => v.kind === 'hard') ? 'bad' : 'warn' }
+    if (openChallenges(s).length) return { text: `总秘 有${openChallenges(s).length}个问题等你`, tone: 'warn' }
+    if (openDebts(s).length) return { text: `总秘 ${openDebts(s).length}件事你说回头做`, tone: 'warn' }
     const lr = s.reviews[s.reviews.length - 1]
-    if (lr && lr.verdict === 'reject') return { text: '总秘 待整改', tone: 'warn' }
-    let h = { score: 100, level: 'good' }
-    try { h = healthOf(s) } catch {}
+    if (lr && lr.verdict === 'reject') return { text: '总秘 被打回了', tone: 'warn' }
     const open = s.tasks.filter((t) => t.state !== 'done').length
-    if (open) return { text: `总秘 ${h.score}分·${open}任务`, tone: h.level === 'bad' ? 'warn' : 'info' }
-    const openP = s.predictions.filter((p) => p.status === 'open').length
-    if (openP) return { text: `总秘 ${h.score}分·预测${openP}`, tone: 'muted' }
-    if (s.decision?.status === 'active') return { text: `总秘 ${h.score}分·已拍板`, tone: 'good' }
+    if (open) return { text: `总秘 在办${open}件事`, tone: 'info' }
+    if (s.reading?.vague) return { text: '总秘 先跟你对下意思', tone: 'info' }
+    if (s.decision?.status === 'active') return { text: '总秘 按方案在做', tone: 'good' }
     return { text: '总秘 在线', tone: 'muted' }
   }
   try {
