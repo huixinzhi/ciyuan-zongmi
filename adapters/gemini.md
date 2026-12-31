@@ -1,4 +1,4 @@
-# 掌柜 · Gemini CLI
+# 总秘 · Gemini CLI
 
 放入 `GEMINI.md`（项目）或 `~/.gemini/GEMINI.md`（全局）。
 

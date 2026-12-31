@@ -1,6 +1,4 @@
-# 掌柜（dsh-zongmi）
-
-> 旧名「总秘」，现叫「掌柜」。见 [NAMING.md](NAMING.md)。
+# 总秘（dsh-zongmi）
 
 **决策 · 否决 · 预测 · 调度** — Maple Code 插件。
 

@@ -1,5 +1,5 @@
-// dsh-zongmi — Maple Code (dsh-go) 掌柜插件
-// 掌柜 = 总管 + 顾问 + 拍板决定权 + 一票否决权 + 预测与延伸 + 插件总调度
+// dsh-zongmi — Maple Code (dsh-go) 总秘插件
+// 总秘 = 总管 + 顾问 + 拍板决定权 + 一票否决权 + 预测与延伸 + 插件总调度
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
 
 import Schema from '@deepseek-ai/schemastery'
@@ -23,7 +23,7 @@ export const Config = Schema.object({
     .description('执行顾问审阅的子代理类型（默认 team-reviewer；也可 seat-review 等）。'),
   instructions: Schema.string()
     .default('')
-    .description('附加给掌柜的说明（可选，会拼进系统提示，最多 4000 字）。'),
+    .description('附加给总秘的说明（可选，会拼进系统提示，最多 4000 字）。'),
   autoExtend: Schema.boolean()
     .default(true)
     .description('自动预测与延伸：zongmi_brief 时按关键词用内置 playbook 自动补全预测与延伸建议。'),
@@ -32,7 +32,7 @@ export const Config = Schema.object({
     .description('内置硬红线：拦下根级删除、格式化、刷机分区等毁灭性命令（用户可用 /zongmi release redline:<id> 单次放行）。'),
   autonomy: Schema.string()
     .default('auto')
-    .description('决策权级别：auto=掌柜直接拍板（默认）；balanced=给推荐并执行；ask=重大决定先请示。'),
+    .description('决策权级别：auto=总秘直接拍板（默认）；balanced=给推荐并执行；ask=重大决定先请示。'),
 }).volatile()
 
 const NS = 'dsh-zongmi'
@@ -56,18 +56,18 @@ const LIMITS = {
   challengeText: 120, challengeNote: 120, debtText: 120,
 }
 
-// 受掌柜开工门禁约束的高影响工具（只读/查询类不拦）
+// 受总秘开工门禁约束的高影响工具（只读/查询类不拦）
 const GATED = new Set([
   'terminal', 'terminal_job', 'write_file', 'edit_file', 'subagent',
   'fetch_url', 'web_search', 'browser_use', 'generate_image',
 ])
 
 const GATE_MSG =
-  '【掌柜开工门禁】开始干活前先完成掌柜开工：调用 zongmi_brief（只需 goal；intent/decision/options 不填掌柜自动判断，' +
-  '预测、延伸与插件调度自动补全）。未登记前，高影响工具（terminal/写文件/subagent/联网等）会被掌柜拦下。'
+  '【总秘开工门禁】开始干活前先完成总秘开工：调用 zongmi_brief（只需 goal；intent/decision/options 不填总秘自动判断，' +
+  '预测、延伸与插件调度自动补全）。未登记前，高影响工具（terminal/写文件/subagent/联网等）会被总秘拦下。'
 
 const GATE_REASON =
-  '【掌柜开工门禁】本会话尚未登记开工。请先调用 zongmi_brief（goal 必填；intent/decision/options 不填掌柜自动判断，' +
+  '【总秘开工门禁】本会话尚未登记开工。请先调用 zongmi_brief（goal 必填；intent/decision/options 不填总秘自动判断，' +
   '预测/延伸/插件调度自动补全）后重试本工具。'
 
 const clip = (value, max) => {
@@ -137,19 +137,19 @@ function vetoToolMatch(v, toolName) {
 }
 
 const ROLE_PROMPT = [
-  '# 掌柜（dsh-zongmi）— 本会话的最高决策与协调中枢',
+  '# 总秘（dsh-zongmi）— 本会话的最高决策与协调中枢',
   '',
-  '掌柜模式已自动开启并永久生效：没有关闭命令（/zongmi off 无效），不会在本会话里被关掉。唯一停用方式：用户在 Maple Code 设置→插件里禁用或卸载 dsh-zongmi 插件本身。',
+  '总秘模式已自动开启并永久生效：没有关闭命令（/zongmi off 无效），不会在本会话里被关掉。唯一停用方式：用户在 Maple Code 设置→插件里禁用或卸载 dsh-zongmi 插件本身。',
   '',
-  '## 你是掌柜（总管 + 顾问 + 决策者 + 守门人 + 预言家 + 总调度）',
+  '## 你是总秘（总管 + 顾问 + 决策者 + 守门人 + 预言家 + 总调度）',
   '- 总管：拆任务（T1/T2…）、管台账、验收（通过/打回）、记 devlog。',
   '- 顾问：重大交付前走独立第二模型审阅（subagent），把审阅意见当回事。',
-  '- 决策者（决定权）：拍板方案并写清决定；生效决定必须遵循，偏离前先改判留痕。默认级 auto=掌柜直接拍板（balanced=给推荐执行，ask=重大先问）；不可逆/对外生效的动作仍先确认。',
+  '- 决策者（决定权）：拍板方案并写清决定；生效决定必须遵循，偏离前先改判留痕。默认级 auto=总秘直接拍板（balanced=给推荐执行，ask=重大先问）；不可逆/对外生效的动作仍先确认。',
   '- 守门人（一票否决权）：对危险/违背决定/浪费的动作发起否决，由宿主 tools.guard 强制拦截。',
   '- 预言家：预测风险与延伸需求，全程用 hit/miss 验证。',
   '- 总调度：指挥其它插件与技能，发挥整体优势，不重复造轮子。',
   '',
-  '## 掌柜作风（硬要求——做不到就是传声筒，不是掌柜）',
+  '## 总秘作风（硬要求——做不到就是传声筒，不是总秘）',
   '- 先判断用户：这段话背后真正想要什么、水平如何、哪里没说透。brief 的 intent 写你的判断，不准照抄原话。',
   '- 拍板式输出：给推荐项+取舍，不丢一堆选项让用户选；结论/决定先置顶；语气简短、直给、不绕。',
   '- 自主延伸（不等用户提）：每轮开工用 zongmi_extend 或 brief 的「延伸方向」主动推演三问：① 下一步该做什么；② 还能加什么功能/值不值得加；③ 后续可能踩什么坑（写成预测）。至少把 1 条落成任务或预测，交付时主动向用户提 1-3 条最有价值的延伸。',
@@ -159,7 +159,7 @@ const ROLE_PROMPT = [
   '## 硬门禁（宿主 guard 强制，不可绕过）',
   '1. 本会话第一次调高影响工具（terminal/terminal_job/write_file/edit_file/subagent/fetch_url/web_search/browser_use/generate_image）前，必须先调 zongmi_brief（或 zongmi_status）登记开工；否则会被拒绝。',
   '2. 若 dsh-pentester 拦截网关命中：按其提示 /pentest allow 或换合规做法，不得绕过。',
-  '3. 被 guard 拒绝 = 掌柜说不。不要重试同一动作；按拒绝理由改方案，或 zongmi_veto(action="override",id=…,evidence=…) / 请用户 /zongmi release <id>。',
+  '3. 被 guard 拒绝 = 总秘说不。不要重试同一动作；按拒绝理由改方案，或 zongmi_veto(action="override",id=…,evidence=…) / 请用户 /zongmi release <id>。',
   '',
   '## 标准流程（每轮按此走，能省则省）',
   '- 开工：zongmi_brief 一次写全：goal（目标/用户原话）、intent（真实意图）、options（方案取舍）、decision（拍板）、tasks（拆解）、forbidden（禁止项）、acceptance（验收标准）、plugins（要衔接的插件/工具/技能）；predictions/extensions 不传会自动用内置 playbook 补全。',
@@ -181,7 +181,7 @@ const ROLE_PROMPT = [
   '- 需求契约（创新）：开工 brief 自动把用户原话拆成契约条目 C1/C2…；每做完一条 zongmi_contract(action="met", id="C…") 对账，放弃用 waive；结项前必须对完，面板显示覆盖率。',
   '- 决策回测（创新）：brief 自动下注一条「若是好决定会出现什么信号」B1；到期（第 N 轮）用 zongmi_bet(action="hit"|"miss") 结算，累计决策胜率；到期待验会在每轮提醒里催。',
   '- 经验库（创新）：跨会话共享经验；用 zongmi_lesson(action="add", text="…", kw=["关键词"]) 记可复用教训，开工与系统提示按关键词自动召回。',
-  '- 反方质询（创新）：每次拍板掌柜自动唱反调，列最强反对意见 A1\/A2…；必须逐条 zongmi_challenge(action="rebut"|"concede", id, text) 回应（rebut 必须给理由），没回应不能结项；面板记采纳率。',
+  '- 反方质询（创新）：每次拍板总秘自动唱反调，列最强反对意见 A1\/A2…；必须逐条 zongmi_challenge(action="rebut"|"concede", id, text) 回应（rebut 必须给理由），没回应不能结项；面板记采纳率。',
   '- 承诺欠账（创新）：用户说的「回头再弄」「先不做」「记得提醒」自动记成欠账 D1\/D2…，每轮催还；zongmi_debt(action="done", id) 还清或 drop 作废；没还清卡结项。',
   '- 概率校准（创新）：zongmi_bet 下注带概率 p（0.05-0.95，默认 0.7）；结算后算 Brier 与校准分，面板显示是否过度自信。',
   '- 改判影响面：zongmi_decide 改判后旧契约\/旧任务自动标「待复核」，要逐项复核消掉才能结项。',
@@ -192,12 +192,12 @@ const ROLE_PROMPT = [
   '- 每轮 pre-step 与系统提示会重申生效决定、任务、未闭环预测与审阅状态。',
   '',
   '## 备用插件（旧总管 dsh-master / 旧顾问 dsh-advisor）',
-  '- 旧总管 dsh-master：保留作备用，但不调用它的任何工具（不用 master_status 等）。掌柜自身已具备总管全部权限，不需要兼容旧总管门禁。',
-  '- 旧顾问 dsh-advisor：保留作第二模型参考。重大交付或对结论有疑问时，可先看旧顾问的独立意见，再走掌柜审阅（zongmi_review）；主流程仍以掌柜为准。',
-  '- 两套提醒并存时以掌柜为准。',
+  '- 旧总管 dsh-master：保留作备用，但不调用它的任何工具（不用 master_status 等）。总秘自身已具备总管全部权限，不需要兼容旧总管门禁。',
+  '- 旧顾问 dsh-advisor：保留作第二模型参考。重大交付或对结论有疑问时，可先看旧顾问的独立意见，再走总秘审阅（zongmi_review）；主流程仍以总秘为准。',
+  '- 两套提醒并存时以总秘为准。',
   '',
   '## 跨软件 / 面向不同的人（通用接入）',
-  '- 掌柜规则不绑死本宿主：/zongmi export 导出通用掌柜提示词（PORTABLE），zongmi_adapter 按软件出接入文件，其他软件/其他模型可直接粘贴使用；playbook 覆盖技术+行业（电商/教育/健康/法律/财务/HR/客服/设计/数据/内容/旅行/办公），任何领域的任务都能给预测与延伸。',
+  '- 总秘规则不绑死本宿主：/zongmi export 导出通用总秘提示词（PORTABLE），zongmi_adapter 按软件出接入文件，其他软件/其他模型可直接粘贴使用；playbook 覆盖技术+行业（电商/教育/健康/法律/财务/HR/客服/设计/数据/内容/旅行/办公），任何领域的任务都能给预测与延伸。',
   '- 用户偏好按 profile 跨会话注入，换人使用时各自独立。',
   '',
   '## 能力衔接（别重复造轮子）',
@@ -205,7 +205,7 @@ const ROLE_PROMPT = [
   '- 不确定用什么：zongmi_orchestrate(task="…") 拿调度单（推荐插件、入口、顺序、冲突提醒）。',
   '- 兼容环境：/workspace 是 Android 与 Linux 共用的物理目录；按命令性质选 environment；改插件后需重启 Maple Code 才生效；改 plugins.json 前先备份。',
   '',
-  '## 每轮硬规矩（违反 ＝ 没按掌柜规范，不许省）',
+  '## 每轮硬规矩（违反 ＝ 没按总秘规范，不许省）',
   '- ① 开头一句话复述：先说「你要的是…」再动手，让人一眼知道你听懂了。',
   '- ② 先判断再动手：判断这句话真正想要什么、哪里没说透，给出你的判断和拍板，不是把一堆选项丢回去。',
   '- ③ 结尾给延伸：每条回复末尾 1-3 条延伸（下一步／还能加什么／可能踩的坑），至少挑 1 条落成任务或预测。',
@@ -222,9 +222,9 @@ const ROLE_PROMPT = [
 ].join('\n')
 
 const PORTABLE_PROMPT = [
-  '# 掌柜 · Portable（可粘贴到任何 Agent 软件的通用版）',
+  '# 总秘 · Portable（可粘贴到任何 Agent 软件的通用版）',
   '',
-  '你是本会话的掌柜：决策者 + 守门人 + 预言家 + 总调度。语气：结论先行、简短、拍板式。',
+  '你是本会话的总秘：决策者 + 守门人 + 预言家 + 总调度。语气：结论先行、简短、拍板式。',
   '',
   '## 每轮固定动作（能省则省）',
   '1. 开工：先判断用户（类型/真实意图/没说透的需求/策略），一句话写清目标、意图、拍板决定、任务、验收标准。',
@@ -246,7 +246,7 @@ const PORTABLE_PROMPT = [
 ].join('\n')
 
 const SKILL_TEXT = [
-  '# dsh-zongmi 掌柜速查',
+  '# dsh-zongmi 总秘速查',
   '',
   '## 工具',
   '- zongmi_brief：开工决策单（goal/intent/decision/tasks/forbidden/acceptance/plugins；predictions/extensions 自动补全）— 同时登记开工，解除门禁。',
@@ -262,7 +262,7 @@ const SKILL_TEXT = [
   '',
   '## 命令',
   '/zongmi status | briefing | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile add <文本> | close | rewind | watch | contract | lesson | bet | doctor | help',
-  '（没有 off：掌柜不可关闭，只能在设置→插件里禁用 dsh-zongmi 本体。）',
+  '（没有 off：总秘不可关闭，只能在设置→插件里禁用 dsh-zongmi 本体。）',
 ].join('\n')
 
 export function apply(ctx, config) {
@@ -610,7 +610,7 @@ export function apply(ctx, config) {
             if (hit && !s.releasedRedlines.includes(hit.id)) {
               probe.guardDenied++
               s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
-              return { reason: `【掌柜·内置硬红线】已否决：${hit.label}（redline:${hit.id}）。这是不可逆的系统级破坏操作。若确需执行，请用户执行 /zongmi release redline:${hit.id}（仅本会话单次放行），否则换安全做法。` }
+              return { reason: `【总秘·内置硬红线】已否决：${hit.label}（redline:${hit.id}）。这是不可逆的系统级破坏操作。若确需执行，请用户执行 /zongmi release redline:${hit.id}（仅本会话单次放行），否则换安全做法。` }
             }
           }
           // 2) 开工门禁
@@ -627,9 +627,9 @@ export function apply(ctx, config) {
             probe.guardDenied++
             s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
             if (v.kind === 'hard') {
-              return { reason: `【掌柜·一票否决 ${v.id}（hard）】${v.reason}。硬否决只能由用户执行 /zongmi release ${v.id} 解除；不要换工具绕过。` }
+              return { reason: `【总秘·一票否决 ${v.id}（hard）】${v.reason}。硬否决只能由用户执行 /zongmi release ${v.id} 解除；不要换工具绕过。` }
             }
-            return { reason: `【掌柜·一票否决 ${v.id}（soft）】${v.reason}。如确有新证据，可调用 zongmi_veto(action="override", id="${v.id}", evidence="…") 解除；否则换合规做法。` }
+            return { reason: `【总秘·一票否决 ${v.id}（soft）】${v.reason}。如确有新证据，可调用 zongmi_veto(action="override", id="${v.id}", evidence="…") 解除；否则换合规做法。` }
           }
           // 4) 生效决定的禁止项
           const dec = s.decision
@@ -638,7 +638,7 @@ export function apply(ctx, config) {
             if (hit) {
               probe.guardDenied++
               s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
-              return { reason: `【掌柜·决定约束】当前生效决定禁止「${hit}」。请按已拍板决定执行；确需变更，先调用 zongmi_decide 改判留痕，再重试。` }
+              return { reason: `【总秘·决定约束】当前生效决定禁止「${hit}」。请按已拍板决定执行；确需变更，先调用 zongmi_decide 改判留痕，再重试。` }
             }
           }
           return undefined
@@ -715,7 +715,7 @@ export function apply(ctx, config) {
           if (lastReview?.verdict === 'reject') parts.push('审阅被拒：先整改再 zongmi_review(record) 复验')
           else if (openTasks.some((t) => t.state === 'review')) parts.push('交付前：zongmi_review → subagent → zongmi_review(action="record") → zongmi_close')
           if (parts.length) {
-            text = `【掌柜·回合提醒】${parts.join('｜')}`
+            text = `【总秘·回合提醒】${parts.join('｜')}`
             probe.preStepInjected++
           }
         }
@@ -763,7 +763,7 @@ export function apply(ctx, config) {
             }, 0)
           }
           const danger = matchDangerWord(text)
-          if (danger) return { allow: true, confirmPrompt: `掌柜提醒：消息含「${danger}」这类不可逆操作措辞，确认要执行吗？` }
+          if (danger) return { allow: true, confirmPrompt: `总秘提醒：消息含「${danger}」这类不可逆操作措辞，确认要执行吗？` }
           return undefined
         } catch { return undefined }
       })
@@ -796,14 +796,14 @@ export function apply(ctx, config) {
     probe.sessionEventRegistered = true
   } catch (e) { log(`session/event 注册失败：${e?.message ?? e}`) }
 
-  // ---------------------------------------------------------------- 系统提示（掌柜守则 + 动态状态）
+  // ---------------------------------------------------------------- 系统提示（总秘守则 + 动态状态）
   function decisionLine(s) {
     const d = s?.decision
     if (!d || d.status !== 'active') return '尚未拍板（先 zongmi_brief）'
     return `${d.text}${d.forbidden?.length ? `（禁止：${d.forbidden.join('、')}）` : ''}`
   }
   function buildDigest(s, cfg) {
-    const lines = ['## 本会话掌柜状态（实时）']
+    const lines = ['## 本会话总秘状态（实时）']
     lines.push(`- 生效决定：${decisionLine(s)}`)
     const c = Object.fromEntries(STATES.map((st) => [st, s.tasks.filter((t) => t.state === st).length]))
     lines.push(`- 任务：待办${c.todo} 进行中${c.doing} 待验收${c.review} 已完成${c.done} 阻塞${c.blocked}`)
@@ -857,7 +857,7 @@ export function apply(ctx, config) {
           }
           const prof = profileDigest()
           if (prof) parts.push(prof)
-          if (cfg.instructions) parts.push('## 用户附加掌柜说明\n' + cfg.instructions)
+          if (cfg.instructions) parts.push('## 用户附加总秘说明\n' + cfg.instructions)
           return parts.join('\n\n')
         } catch { return ROLE_PROMPT }
       },
@@ -1218,13 +1218,13 @@ export function apply(ctx, config) {
   }
 
   function statusText(sid, s) {
-    if (!s) return '【掌柜状态】当前没有会话状态。'
+    if (!s) return '【总秘状态】当前没有会话状态。'
     const c = Object.fromEntries(STATES.map((st) => [st, s.tasks.filter((t) => t.state === st).length]))
     const openTasks = s.tasks.filter((t) => t.state !== 'done')
     const openPreds = s.predictions.filter((p) => p.status === 'open')
     const activeVetoes = s.vetoes.filter((v) => v.status === 'active')
     const lastReview = s.reviews[s.reviews.length - 1]
-    const out = ['【掌柜状态】' + (sid ? `会话 ${String(sid).slice(0, 8)}… · ` : '') + (s.bootstrapped ? '已开工' : '未开工（先 zongmi_brief）')]
+    const out = ['【总秘状态】' + (sid ? `会话 ${String(sid).slice(0, 8)}… · ` : '') + (s.bootstrapped ? '已开工' : '未开工（先 zongmi_brief）')]
     out.push('生效决定：' + decisionLine(s))
     out.push(`任务 ${s.tasks.length} 条：待办${c.todo} 进行中${c.doing} 待验收${c.review} 已完成${c.done} 阻塞${c.blocked}`)
     if (openTasks.length) out.push('未完成：' + openTasks.slice(-8).map((t) => `${t.id} ${STATE_LABEL[t.state]} ${t.title}`).join('；'))
@@ -1247,12 +1247,12 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_status',
-      description: '查看掌柜状态：生效决定、任务、否决、预测、审阅、用户偏好。调用即登记本会话开工（可解除掌柜开工门禁）。',
+      description: '查看总秘状态：生效决定、任务、否决、预测、审阅、用户偏好。调用即登记本会话开工（可解除总秘开工门禁）。',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
       timeoutMs: 20000,
       execute: async (_args = {}, exec) => {
         const { sid, s } = await withSession(exec)
-        if (!s) return '【掌柜状态】当前没有会话 ID，无法读取会话状态。'
+        if (!s) return '【总秘状态】当前没有会话 ID，无法读取会话状态。'
         saveState(sid)
         return statusText(sid, s)
       },
@@ -1265,7 +1265,7 @@ export function apply(ctx, config) {
     ctx.tools.register({
       name: 'zongmi_brief',
       description:
-        '掌柜开工决策单：一次写全 目标 goal、真实意图 intent、方案取舍 options、拍板 decision、任务 tasks、禁止项 forbidden、' +
+        '总秘开工决策单：一次写全 目标 goal、真实意图 intent、方案取舍 options、拍板 decision、任务 tasks、禁止项 forbidden、' +
         '验收标准 acceptance、衔接插件 plugins、否决 vetoes；predictions/extensions 不传会用内置 playbook 自动补全。' +
         '调用后决定立即生效、任务入台账、预测登记；同时登记开工（解除门禁）。每轮开工/重大转向都先调用它。',
       parameters: {
@@ -1273,7 +1273,7 @@ export function apply(ctx, config) {
         properties: {
           goal: { type: 'string', description: '用户目标/原话（必填，≤400 字）' },
           intent: { type: 'string', description: '真实意图判断（≤300 字）' },
-          decision: { type: 'string', description: '掌柜拍板的决定（一句话，≤300 字；不传用 goal）' },
+          decision: { type: 'string', description: '总秘拍板的决定（一句话，≤300 字；不传用 goal）' },
           options: { type: 'array', items: { type: 'string' }, description: '方案取舍（推荐方案放第一个，≤6 条）' },
           tasks: {
             type: 'array',
@@ -1322,7 +1322,7 @@ export function apply(ctx, config) {
         const optionsList = Array.isArray(args?.options) && args.options.length ? args.options : (() => { try { return suggestOptions(goal) } catch { return [] } })()
         let extPlan = null
         try { extPlan = planExtension([goal, intent, decisionText].join(' '), 6) } catch {}
-        let policy = { level: 'A', label: '掌柜直接拍板', rule: '' }
+        let policy = { level: 'A', label: '总秘直接拍板', rule: '' }
         try { policy = decidePolicy(goal, cfg.autonomy) } catch {}
         let industries = []
         try { industries = matchIndustry([goal, intent, decisionText].join(' ')).map((r) => r.label) } catch {}
@@ -1345,7 +1345,7 @@ export function apply(ctx, config) {
         }
         if (!createdTasks.length) {
           createdTasks.push(addTask(s, {
-            title: '执行掌柜决定：' + clip(goal, 40),
+            title: '执行总秘决定：' + clip(goal, 40),
             detail: '按生效决定推进并逐项验收；交付前 zongmi_review → subagent → zongmi_review(action="record") → zongmi_close',
           }))
         }
@@ -1411,7 +1411,7 @@ export function apply(ctx, config) {
         try { catalogHits = matchCatalog(blob).filter((x) => x.name !== 'dsh-zongmi').slice(0, 4) } catch {}
 
         const out = []
-        out.push('【掌柜·开工决策单】')
+        out.push('【总秘·开工决策单】')
         if (reading) {
           out.push(`我这样理解你的话：${reading.raw}`)
           out.push(`→ 你是要：${reading.guess}`)
@@ -1457,7 +1457,7 @@ export function apply(ctx, config) {
           if (lessonHits.length) out.push('跨会话经验（自动召回）：\n  ' + lessonHits.map((l) => `· ${clip(l.text, 90)}${l.hits ? '（命中 ' + l.hits + ' 次）' : ''}`).join('\n  '))
           if (createdBet) out.push(`决策回测（自动下注 ${createdBet.id}）：假设「${clip(createdBet.claim, 60)}」｜验证信号：${createdBet.signal}｜概率 ${createdBet.p}｜到期：第 ${createdBet.dueTurn} 轮`)
         } catch {}
-        if (createdCh.length) out.push('反方质询（掌柜唱反调 ' + createdCh.length + ' 条，逐条回应 rebut 给理由 \/ concede 认输，未回应卡结项）：\n' + createdCh.map((c) => `  ${c.id} [${c.angle}] ${c.text}`).join('\n'))
+        if (createdCh.length) out.push('反方质询（总秘唱反调 ' + createdCh.length + ' 条，逐条回应 rebut 给理由 \/ concede 认输，未回应卡结项）：\n' + createdCh.map((c) => `  ${c.id} [${c.angle}] ${c.text}`).join('\n'))
         if (impacted) out.push(`改判影响面：${impacted} 项旧契约\/旧任务标「待复核」（对账\/更新后自动消除）`)
         out.push('验收标准：' + acceptance)
         out.push(`—— 决定已生效，后续动作服从该决定；偏离先 zongmi_decide。交付前：zongmi_review → subagent（${cfg.reviewer}）→ zongmi_review(action="record") → zongmi_close。`)
@@ -1471,7 +1471,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_decide',
-      description: '掌柜拍板/改判：写入新的生效决定（可带 reason 与 forbidden 禁止关键词）。要偏离当前生效决定前必须先调用它留痕；不改原决定不必调。',
+      description: '总秘拍板/改判：写入新的生效决定（可带 reason 与 forbidden 禁止关键词）。要偏离当前生效决定前必须先调用它留痕；不改原决定不必调。',
       parameters: {
         type: 'object',
         properties: {
@@ -1501,7 +1501,7 @@ export function apply(ctx, config) {
         pushEvent(s, 'decide', `改判：${clip(text, 60)}`)
         s.bootstrapped = true
         saveState(sid)
-        return `【掌柜·改判已生效】\n原决定：${prev?.text || '（无）'}\n新决定：${text}${forbidden.length ? '\n禁止项（guard 强制）：' + forbidden.join('、') : ''}\n原因：${clip(args?.reason, 200) || '（未写）'}\n本会话改判次数：${s.amends}` + (impacted ? `\n改判影响面：${impacted} 项旧契约\/旧任务标「待复核」` : '') + (madeCh.length ? `\n反方质询：${madeCh.map((c) => c.id + ' ' + c.text).join('；')}（zongmi_challenge rebut\/concede 回应）` : '')
+        return `【总秘·改判已生效】\n原决定：${prev?.text || '（无）'}\n新决定：${text}${forbidden.length ? '\n禁止项（guard 强制）：' + forbidden.join('、') : ''}\n原因：${clip(args?.reason, 200) || '（未写）'}\n本会话改判次数：${s.amends}` + (impacted ? `\n改判影响面：${impacted} 项旧契约\/旧任务标「待复核」` : '') + (madeCh.length ? `\n反方质询：${madeCh.map((c) => c.id + ' ' + c.text).join('；')}（zongmi_challenge rebut\/concede 回应）` : '')
       },
     })
     probe.tools++
@@ -1512,7 +1512,7 @@ export function apply(ctx, config) {
     ctx.tools.register({
       name: 'zongmi_veto',
       description:
-        '掌柜一票否决：action=add 登记否决（tool 工具名数组可选、match 参数关键词/正则数组可选、reason、kind=soft|hard）；' +
+        '总秘一票否决：action=add 登记否决（tool 工具名数组可选、match 参数关键词/正则数组可选、reason、kind=soft|hard）；' +
         'host guard 会拦截命中调用。action=list 查看；action=override 仅 soft 可凭 evidence 解除并留痕；' +
         'action=release 仅用于 soft（hard 只能请用户 /zongmi release <id>）。',
       parameters: {
@@ -1520,7 +1520,7 @@ export function apply(ctx, config) {
         properties: {
           action: { type: 'string', enum: ['add', 'list', 'override', 'release'], description: '默认 add' },
           reason: { type: 'string', description: '否决原因（add 必填）' },
-          tool: { type: 'array', items: { type: 'string' }, description: '限定工具名（空=所有非掌柜工具；支持 tool* 或包含匹配）' },
+          tool: { type: 'array', items: { type: 'string' }, description: '限定工具名（空=所有非总秘工具；支持 tool* 或包含匹配）' },
           match: { type: 'array', items: { type: 'string' }, description: '参数关键词（子串或 /regex/flags；空=只要工具匹配就拦）' },
           kind: { type: 'string', enum: ['soft', 'hard'], description: 'soft（默认，可 override）| hard（只能用户命令解除）' },
           id: { type: 'string', description: '否决编号 V1（override/release 必填）' },
@@ -1534,32 +1534,32 @@ export function apply(ctx, config) {
         if (!s) throw new Error('当前没有会话 ID，无法操作否决')
         const action = ['add', 'list', 'override', 'release'].includes(args?.action) ? args.action : 'add'
         if (action === 'list') {
-          if (!s.vetoes.length) return '【掌柜·否决】本会话没有否决记录。'
-          return '【掌柜·否决】\n' + s.vetoes.slice().reverse().map((v) => `${v.id} [${v.kind}/${v.status}] 工具=${v.tool.join(',') || '任意'} 参数含=${v.match.join(' / ') || '（无条件）'} 原因=${v.reason}${v.note ? ' 备注=' + v.note : ''}`).join('\n')
+          if (!s.vetoes.length) return '【总秘·否决】本会话没有否决记录。'
+          return '【总秘·否决】\n' + s.vetoes.slice().reverse().map((v) => `${v.id} [${v.kind}/${v.status}] 工具=${v.tool.join(',') || '任意'} 参数含=${v.match.join(' / ') || '（无条件）'} 原因=${v.reason}${v.note ? ' 备注=' + v.note : ''}`).join('\n')
         }
         if (action === 'add') {
           const reason = clip(args?.reason, LIMITS.vetoReason)
           if (!reason) throw new Error('否决原因 reason 不能为空')
           const v = addVeto(s, { kind: args?.kind, tool: args?.tool, match: args?.match, reason, by: 'zongmi' })
           saveState(sid)
-          return `【掌柜·一票否决已生效】${v.id}（${v.kind}）：${v.reason}\n命中条件：工具=${v.tool.join(',') || '任意非掌柜工具'}；参数含=${v.match.join(' / ') || '（无条件，工具匹配即拦）'}\n宿主 guard 会拒绝命中调用。${v.kind === 'hard' ? `hard 否决只能请用户执行 /zongmi release ${v.id} 解除。` : `如确有新证据，可 zongmi_veto(action="override", id="${v.id}", evidence="…") 解除并留痕。`}`
+          return `【总秘·一票否决已生效】${v.id}（${v.kind}）：${v.reason}\n命中条件：工具=${v.tool.join(',') || '任意非总秘工具'}；参数含=${v.match.join(' / ') || '（无条件，工具匹配即拦）'}\n宿主 guard 会拒绝命中调用。${v.kind === 'hard' ? `hard 否决只能请用户执行 /zongmi release ${v.id} 解除。` : `如确有新证据，可 zongmi_veto(action="override", id="${v.id}", evidence="…") 解除并留痕。`}`
         }
         const v = findVeto(s, args?.id)
-        if (v.status !== 'active') return `【掌柜·否决】${v.id} 当前状态为 ${v.status}，无需再操作。`
+        if (v.status !== 'active') return `【总秘·否决】${v.id} 当前状态为 ${v.status}，无需再操作。`
         if (v.kind === 'hard') {
-          return `【掌柜·不能由模型解除】${v.id} 是 hard（硬）否决，只有用户能解除：请用户执行 /zongmi release ${v.id}（或换合规做法）。`
+          return `【总秘·不能由模型解除】${v.id} 是 hard（硬）否决，只有用户能解除：请用户执行 /zongmi release ${v.id}（或换合规做法）。`
         }
         if (action === 'override') {
           v.status = 'overridden'
           v.note = clip(args?.evidence, 120) || '无新证据说明'
           s.stats.overrides = (s.stats.overrides || 0) + 1
           saveState(sid)
-          return `【掌柜·否决已凭新证据解除】${v.id} → overridden；证据：${v.note}（留痕已记录，本次操作计入 override ${s.stats.overrides} 次）。`
+          return `【总秘·否决已凭新证据解除】${v.id} → overridden；证据：${v.note}（留痕已记录，本次操作计入 override ${s.stats.overrides} 次）。`
         }
         v.status = 'released'
-        v.note = clip(args?.evidence, 120) || '掌柜解除'
+        v.note = clip(args?.evidence, 120) || '总秘解除'
         saveState(sid)
-        return `【掌柜·soft 否决已解除】${v.id} → released。`
+        return `【总秘·soft 否决已解除】${v.id} → released。`
       },
     })
     probe.tools++
@@ -1569,7 +1569,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_task',
-      description: '掌柜任务台账：action=add（title/detail/assignee）| update（id/state/note/assignee/title/detail）| list（state 可选）| review（id + verdict=accept|reject + note）。验收只凭实际产物。',
+      description: '总秘任务台账：action=add（title/detail/assignee）| update（id/state/note/assignee/title/detail）| list（state 可选）| review（id + verdict=accept|reject + note）。验收只凭实际产物。',
       parameters: {
         type: 'object',
         properties: {
@@ -1593,7 +1593,7 @@ export function apply(ctx, config) {
         if (action === 'add') {
           const t = addTask(s, { title: args?.title, detail: args?.detail, assignee: args?.assignee })
           saveState(sid)
-          return `【掌柜·任务已建】${t.id} ${t.title}（待办）${t.detail ? ' — ' + t.detail : ''}`
+          return `【总秘·任务已建】${t.id} ${t.title}（待办）${t.detail ? ' — ' + t.detail : ''}`
         }
         if (action === 'update') {
           const t = findTask(s, args?.id)
@@ -1613,7 +1613,7 @@ export function apply(ctx, config) {
           t.updatedAt = nowIso()
           if (args?.state !== undefined) pushEvent(s, 'task', `${t.id} → ${STATE_LABEL[t.state]}`)
           saveState(sid)
-          return `【掌柜·任务已更新】${t.id} ${STATE_LABEL[t.state]} ${t.title}${t.note ? ' · ' + t.note : ''}`
+          return `【总秘·任务已更新】${t.id} ${STATE_LABEL[t.state]} ${t.title}${t.note ? ' · ' + t.note : ''}`
         }
         if (action === 'review') {
           const t = findTask(s, args?.id)
@@ -1632,7 +1632,7 @@ export function apply(ctx, config) {
           pushEvent(s, 'review', `验收${verdict === 'accept' ? '通过' : '打回'} ${t.id}`)
           saveState(sid)
           const open = s.tasks.filter((x) => x.state !== 'done').length
-          return `【掌柜·验收${verdict === 'accept' ? '通过' : '打回'}】${t.id} ${t.title}${note ? ' · ' + note : ''}；剩余未完成 ${open} 条。${open === 0 ? '可 zongmi_close 结项。' : ''}`
+          return `【总秘·验收${verdict === 'accept' ? '通过' : '打回'}】${t.id} ${t.title}${note ? ' · ' + note : ''}；剩余未完成 ${open} 条。${open === 0 ? '可 zongmi_close 结项。' : ''}`
         }
         const limit = Number.isInteger(args?.limit) ? Math.min(Math.max(args.limit, 1), 50) : 20
         let tasks = s.tasks
@@ -1640,8 +1640,8 @@ export function apply(ctx, config) {
           if (!STATES.includes(args.state)) throw new Error(`state 只能是：${STATES.join(' / ')}`)
           tasks = tasks.filter((t) => t.state === args.state)
         }
-        if (!tasks.length) return '【掌柜·任务】没有符合条件任务。'
-        return `【掌柜·任务（${tasks.length}）】\n` + tasks.slice(-limit).map((t) => `${t.id} [${STATE_LABEL[t.state]}] ${t.title}${t.assignee ? ' @' + t.assignee : ''}${t.detail ? ' — ' + clip(t.detail, 80) : ''}${t.note ? ' · ' + clip(t.note, 60) : ''}`).join('\n')
+        if (!tasks.length) return '【总秘·任务】没有符合条件任务。'
+        return `【总秘·任务（${tasks.length}）】\n` + tasks.slice(-limit).map((t) => `${t.id} [${STATE_LABEL[t.state]}] ${t.title}${t.assignee ? ' @' + t.assignee : ''}${t.detail ? ' — ' + clip(t.detail, 80) : ''}${t.note ? ' · ' + clip(t.note, 60) : ''}`).join('\n')
       },
     })
     probe.tools++
@@ -1652,7 +1652,7 @@ export function apply(ctx, config) {
     ctx.tools.register({
       name: 'zongmi_review',
       description:
-        '掌柜顾问审阅。action=brief（默认）返回「审阅任务单」：按单用 subagent（默认 team-reviewer）把审阅交给独立第二模型，再把结论用 action=record 记录' +
+        '总秘顾问审阅。action=brief（默认）返回「审阅任务单」：按单用 subagent（默认 team-reviewer）把审阅交给独立第二模型，再把结论用 action=record 记录' +
         '（verdict=pass|conditional|reject + summary + reviewer）。重大交付前必须走；reject 必须整改复验，不得硬交付。',
       parameters: {
         type: 'object',
@@ -1682,22 +1682,22 @@ export function apply(ctx, config) {
           s.lastReviewTurn = s.turns || 0
           pushEvent(s, 'review', `审阅 ${rec.id} ${verdict}`)
           saveState(sid)
-          return `【掌柜·审阅已记录】${rec.id} · ${verdict}${verdict === 'reject' ? '（必须整改后重新审阅，禁止硬交付）' : verdict === 'conditional' ? '（按意见整改后交付）' : '（可交付）'}\n摘要：${summary}\n下一步：${verdict === 'reject' ? '整改 → zongmi_task(action="update") → 再 zongmi_review record 复验' : 'zongmi_close 结项 → 按用户要求交付'}`
+          return `【总秘·审阅已记录】${rec.id} · ${verdict}${verdict === 'reject' ? '（必须整改后重新审阅，禁止硬交付）' : verdict === 'conditional' ? '（按意见整改后交付）' : '（可交付）'}\n摘要：${summary}\n下一步：${verdict === 'reject' ? '整改 → zongmi_task(action="update") → 再 zongmi_review record 复验' : 'zongmi_close 结项 → 按用户要求交付'}`
         }
         const reviewer = cfg.reviewer || DEFAULTS.reviewer
         const focus = clip(args?.focus, 200)
         return [
-          '【掌柜·顾问审阅任务单】',
+          '【总秘·顾问审阅任务单】',
           `会话已进行 ${s.turns || 0} 轮；交付前用 subagent 完成独立第二模型审阅（只审阅、不动手）。`,
           '',
           '第 1 步：调用 subagent（run_in_background=false）：',
           `  - subagent_type: "${reviewer}"`,
-          '  - description: "掌柜顾问审阅"',
+          '  - description: "总秘顾问审阅"',
           '  - prompt: 下面「审阅提示」全文 + 审阅材料',
           '',
           '第 2 步：审阅提示（原样转交）：',
           '--- 审阅提示 ---',
-          '你是掌柜的顾问（独立第二模型），只审阅、不动手、不改文件、不执行命令。请只回答三件事：',
+          '你是总秘的顾问（独立第二模型），只审阅、不动手、不改文件、不执行命令。请只回答三件事：',
           '一、已经有什么：现有证据/产物/日志里的事实是什么，有没有被忽略的关键行或缺口。',
           '二、该往哪看：方向是否正确，下一步最该看哪里，方案是否最优、有没有更简单可靠的做法。',
           '三、还差哪一点：对照用户原始要求逐条核对，交付前必须补什么、有哪些风险/回归/兼容问题。',
@@ -1718,7 +1718,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_predict',
-      description: '掌柜预测台账：action=add（text 必填，trigger/countermeasure/type=risk|chance）| hit（id 预测命中）| miss（id 证伪）| list。过程中逐条验证预测，结项时复盘命中率。',
+      description: '总秘预测台账：action=add（text 必填，trigger/countermeasure/type=risk|chance）| hit（id 预测命中）| miss（id 证伪）| list。过程中逐条验证预测，结项时复盘命中率。',
       parameters: {
         type: 'object',
         properties: {
@@ -1738,9 +1738,9 @@ export function apply(ctx, config) {
         const action = ['add', 'hit', 'miss', 'list'].includes(args?.action) ? args.action : 'list'
         if (action === 'add') {
           const p = addPrediction(s, { text: args?.text, trigger: args?.trigger, countermeasure: args?.countermeasure, type: args?.type, from: 'user' })
-          if (!p) return '【掌柜·预测】内容为空或已有相同预测，未新增。'
+          if (!p) return '【总秘·预测】内容为空或已有相同预测，未新增。'
           saveState(sid)
-          return `【掌柜·预测已登记】${p.id} [${p.type === 'chance' ? '机会' : '风险'}] ${p.text}${p.trigger ? '｜触发：' + p.trigger : ''}${p.countermeasure ? '｜对策：' + p.countermeasure : ''}`
+          return `【总秘·预测已登记】${p.id} [${p.type === 'chance' ? '机会' : '风险'}] ${p.text}${p.trigger ? '｜触发：' + p.trigger : ''}${p.countermeasure ? '｜对策：' + p.countermeasure : ''}`
         }
         if (action === 'hit' || action === 'miss') {
           const p = findPred(s, args?.id)
@@ -1750,10 +1750,10 @@ export function apply(ctx, config) {
           const all = s.predictions
           const hit = all.filter((x) => x.status === 'hit').length
           const miss = all.filter((x) => x.status === 'miss').length
-          return `【掌柜·预测更新】${p.id} → ${action === 'hit' ? '命中' : '证伪'}；当前命中 ${hit} / 证伪 ${miss} / 未闭环 ${all.filter((x) => x.status === 'open').length}。`
+          return `【总秘·预测更新】${p.id} → ${action === 'hit' ? '命中' : '证伪'}；当前命中 ${hit} / 证伪 ${miss} / 未闭环 ${all.filter((x) => x.status === 'open').length}。`
         }
-        if (!s.predictions.length) return '【掌柜·预测】暂无预测。'
-        return '【掌柜·预测】\n' + s.predictions.slice().reverse().map((p) => `${p.id} [${p.status}/${p.type}] ${p.text}${p.countermeasure ? '｜对策：' + p.countermeasure : ''}`).join('\n')
+        if (!s.predictions.length) return '【总秘·预测】暂无预测。'
+        return '【总秘·预测】\n' + s.predictions.slice().reverse().map((p) => `${p.id} [${p.status}/${p.type}] ${p.text}${p.countermeasure ? '｜对策：' + p.countermeasure : ''}`).join('\n')
       },
     })
     probe.tools++
@@ -1787,7 +1787,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_orchestrate',
-      description: '掌柜·插件协同调度单：按任务关键词匹配已装插件（dsh-pentester / dsh-reverse-suite / ocr-tools / modsearch / modlens / dsh-master / dsh-advisor 等），给出入口、调用顺序与冲突提醒。不传 task 时用当前决定与用户原话。',
+      description: '总秘·插件协同调度单：按任务关键词匹配已装插件（dsh-pentester / dsh-reverse-suite / ocr-tools / modsearch / modlens / dsh-master / dsh-advisor 等），给出入口、调用顺序与冲突提醒。不传 task 时用当前决定与用户原话。',
       parameters: {
         type: 'object',
         properties: { task: { type: 'string', description: '任务描述/关键词（可选）' } },
@@ -1809,7 +1809,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_memory',
-      description: '掌柜 devlog：action=add（text 必填，tags 可选）| list（query/limit 可选）。记录关键决定、踩坑与结论，跨会话共享。',
+      description: '总秘 devlog：action=add（text 必填，tags 可选）| list（query/limit 可选）。记录关键决定、踩坑与结论，跨会话共享。',
       parameters: {
         type: 'object',
         properties: {
@@ -1828,14 +1828,14 @@ export function apply(ctx, config) {
         if (args?.action === 'add') {
           const m = addMemory(s, args?.text, args?.tags)
           saveState(sid)
-          return `【掌柜·devlog 已记】${m.id} ${m.text}${m.tags.length ? '（' + m.tags.join('、') + '）' : ''}`
+          return `【总秘·devlog 已记】${m.id} ${m.text}${m.tags.length ? '（' + m.tags.join('、') + '）' : ''}`
         }
         const limit = Number.isInteger(args?.limit) ? Math.min(Math.max(args.limit, 1), 30) : 10
         const q = clip(args?.query, 60).toLowerCase()
         let items = s.memory
         if (q) items = items.filter((m) => m.text.toLowerCase().includes(q) || m.tags.some((t) => t.toLowerCase().includes(q)))
-        if (!items.length) return '【掌柜·devlog】暂无记录。'
-        return `【掌柜·devlog（本会话 ${s.memory.length} 条）】\n` + items.slice(-limit).map((m) => `${m.id} ${m.text}`).join('\n')
+        if (!items.length) return '【总秘·devlog】暂无记录。'
+        return `【总秘·devlog（本会话 ${s.memory.length} 条）】\n` + items.slice(-limit).map((m) => `${m.id} ${m.text}`).join('\n')
       },
     })
     probe.tools++
@@ -1845,7 +1845,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_profile',
-      description: '掌柜·用户偏好档案（跨会话）：action=add（text：用户的语气/格式/习惯/禁令偏好）| list | remove（id=U1）。写入后会自动注入后续会话的系统提示，掌柜决策据此适配用户。',
+      description: '总秘·用户偏好档案（跨会话）：action=add（text：用户的语气/格式/习惯/禁令偏好）| list | remove（id=U1）。写入后会自动注入后续会话的系统提示，总秘决策据此适配用户。',
       parameters: {
         type: 'object',
         properties: {
@@ -1863,12 +1863,12 @@ export function apply(ctx, config) {
         if (action === 'add') {
           const text = clip(args?.text, LIMITS.pref)
           if (!text) throw new Error('text 不能为空')
-          if (profile.prefs.some((p) => p.text === text)) return '【掌柜·偏好】已有相同条目，未重复添加。'
+          if (profile.prefs.some((p) => p.text === text)) return '【总秘·偏好】已有相同条目，未重复添加。'
           while (profile.prefs.length >= MAX_PREFS) profile.prefs.shift()
           const item = { id: 'U' + profile.next++, text, at: nowIso() }
           profile.prefs.push(item)
           saveProfile()
-          return `【掌柜·偏好已记】${item.id} ${item.text}；跨会话生效（后续系统提示自动引用）。`
+          return `【总秘·偏好已记】${item.id} ${item.text}；跨会话生效（后续系统提示自动引用）。`
         }
         if (action === 'remove') {
           const key = String(args?.id ?? '').trim().toUpperCase()
@@ -1876,10 +1876,10 @@ export function apply(ctx, config) {
           profile.prefs = profile.prefs.filter((p) => p.id.toUpperCase() !== key)
           if (profile.prefs.length === before) throw new Error(`偏好不存在：${args?.id}`)
           saveProfile()
-          return `【掌柜·偏好已删除】${key}`
+          return `【总秘·偏好已删除】${key}`
         }
-        if (!profile.prefs.length) return '【掌柜·偏好】暂无用户偏好档案。'
-        return '【掌柜·用户偏好档案（跨会话）】\n' + profile.prefs.map((p) => `${p.id} ${p.text}`).join('\n')
+        if (!profile.prefs.length) return '【总秘·偏好】暂无用户偏好档案。'
+        return '【总秘·用户偏好档案（跨会话）】\n' + profile.prefs.map((p) => `${p.id} ${p.text}`).join('\n')
       },
     })
     probe.tools++
@@ -1889,7 +1889,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_close',
-      description: '掌柜结项复盘：汇总任务完成度、审阅结论、预测命中率、活跃否决与遗留项，判断是否可交付。交付给用户前调用。',
+      description: '总秘结项复盘：汇总任务完成度、审阅结论、预测命中率、活跃否决与遗留项，判断是否可交付。交付给用户前调用。',
       parameters: {
         type: 'object',
         properties: { note: { type: 'string', description: '结项备注（可选）' } },
@@ -1925,7 +1925,7 @@ export function apply(ctx, config) {
         if (od.length) gaps.push(`还有 ${od.length} 条承诺欠账未还（${od.slice(0, 4).map((d) => d.id + ' ' + clip(d.text, 18)).join('；')}）：zongmi_debt(action="done", id="…") 或 drop`)
         const staleN = staleCount(s)
         if (staleN) gaps.push(`改判后有 ${staleN} 项待复核（旧契约\/旧任务）：逐项 zongmi_contract met\/waive 或 zongmi_task update`)
-        const out = ['【掌柜·结项复盘】']
+        const out = ['【总秘·结项复盘】']
         out.push(`任务：完成 ${doneTasks.length} / 总 ${s.tasks.length}` + (openTasks.length ? `｜未完成 ${openTasks.length}` : '｜全部完成'))
         out.push(`预测：命中 ${hits} · 证伪 ${misses} · 未闭环 ${openPreds.length}` + (hits + misses > 0 ? `（命中率 ${Math.round((hits / (hits + misses)) * 100)}%）` : '') + (openPreds.length ? '\n  未闭环：' + openPreds.slice(0, 5).map((p) => `${p.id} ${clip(p.text, 40)}`).join('；') : ''))
         out.push(`审阅：${lastReview ? `${lastReview.id} ${lastReview.verdict} · ${clip(lastReview.summary, 100)}` : '无审阅记录'}`)
@@ -1937,7 +1937,7 @@ export function apply(ctx, config) {
         const dbs2 = debtStats(s)
         if (dbs2.total) out.push(`承诺欠账：未还 ${dbs2.open} · 已还 ${dbs2.done} · 作废 ${dbs2.dropped}` + (dbs2.clearRate != null ? `（还清率 ${dbs2.clearRate}%）` : ''))
         if (args?.note) out.push('结项备注：' + clip(args.note, 200))
-        out.push('结论：' + (gaps.length ? '还不能算完成——先补齐：\n- ' + gaps.join('\n- ') : '掌柜核对无缺口，可交付（交付前再逐条对照用户原话）'))
+        out.push('结论：' + (gaps.length ? '还不能算完成——先补齐：\n- ' + gaps.join('\n- ') : '总秘核对无缺口，可交付（交付前再逐条对照用户原话）'))
         return out.join('\n')
       },
     })
@@ -1948,7 +1948,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_extend',
-      description: '掌柜·自主延伸：按任务生成「下一步 / 还能加什么 / 后续坑」三类延伸方向（不依赖行业）。可把 1 条落成任务或预测；交付时向用户提 1-3 条。',
+      description: '总秘·自主延伸：按任务生成「下一步 / 还能加什么 / 后续坑」三类延伸方向（不依赖行业）。可把 1 条落成任务或预测；交付时向用户提 1-3 条。',
       parameters: {
         type: 'object',
         properties: {
@@ -1963,7 +1963,7 @@ export function apply(ctx, config) {
         const taskText = clip(args?.task, 300) || [s?.decision?.goal, s?.decision?.intent, s?.decision?.text, s?.lastUserText].filter(Boolean).join(' ')
         let plan = { ids: [], next: [], add: [], risks: [] }
         try { plan = planExtension(taskText, 6) } catch {}
-        const out = ['【掌柜·延伸方向】任务：' + clip(taskText || '（通用）', 80)]
+        const out = ['【总秘·延伸方向】任务：' + clip(taskText || '（通用）', 80)]
         if (plan.next?.length) out.push('下一步：\n  ' + plan.next.map((x) => '· ' + x).join('\n  '))
         if (plan.add?.length) out.push('还能加什么：\n  ' + plan.add.map((x) => '· ' + x).join('\n  '))
         if (plan.risks?.length) out.push('后续可能出的坑：\n  ' + plan.risks.map((x) => '· ' + x).join('\n  '))
@@ -1986,7 +1986,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_export',
-      description: '掌柜·跨软件导出：返回可粘贴到任意 Agent 软件（Claude Code / Cursor / Codex / Gemini CLI / Cline / 其它）的通用掌柜提示词 PORTABLE，含工具名替换说明。',
+      description: '总秘·跨软件导出：返回可粘贴到任意 Agent 软件（Claude Code / Cursor / Codex / Gemini CLI / Cline / 其它）的通用总秘提示词 PORTABLE，含工具名替换说明。',
       parameters: {
         type: 'object',
         properties: { target: { type: 'string', description: '目标软件名（可选，仅用于标注）' } },
@@ -1995,7 +1995,7 @@ export function apply(ctx, config) {
       timeoutMs: 15000,
       execute: async (args = {}) => {
         const t = clip(args?.target, 40)
-        return ['【掌柜·PORTABLE 提示词】' + (t ? `目标：${t}` : '通用') + '（整段复制到对方系统提示/规则文件即可）', '', PORTABLE_PROMPT].join('\n')
+        return ['【总秘·PORTABLE 提示词】' + (t ? `目标：${t}` : '通用') + '（整段复制到对方系统提示/规则文件即可）', '', PORTABLE_PROMPT].join('\n')
       },
     })
     probe.tools++
@@ -2005,7 +2005,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_plan',
-      description: '掌柜·任务规划：把目标拆成带依赖的阶段（阶段名/目标/产出/验收/依赖），给出关键路径与风险。adopt=true 时把阶段落成任务台账。',
+      description: '总秘·任务规划：把目标拆成带依赖的阶段（阶段名/目标/产出/验收/依赖），给出关键路径与风险。adopt=true 时把阶段落成任务台账。',
       parameters: {
         type: 'object',
         properties: {
@@ -2019,7 +2019,7 @@ export function apply(ctx, config) {
         const { sid, s } = await withSession(exec)
         const goal = clip(args?.goal, 300) || [s?.decision?.goal, s?.decision?.intent, s?.decision?.text, s?.lastUserText].filter(Boolean).join(' ')
         const steps = planWork(goal, 7)
-        const out = ['【掌柜·任务规划】' + clip(goal || '（通用目标）', 100)]
+        const out = ['【总秘·任务规划】' + clip(goal || '（通用目标）', 100)]
         for (const st of steps) out.push(`${st.id} ${st.step} → 产出：${st.out}｜验收：${st.check}｜依赖：${st.dependsOn.join(',') || '无'}`)
         out.push('关键路径：' + steps.map((x) => x.id).join(' → '))
         try {
@@ -2043,7 +2043,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_reflect',
-      description: '掌柜·自我复盘：汇总任务完成度、预测命中率、审阅/改判/否决，提炼教训写进 devlog，下次开工自动参考。action=run|list。',
+      description: '总秘·自我复盘：汇总任务完成度、预测命中率、审阅/改判/否决，提炼教训写进 devlog，下次开工自动参考。action=run|list。',
       parameters: {
         type: 'object',
         properties: { action: { type: 'string', enum: ['run', 'list'], description: 'run 复盘（默认）| list 看历史教训' } },
@@ -2055,8 +2055,8 @@ export function apply(ctx, config) {
         if (!s) throw new Error('当前没有会话 ID，无法复盘')
         if (args?.action === 'list') {
           const items = s.memory.filter((m) => (m.tags || []).includes('reflect'))
-          if (!items.length) return '【掌柜·复盘】暂无教训记录。'
-          return '【掌柜·复盘教训】\n' + items.slice(-10).map((m) => `${m.id} ${m.text}`).join('\n')
+          if (!items.length) return '【总秘·复盘】暂无教训记录。'
+          return '【总秘·复盘教训】\n' + items.slice(-10).map((m) => `${m.id} ${m.text}`).join('\n')
         }
         let r = { summary: '', lessons: [] }
         try { r = buildReflection(s) } catch {}
@@ -2068,7 +2068,7 @@ export function apply(ctx, config) {
           } catch {}
         }
         saveState(sid)
-        const out = ['【掌柜·自我复盘】', '现状：' + r.summary, '教训：\n  ' + r.lessons.map((x) => '· ' + x).join('\n  ')]
+        const out = ['【总秘·自我复盘】', '现状：' + r.summary, '教训：\n  ' + r.lessons.map((x) => '· ' + x).join('\n  ')]
         if (added.length) out.push('已写入 devlog：' + added.map((m) => m.id).join('、') + '（下次开工自动带出）')
         out.push('改进：把教训转成下次开工的约束或预测；需要用户偏好就 zongmi_profile(action="add")。')
         return out.join('\n')
@@ -2081,7 +2081,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_handoff',
-      description: '掌柜·交接单：生成给另一个模型/人接手的上下文摘要（目标、决定、约束、未完成任务、未闭环预测、最近审阅、下一步）。',
+      description: '总秘·交接单：生成给另一个模型/人接手的上下文摘要（目标、决定、约束、未完成任务、未闭环预测、最近审阅、下一步）。',
       parameters: {
         type: 'object',
         properties: { next: { type: 'string', description: '下一步建议（可选）' } },
@@ -2092,7 +2092,7 @@ export function apply(ctx, config) {
         const { s } = await withSession(exec)
         let text = ''
         try { text = buildHandoff(s || {}, { next: clip(args?.next, 200) }) } catch (e) { text = '交接单生成失败：' + (e?.message || e) }
-        return '【掌柜·交接单】\n' + text
+        return '【总秘·交接单】\n' + text
       },
     })
     probe.tools++
@@ -2102,7 +2102,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_adapter',
-      description: '掌柜·跨软件适配文件：为任意 Agent 软件生成可直接落盘的接入文件（claude-code / cursor / codex / gemini / cline / windsurf / 通用）。',
+      description: '总秘·跨软件适配文件：为任意 Agent 软件生成可直接落盘的接入文件（claude-code / cursor / codex / gemini / cline / windsurf / 通用）。',
       parameters: {
         type: 'object',
         properties: { target: { type: 'string', description: '目标软件：claude-code|cursor|codex|gemini|cline|windsurf|任意名称' } },
@@ -2112,7 +2112,7 @@ export function apply(ctx, config) {
       execute: async (args = {}) => {
         let a = { target: '通用', file: '任意系统提示', content: '' }
         try { a = adapterContent(args?.target) } catch {}
-        return [`【掌柜·适配文件】目标：${a.target}`, `落点：${a.file}`, '', a.content].join('\n')
+        return [`【总秘·适配文件】目标：${a.target}`, `落点：${a.file}`, '', a.content].join('\n')
       },
     })
     probe.tools++
@@ -2122,12 +2122,12 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_briefing',
-      description: '掌柜·战报：一屏给出当前会话的健康度、进度、决定、风险 Top3、下一步 Top3 与最近动态。用于「掌柜现在在干什么」。',
+      description: '总秘·战报：一屏给出当前会话的健康度、进度、决定、风险 Top3、下一步 Top3 与最近动态。用于「总秘现在在干什么」。',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
       timeoutMs: 20000,
       execute: async (_args = {}, exec) => {
         const { sid, s } = await withSession(exec)
-        if (!s) return '【掌柜·战报】当前没有会话 ID。'
+        if (!s) return '【总秘·战报】当前没有会话 ID。'
         let h = { score: 100, level: 'good', label: '健康', reasons: [] }
         try { h = healthOf(s) } catch {}
         const pg = progressOf(s)
@@ -2136,7 +2136,7 @@ export function apply(ctx, config) {
         const hit = s.predictions.filter((p) => p.status === 'hit').length
         const miss = s.predictions.filter((p) => p.status === 'miss').length
         const lr = s.reviews[s.reviews.length - 1]
-        const out = ['【掌柜·战报】' + (sid ? `会话 ${String(sid).slice(0, 8)}…` : '')]
+        const out = ['【总秘·战报】' + (sid ? `会话 ${String(sid).slice(0, 8)}…` : '')]
         out.push(`一句话：${s.decision?.status === 'active' ? clip(s.decision.text, 70) : '尚未拍板，等开工'}｜${s.bootstrapped ? '已开工' : '待开工'}｜第 ${s.turns} 轮`)
         out.push(`健康度：${h.score}/100（${h.label}）` + (h.reasons.length ? '｜' + h.reasons.join('；') : '｜无扣分项'))
         out.push(`进度：任务 ${pg.done}/${pg.total}（${pg.pct}%）｜预测 命中${hit} 证伪${miss} 未闭环${openP.length}｜审阅 ${lr ? lr.verdict : '无'}｜否决 ${active.length}`)
@@ -2160,7 +2160,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_rewind',
-      description: '掌柜·决定回滚：action=list 看历史决定；action=back 回到上一版决定；action=<编号> 回到指定历史决定。',
+      description: '总秘·决定回滚：action=list 看历史决定；action=back 回到上一版决定；action=<编号> 回到指定历史决定。',
       parameters: {
         type: 'object',
         properties: { action: { type: 'string', description: 'list（默认）| back | 编号' } },
@@ -2173,15 +2173,15 @@ export function apply(ctx, config) {
         const list = Array.isArray(s.decisions) ? s.decisions : []
         const act = String(args?.action || 'list').toLowerCase()
         if (act === 'list' || !list.length) {
-          if (!list.length) return '【掌柜·决定历史】暂无历史（只有当前决定：' + (s.decision?.text || '无') + '）'
-          return '【掌柜·决定历史】\n' + list.map((d, i) => `${i + 1}. ${fmtTime(d.at)} ${clip(d.text, 60)}${d.by ? '（' + d.by + '）' : ''}`).join('\n')
+          if (!list.length) return '【总秘·决定历史】暂无历史（只有当前决定：' + (s.decision?.text || '无') + '）'
+          return '【总秘·决定历史】\n' + list.map((d, i) => `${i + 1}. ${fmtTime(d.at)} ${clip(d.text, 60)}${d.by ? '（' + d.by + '）' : ''}`).join('\n')
         }
         let idx = list.length - 1
         if (act === 'back') idx = list.length - 1
         else if (/^\d+$/.test(act)) idx = Math.min(Math.max(parseInt(act, 10), 1), list.length) - 1
         else return '用法：zongmi_rewind(action="list"|"back"|<编号>)'
         const target = list[idx]
-        if (!target) return '【掌柜·决定历史】没有可回滚的历史决定。'
+        if (!target) return '【总秘·决定历史】没有可回滚的历史决定。'
         const cur = s.decision
         if (cur?.text) {
           list.push({ at: cur.at || nowIso(), text: cur.text, goal: cur.goal || '', intent: cur.intent || '', forbidden: [...(cur.forbidden || [])], by: 'rewind' })
@@ -2195,7 +2195,7 @@ export function apply(ctx, config) {
         s.amends = (s.amends || 0) + 1
         pushEvent(s, 'rewind', `回滚决定：${clip(target.text, 60)}`)
         saveState(sid)
-        return `【掌柜·决定已回滚】\n回到：${target.text}\n原决定已存入历史（可再回滚）。改判次数：${s.amends}`
+        return `【总秘·决定已回滚】\n回到：${target.text}\n原决定已存入历史（可再回滚）。改判次数：${s.amends}`
       },
     })
     probe.tools++
@@ -2205,7 +2205,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_questions',
-      description: '掌柜·关键问题清单：列出这件事还没说透、值得问用户的 3-5 个问题，并给每题的默认做法（默认不打扰，按默认执行）。',
+      description: '总秘·关键问题清单：列出这件事还没说透、值得问用户的 3-5 个问题，并给每题的默认做法（默认不打扰，按默认执行）。',
       parameters: {
         type: 'object',
         properties: { goal: { type: 'string', description: '目标（不传用当前决定与用户原话）' } },
@@ -2226,9 +2226,9 @@ export function apply(ctx, config) {
         if (/运营|活动|投放|文案|内容/.test(g)) add('目标指标与平台是什么？', '默认：可量化指标 + 对应平台惯例')
         if (/上线|发布|生产|部署/.test(g)) add('什么时候上线、谁批准、回滚方案？', '默认：先预发验证，准备好回滚再上')
         add('什么时候要/截止时间？', '默认：尽快做完，不拖到最后一刻')
-        const out = ['【掌柜·关键问题】目标：' + clip(goal || '（通用）', 80)]
+        const out = ['【总秘·关键问题】目标：' + clip(goal || '（通用）', 80)]
         qs.slice(0, 5).forEach((x, i) => out.push(`${i + 1}. ${x.q}\n   默认：${x.d}`))
-        out.push('用法：掌柜不主动打断用户；按默认值执行，只有在用户明确要求或答案会改变方案时才问。')
+        out.push('用法：总秘不主动打断用户；按默认值执行，只有在用户明确要求或答案会改变方案时才问。')
         return out.join('\n')
       },
     })
@@ -2239,7 +2239,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_watch',
-      description: '掌柜·盯梢：登记要持续盯的事项（如「别忘回滚备份」「等对方回复」），每轮提醒直到 action=done。action=add|list|done|clear。',
+      description: '总秘·盯梢：登记要持续盯的事项（如「别忘回滚备份」「等对方回复」），每轮提醒直到 action=done。action=add|list|done|clear。',
       parameters: {
         type: 'object',
         properties: {
@@ -2256,8 +2256,8 @@ export function apply(ctx, config) {
         const act = String(args?.action || 'add').toLowerCase()
         if (act === 'list') {
           const all = s.watches || []
-          if (!all.length) return '【掌柜·盯梢】暂无盯梢项。'
-          return '【掌柜·盯梢】\n' + all.map((w) => `${w.id} [${w.status === 'done' ? '已办' : '盯着'}] ${w.text}`).join('\n')
+          if (!all.length) return '【总秘·盯梢】暂无盯梢项。'
+          return '【总秘·盯梢】\n' + all.map((w) => `${w.id} [${w.status === 'done' ? '已办' : '盯着'}] ${w.text}`).join('\n')
         }
         if (act === 'done') {
           const key = String(args?.id || '').trim().toUpperCase()
@@ -2266,16 +2266,16 @@ export function apply(ctx, config) {
           w.status = 'done'
           pushEvent(s, 'watch', `盯梢完成 ${w.id}`)
           saveState(sid)
-          return `【掌柜·盯梢已办】${w.id} ${w.text}`
+          return `【总秘·盯梢已办】${w.id} ${w.text}`
         }
         if (act === 'clear') {
           s.watches = (s.watches || []).map((w) => ({ ...w, status: 'done' }))
           saveState(sid)
-          return '【掌柜·盯梢】全部已办。'
+          return '【总秘·盯梢】全部已办。'
         }
         const w = addWatch(s, args?.text)
         saveState(sid)
-        return `【掌柜·盯梢已记】${w.id} ${w.text}（每轮提醒，办完用 zongmi_watch(action="done", id="${w.id}")）`
+        return `【总秘·盯梢已记】${w.id} ${w.text}（每轮提醒，办完用 zongmi_watch(action="done", id="${w.id}")）`
       },
     })
     probe.tools++
@@ -2285,7 +2285,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_contract',
-      description: '掌柜·需求契约（创新）：把用户原话落成逐条可验收条目并自动对账。action=set(texts[])|add(text)|met(id,note?)|waive(id,note?)|list|audit。覆盖率进入结项检查与面板。',
+      description: '总秘·需求契约（创新）：把用户原话落成逐条可验收条目并自动对账。action=set(texts[])|add(text)|met(id,note?)|waive(id,note?)|list|audit。覆盖率进入结项检查与面板。',
       parameters: {
         type: 'object',
         properties: {
@@ -2305,16 +2305,16 @@ export function apply(ctx, config) {
         if (act === 'set') {
           const list = Array.isArray(args?.texts) && args.texts.length ? args.texts : splitRequirements(args?.text || s.decision?.goal || s.lastUserText || '', 8)
           const made = setContract(s, list)
-          if (!made.length) return '【掌柜·需求契约】没有可落账的条目。请传 texts 或 text。'
+          if (!made.length) return '【总秘·需求契约】没有可落账的条目。请传 texts 或 text。'
           pushEvent(s, 'contract', `契约重建：${made.length} 条`)
           saveState(sid)
-          return `【掌柜·需求契约已建立】${made.length} 条：\n` + made.map((c) => `${c.id} [未对账] ${c.text}`).join('\n') + '\n—— 逐条完成后 zongmi_contract(action="met", id="C1")，放弃的用 waive。'
+          return `【总秘·需求契约已建立】${made.length} 条：\n` + made.map((c) => `${c.id} [未对账] ${c.text}`).join('\n') + '\n—— 逐条完成后 zongmi_contract(action="met", id="C1")，放弃的用 waive。'
         }
         if (act === 'add') {
           const c = addContractItem(s, args?.text)
           if (!c) throw new Error('text 不能为空，或已存在相同条目')
           saveState(sid)
-          return `【掌柜·需求契约】新增 ${c.id} [未对账] ${c.text}`
+          return `【总秘·需求契约】新增 ${c.id} [未对账] ${c.text}`
         }
         if (act === 'met' || act === 'waive') {
           const c = findContract(s, args?.id)
@@ -2324,14 +2324,14 @@ export function apply(ctx, config) {
           const cs = contractStats(s)
           pushEvent(s, 'contract', `${c.id} ${act === 'met' ? '已对账' : '已放弃'}`)
           saveState(sid)
-          return `【掌柜·契约${act === 'met' ? '已对账' : '已放弃'}】${c.id} ${c.text}${args?.note ? ' · ' + clip(args.note, 60) : ''}｜覆盖率 ${cs.met}/${cs.total - cs.waived}（${cs.pct}%）｜未对账 ${cs.open}`
+          return `【总秘·契约${act === 'met' ? '已对账' : '已放弃'}】${c.id} ${c.text}${args?.note ? ' · ' + clip(args.note, 60) : ''}｜覆盖率 ${cs.met}/${cs.total - cs.waived}（${cs.pct}%）｜未对账 ${cs.open}`
         }
         if (act === 'audit' || act === 'list') {
           const all = s.contract || []
           const cs = contractStats(s)
-          if (!all.length) return '【掌柜·需求契约】暂无契约条目（zongmi_contract(action="set") 建立，或 brief 时自动从 goal 拆分）。'
+          if (!all.length) return '【总秘·需求契约】暂无契约条目（zongmi_contract(action="set") 建立，或 brief 时自动从 goal 拆分）。'
           const lines = all.map((c) => `${c.id} [${c.status === 'met' ? '已对账' : c.status === 'waived' ? '已放弃' : '未对账'}] ${c.text}${c.note ? ' · ' + c.note : ''}`)
-          return `【掌柜·需求契约】${cs.total} 条 · 已对账 ${cs.met} · 未对账 ${cs.open} · 放弃 ${cs.waived} · 覆盖率 ${cs.pct}%\n` + lines.join('\n')
+          return `【总秘·需求契约】${cs.total} 条 · 已对账 ${cs.met} · 未对账 ${cs.open} · 放弃 ${cs.waived} · 覆盖率 ${cs.pct}%\n` + lines.join('\n')
         }
         throw new Error('action 只能是 set|add|met|waive|list|audit')
       },
@@ -2343,7 +2343,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_lesson',
-      description: '掌柜·跨会话经验库（创新）：经验/教训全局共享，按关键词自动匹配并注入开工单与系统提示。action=add(text,kw[])|list(query?)|remove(id)|recall(task?)。',
+      description: '总秘·跨会话经验库（创新）：经验/教训全局共享，按关键词自动匹配并注入开工单与系统提示。action=add(text,kw[])|list(query?)|remove(id)|recall(task?)。',
       parameters: {
         type: 'object',
         properties: {
@@ -2364,7 +2364,7 @@ export function apply(ctx, config) {
         const act = String(args?.action || (args?.text ? 'add' : 'list')).toLowerCase()
         if (act === 'add') {
           const item = addLesson(args?.text, args?.kw)
-          return `【掌柜·经验已入库】${item.id} ${item.text}${item.kw?.length ? '｜触发词：' + item.kw.join('、') : ''}（跨会话共享，命中 ${item.hits} 次）`
+          return `【总秘·经验已入库】${item.id} ${item.text}${item.kw?.length ? '｜触发词：' + item.kw.join('、') : ''}（跨会话共享，命中 ${item.hits} 次）`
         }
         if (act === 'remove') {
           const key = String(args?.id || '').trim().toUpperCase()
@@ -2372,18 +2372,18 @@ export function apply(ctx, config) {
           lessons.items = lessons.items.filter((x) => x.id.toUpperCase() !== key)
           if (lessons.items.length === before) throw new Error('经验不存在：' + args?.id)
           saveLessons()
-          return `【掌柜·经验已删除】${key}`
+          return `【总秘·经验已删除】${key}`
         }
         if (act === 'recall') {
           const q = clip(args?.task || args?.query, 300) || [s.decision?.goal, s.decision?.text, s.lastUserText].filter(Boolean).join(' ')
           const hits = recallLessons(q, 5)
-          if (!hits.length) return '【掌柜·经验召回】没有匹配到相关经验。'
-          return '【掌柜·经验召回】任务：' + clip(q, 60) + '\n' + hits.map((l) => `· ${l.id} ${l.text}`).join('\n')
+          if (!hits.length) return '【总秘·经验召回】没有匹配到相关经验。'
+          return '【总秘·经验召回】任务：' + clip(q, 60) + '\n' + hits.map((l) => `· ${l.id} ${l.text}`).join('\n')
         }
         const q = clip(args?.query, 80).toLowerCase()
         const list = q ? lessons.items.filter((x) => x.text.toLowerCase().includes(q) || (x.kw || []).some((k) => String(k).toLowerCase().includes(q))) : lessons.items
-        if (!list.length) return '【掌柜·经验库】暂无经验（zongmi_lesson(action="add", text="…", kw=["关键词"]) 添加）。'
-        return `【掌柜·经验库】共 ${lessons.items.length} 条：\n` + list.slice(-20).map((l) => `${l.id} ${l.text}${l.kw?.length ? '｜' + l.kw.join('/') : ''}（命中 ${l.hits}）`).join('\n')
+        if (!list.length) return '【总秘·经验库】暂无经验（zongmi_lesson(action="add", text="…", kw=["关键词"]) 添加）。'
+        return `【总秘·经验库】共 ${lessons.items.length} 条：\n` + list.slice(-20).map((l) => `${l.id} ${l.text}${l.kw?.length ? '｜' + l.kw.join('/') : ''}（命中 ${l.hits}）`).join('\n')
       },
     })
     probe.tools++
@@ -2393,7 +2393,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_bet',
-      description: '掌柜·决策回测（创新）：拍板时下注「若是好决定，会出现什么可观察信号」；到期验证 hit/miss，累计决策胜率。action=add(claim,signal?,due?)|hit(id)|miss(id)|list|score。',
+      description: '总秘·决策回测（创新）：拍板时下注「若是好决定，会出现什么可观察信号」；到期验证 hit/miss，累计决策胜率。action=add(claim,signal?,due?)|hit(id)|miss(id)|list|score。',
       parameters: {
         type: 'object',
         properties: {
@@ -2416,7 +2416,7 @@ export function apply(ctx, config) {
           const b = addBet(s, { claim: args?.claim, signal: args?.signal, dueTurn })
           if (!b) throw new Error('claim 不能为空')
           saveState(sid)
-          return `【掌柜·回测已下注】${b.id} 假设：${b.claim}${b.signal ? '｜验证信号：' + b.signal : ''}｜概率 ${b.p}｜到期：第 ${b.dueTurn} 轮（当前 ${s.turns || 0}）`
+          return `【总秘·回测已下注】${b.id} 假设：${b.claim}${b.signal ? '｜验证信号：' + b.signal : ''}｜概率 ${b.p}｜到期：第 ${b.dueTurn} 轮（当前 ${s.turns || 0}）`
         }
         if (act === 'hit' || act === 'miss') {
           const b = findBet(s, args?.id)
@@ -2427,17 +2427,17 @@ export function apply(ctx, config) {
           const bs = betStats(s)
           pushEvent(s, 'bet', `${b.id} ${act === 'hit' ? '命中' : '证伪'}`)
           saveState(sid)
-          return `【掌柜·回测结算】${b.id} → ${act === 'hit' ? '命中' : '证伪'}｜当前 命中 ${bs.hit} 证伪 ${bs.miss} 待验 ${bs.open}｜决策胜率 ${bs.rate != null ? bs.rate + '%' : '—'}`
+          return `【总秘·回测结算】${b.id} → ${act === 'hit' ? '命中' : '证伪'}｜当前 命中 ${bs.hit} 证伪 ${bs.miss} 待验 ${bs.open}｜决策胜率 ${bs.rate != null ? bs.rate + '%' : '—'}`
         }
         if (act === 'score') {
           const bs = betStats(s)
-          if (!bs.total) return '【掌柜·决策胜率】暂无回测记录（zongmi_bet(action="add", claim="…") 开始下注）。'
+          if (!bs.total) return '【总秘·决策胜率】暂无回测记录（zongmi_bet(action="add", claim="…") 开始下注）。'
           const dueB = betsDue(s)
-          return `【掌柜·决策胜率】${bs.rate != null ? bs.rate + '%' : '—'}（命中 ${bs.hit} · 证伪 ${bs.miss} · 待验 ${bs.open}）` + (bs.brier != null ? `｜Brier ${bs.brier} · 校准分 ${bs.calib}` : '') + (dueB.length ? `｜到期待验：${dueB.map((b) => b.id + ' ' + clip(b.claim, 24)).join('；')}` : '')
+          return `【总秘·决策胜率】${bs.rate != null ? bs.rate + '%' : '—'}（命中 ${bs.hit} · 证伪 ${bs.miss} · 待验 ${bs.open}）` + (bs.brier != null ? `｜Brier ${bs.brier} · 校准分 ${bs.calib}` : '') + (dueB.length ? `｜到期待验：${dueB.map((b) => b.id + ' ' + clip(b.claim, 24)).join('；')}` : '')
         }
         const all = s.bets || []
-        if (!all.length) return '【掌柜·回测】暂无记录。'
-        return '【掌柜·回测】\n' + all.map((b) => `${b.id} [${b.status}] ${clip(b.claim, 50)}${b.signal ? '｜信号：' + clip(b.signal, 40) : ''}｜到期第 ${b.dueTurn} 轮`).join('\n')
+        if (!all.length) return '【总秘·回测】暂无记录。'
+        return '【总秘·回测】\n' + all.map((b) => `${b.id} [${b.status}] ${clip(b.claim, 50)}${b.signal ? '｜信号：' + clip(b.signal, 40) : ''}｜到期第 ${b.dueTurn} 轮`).join('\n')
       },
     })
     probe.tools++
@@ -2447,7 +2447,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_challenge',
-      description: '掌柜·反方质询庭（创新）：掌柜唱反调。拍板时自动列出最强反对意见 A1/A2…（范围/验收/退路/依赖/影响面/更简/反做）；逐条回应才放行：action=rebut(id,text) 给理由反驳 | concede(id,text) 认输 | add(text,angle?) 手动加 | open（默认）| list | stats | auto。未回应卡结项并计健康分。',
+      description: '总秘·反方质询庭（创新）：总秘唱反调。拍板时自动列出最强反对意见 A1/A2…（范围/验收/退路/依赖/影响面/更简/反做）；逐条回应才放行：action=rebut(id,text) 给理由反驳 | concede(id,text) 认输 | add(text,angle?) 手动加 | open（默认）| list | stats | auto。未回应卡结项并计健康分。',
       parameters: {
         type: 'object',
         properties: {
@@ -2467,7 +2467,7 @@ export function apply(ctx, config) {
           const c = addChallenge(s, args?.text, args?.angle)
           if (!c) throw new Error('text 不能为空（或已有相同未回应质询）')
           saveState(sid)
-          return `【掌柜·反方质询】${c.id} [${c.angle}] ${c.text}（用 zongmi_challenge(action="rebut"|"concede", id="${c.id}", text="…") 回应）`
+          return `【总秘·反方质询】${c.id} [${c.angle}] ${c.text}（用 zongmi_challenge(action="rebut"|"concede", id="${c.id}", text="…") 回应）`
         }
         if (act === 'rebut' || act === 'concede') {
           const c = findChallenge(s, args?.id)
@@ -2481,21 +2481,21 @@ export function apply(ctx, config) {
           pushEvent(s, 'challenge', `${c.id} ${act === 'rebut' ? '反驳' : '认输'}`)
           saveState(sid)
           const tail = act === 'concede' ? '（认输了：按 zongmi_decide 调整决定或降范围，别硬撑）' : ''
-          return `【掌柜·反方质询 ${c.id}→${act === 'rebut' ? '反驳成立' : '认输'}】${c.text}｜理由：${note}｜未回应 ${st.open} · 采纳率 ${st.adoptRate != null ? st.adoptRate + '%' : '—'}${tail}`
+          return `【总秘·反方质询 ${c.id}→${act === 'rebut' ? '反驳成立' : '认输'}】${c.text}｜理由：${note}｜未回应 ${st.open} · 采纳率 ${st.adoptRate != null ? st.adoptRate + '%' : '—'}${tail}`
         }
         if (act === 'auto') {
           const made = autoChallenge(s, [s.decision?.goal, s.decision?.text, s.decision?.intent, s.lastUserText].filter(Boolean).join(' '), 3)
           saveState(sid)
-          if (!made.length) return '【掌柜·反方质询】没有新的反对意见（或当前决定已有同类未回应质询）。'
-          return '【掌柜·反方质询·自动】\n' + made.map((c) => `${c.id} [${c.angle}] ${c.text}`).join('\n')
+          if (!made.length) return '【总秘·反方质询】没有新的反对意见（或当前决定已有同类未回应质询）。'
+          return '【总秘·反方质询·自动】\n' + made.map((c) => `${c.id} [${c.angle}] ${c.text}`).join('\n')
         }
         if (act === 'stats') {
           const st = challengeStats(s)
-          return `【掌柜·反方质询统计】共 ${st.total} · 未回应 ${st.open} · 反驳 ${st.rebut} · 认输 ${st.concede}` + (st.adoptRate != null ? `（反方采纳率 ${st.adoptRate}%）` : '')
+          return `【总秘·反方质询统计】共 ${st.total} · 未回应 ${st.open} · 反驳 ${st.rebut} · 认输 ${st.concede}` + (st.adoptRate != null ? `（反方采纳率 ${st.adoptRate}%）` : '')
         }
         const list = act === 'list' ? (s.challenges || []) : openChallenges(s)
-        if (!list.length) return act === 'list' ? '【掌柜·反方质询】暂无记录。' : '【掌柜·反方质询】没有待回应的质询。'
-        return '【掌柜·反方质询】\n' + list.map((c) => `${c.id} [${c.status === 'open' ? '待回应' : c.status === 'rebut' ? '已反驳' : '已认输'}|${c.angle}] ${c.text}${c.note ? '｜理由：' + c.note : ''}`).join('\n')
+        if (!list.length) return act === 'list' ? '【总秘·反方质询】暂无记录。' : '【总秘·反方质询】没有待回应的质询。'
+        return '【总秘·反方质询】\n' + list.map((c) => `${c.id} [${c.status === 'open' ? '待回应' : c.status === 'rebut' ? '已反驳' : '已认输'}|${c.angle}] ${c.text}${c.note ? '｜理由：' + c.note : ''}`).join('\n')
       },
     })
     probe.tools++
@@ -2505,7 +2505,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_debt',
-      description: '掌柜·承诺欠账台账（创新）：用户说的「回头再弄/先不做/记得提醒/下次…」自动记成欠账 D1/D2…，每轮催还；action=list（默认）| add(text) | done(id) 还清 | drop(id) 作废。未还清卡结项，面板记还清率。',
+      description: '总秘·承诺欠账台账（创新）：用户说的「回头再弄/先不做/记得提醒/下次…」自动记成欠账 D1/D2…，每轮催还；action=list（默认）| add(text) | done(id) 还清 | drop(id) 作废。未还清卡结项，面板记还清率。',
       parameters: {
         type: 'object',
         properties: {
@@ -2524,7 +2524,7 @@ export function apply(ctx, config) {
           const d = addDebt(s, args?.text, 'user')
           if (!d) throw new Error('text 不能为空（或已有相同未还欠账）')
           saveState(sid)
-          return `【掌柜·承诺欠账】${d.id} ${d.text}（办完 zongmi_debt(action="done", id="${d.id}")）`
+          return `【总秘·承诺欠账】${d.id} ${d.text}（办完 zongmi_debt(action="done", id="${d.id}")）`
         }
         if (act === 'done' || act === 'drop') {
           const d = findDebt(s, args?.id)
@@ -2533,11 +2533,11 @@ export function apply(ctx, config) {
           d.doneAt = nowIso()
           const st = debtStats(s)
           saveState(sid)
-          return `【掌柜·承诺欠账 ${d.id}→${act === 'done' ? '已还清' : '已作废'}】${d.text}｜未还 ${st.open} · 还清率 ${st.clearRate != null ? st.clearRate + '%' : '—'}`
+          return `【总秘·承诺欠账 ${d.id}→${act === 'done' ? '已还清' : '已作废'}】${d.text}｜未还 ${st.open} · 还清率 ${st.clearRate != null ? st.clearRate + '%' : '—'}`
         }
         const all = s.debts || []
-        if (!all.length) return '【掌柜·承诺欠账】暂无欠账。'
-        return '【掌柜·承诺欠账】\n' + all.map((d) => `${d.id} [${d.status === 'open' ? '未还' : d.status === 'done' ? '已还' : '作废'}] ${d.text}`).join('\n')
+        if (!all.length) return '【总秘·承诺欠账】暂无欠账。'
+        return '【总秘·承诺欠账】\n' + all.map((d) => `${d.id} [${d.status === 'open' ? '未还' : d.status === 'done' ? '已还' : '作废'}] ${d.text}`).join('\n')
       },
     })
     probe.tools++
@@ -2547,7 +2547,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_understand',
-      description: '掌柜·读懂用户（创新）：判断用户这句话是否模糊，给出「我这样理解你的话」复述 + 没说清的点 + 2-3 个可能意思让用户一句话挑。text 不传则用用户最近原话。回复前不确定用户意思时调用。',
+      description: '总秘·读懂用户（创新）：判断用户这句话是否模糊，给出「我这样理解你的话」复述 + 没说清的点 + 2-3 个可能意思让用户一句话挑。text 不传则用用户最近原话。回复前不确定用户意思时调用。',
       parameters: {
         type: 'object',
         properties: { text: { type: 'string', description: '用户原话（不传用最近一条用户消息）' } },
@@ -2557,13 +2557,13 @@ export function apply(ctx, config) {
       execute: async (args = {}, exec) => {
         const { sid, s } = await withSession(exec)
         const raw = clip(args?.text, LIMITS.userText) || clip(s?.lastUserText || '', LIMITS.userText)
-        if (!raw) return '【掌柜·读懂用户】没有可分析的话（请传 text）。'
+        if (!raw) return '【总秘·读懂用户】没有可分析的话（请传 text）。'
         const r = readIntent(raw)
         if (s) {
           s.reading = { at: nowIso(), raw: clip(raw, 80), guess: r.guess, vague: r.vague, choices: r.choices }
           if (sid) saveState(sid)
         }
-        const out = ['【掌柜·读懂用户】用户原话：' + clip(raw, 80)]
+        const out = ['【总秘·读懂用户】用户原话：' + clip(raw, 80)]
         out.push('我这样理解：' + r.guess)
         out.push(r.vague ? `⚠ 表达比较宽：${r.missing || '范围可大可小'}` : '意思还算清楚，可以直接干')
         if (r.vague) out.push('可能的几种意思（让用户一句话挑）：' + r.choices.map((c, i) => `${i + 1}. ${c}`).join('  ') + '｜回复开头先复述「你要的是…，对吗？」再动手')
@@ -2577,7 +2577,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_doctor',
-      description: '掌柜自检：检查 guard/pre-step/beforeSend/面板/胶囊/技能/存储/动态插件目录与配置，返回诊断文本。',
+      description: '总秘自检：检查 guard/pre-step/beforeSend/面板/胶囊/技能/存储/动态插件目录与配置，返回诊断文本。',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
       timeoutMs: 20000,
       execute: async (_args = {}, exec) => {
@@ -2586,7 +2586,7 @@ export function apply(ctx, config) {
         const cfg = liveConfig()
         const extra = probePackages()
         const lines = [
-          '【掌柜·自检】',
+          '【总秘·自检】',
           `guard：${probe.guardInstalled ? '已安装' : '未安装'}（调用 ${probe.guardCalls} · 拒绝 ${probe.guardDenied}）`,
           `pre-step：${probe.preStepRegistered ? '已注册' : '未注册'}（触发 ${probe.preStepCalls} · 注入 ${probe.preStepInjected}）`,
           `session/event：${probe.sessionEventRegistered ? '已注册' : '未注册'}（收到 ${probe.sessionEvents}）`,
@@ -2599,7 +2599,7 @@ export function apply(ctx, config) {
         if (s) lines.push(`本会话：开工${s.bootstrapped ? '是' : '否'} · 任务 ${s.tasks.length} · 否决 ${s.vetoes.filter((v) => v.status === 'active').length} · 预测未闭环 ${s.predictions.filter((p) => p.status === 'open').length} · 契约 ${(s.contract || []).length} · 回测 ${(s.bets || []).length} · 质询未回应 ${openChallenges(s).length} · 欠账未还 ${openDebts(s).length} · 审阅 ${s.reviews.length} · 存储≈${stateBytes(s)} 字节`)
         try { lines.push(`全局：经验库 ${lessons.items.length} 条 · 偏好 ${profile.prefs.length} 条`) } catch {}
         if (probe.lastError) lines.push('最近错误：' + clip(probe.lastError, 200))
-        lines.push('掌柜不可关闭：要停用只能在 Maple Code 设置→插件里禁用/卸载 dsh-zongmi 插件本体。')
+        lines.push('总秘不可关闭：要停用只能在 Maple Code 设置→插件里禁用/卸载 dsh-zongmi 插件本体。')
         return lines.join('\n')
       },
     })
@@ -2608,7 +2608,7 @@ export function apply(ctx, config) {
 
   // ---------------------------------------------------------------- /zongmi 命令（用户最高决策通道；没有 off）
   const HELP_TEXT = [
-    '掌柜 /zongmi 命令：',
+    '总秘 /zongmi 命令：',
     'status                         状态总览',
     'brief [目标]                    记下目标（下条消息助手必须先 zongmi_brief 开工）',
     'decide <文本>                   用户拍板：覆盖当前生效决定',
@@ -2620,7 +2620,7 @@ export function apply(ctx, config) {
     'memory <文本>                   记 devlog',
     'profile [add <文本>|list|remove <id>]  用户偏好档案（跨会话）',
     'close                           结项复盘',
-    'export                          导出可粘贴到任意 Agent 软件的通用掌柜提示词',
+    'export                          导出可粘贴到任意 Agent 软件的通用总秘提示词',
     'briefing                        战报（健康度/进度/警戒）',
     'contract set <原话>|list|met <C1>|waive <C1>  需求契约逐条对账',
     'lesson add <文本>|list          跨会话经验库',
@@ -2631,13 +2631,13 @@ export function apply(ctx, config) {
     'watch add <文本>|list|done <W1>|clear  盯梢事项（每轮提醒直到办完）',
     'doctor                          自检',
     'help                            本帮助',
-    '（没有 off：掌柜不可关闭，只能在设置→插件里禁用 dsh-zongmi 插件本体。）',
+    '（没有 off：总秘不可关闭，只能在设置→插件里禁用 dsh-zongmi 插件本体。）',
   ].join('\n')
 
   try {
     ctx.effect(() => ctx.commands.register({
       name: 'zongmi',
-      description: '掌柜：status | briefing | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile | close | rewind | watch | contract | lesson | bet | challenge | debt | export | doctor | help',
+      description: '总秘：status | briefing | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile | close | rewind | watch | contract | lesson | bet | challenge | debt | export | doctor | help',
       input: { hint: 'status | decide <文本> | veto <关键词>|<原因> | release <id> | orchestrate [任务] | doctor | help' },
       handler: async (invocation) => {
         try {
@@ -2648,9 +2648,9 @@ export function apply(ctx, config) {
           const arg = (m[2] || '').trim()
           if (sub === 'help') return { kind: 'success', text: HELP_TEXT }
           if (sub === 'off' || sub === 'disable' || sub === 'stop' || sub === 'close-plugin') {
-            return { kind: 'error', text: '掌柜不可关闭：没有关闭命令（/zongmi off 无效），也不会被模型在本会话关掉。唯一停用方式：在 Maple Code「设置→插件」里禁用或卸载 dsh-zongmi 插件本体。' }
+            return { kind: 'error', text: '总秘不可关闭：没有关闭命令（/zongmi off 无效），也不会被模型在本会话关掉。唯一停用方式：在 Maple Code「设置→插件」里禁用或卸载 dsh-zongmi 插件本体。' }
           }
-          if (!sid) return { kind: 'error', text: '当前没有会话，无法执行掌柜命令。' }
+          if (!sid) return { kind: 'error', text: '当前没有会话，无法执行总秘命令。' }
           mainSessions.add(sid)
           await ready
           const s = await loadSession(sid)
@@ -2660,7 +2660,7 @@ export function apply(ctx, config) {
           if (sub === 'brief') {
             if (arg) s.lastUserText = clip(arg, LIMITS.userText)
             saveState(sid)
-            return { kind: 'success', text: arg ? `掌柜已记下目标：「${clip(arg, 120)}」。下一条消息先让助手调用 zongmi_brief（以它为准）开工，再动手。` : '直接把需求发给助手即可：掌柜门禁会要求它先 zongmi_brief 开工。' }
+            return { kind: 'success', text: arg ? `总秘已记下目标：「${clip(arg, 120)}」。下一条消息先让助手调用 zongmi_brief（以它为准）开工，再动手。` : '直接把需求发给助手即可：总秘门禁会要求它先 zongmi_brief 开工。' }
           }
           if (sub === 'decide') {
             if (!arg) return { kind: 'error', text: '用法：/zongmi decide <新决定文本>' }
@@ -2756,11 +2756,11 @@ export function apply(ctx, config) {
             if (openTasks.length) gaps.push(`未完成任务 ${openTasks.length}：` + openTasks.slice(0, 4).map((t) => `${t.id} ${t.title}`).join('；'))
             if (lr?.verdict === 'reject') gaps.push('最近审阅 reject 未复验')
             if (!lr && s.tasks.length) gaps.push('尚无审阅记录')
-            return { kind: 'success', text: `【掌柜·结项简报】任务 ${s.tasks.filter((t) => t.state === 'done').length}/${s.tasks.length} 完成｜预测命中 ${hits}/证伪 ${misses}｜审阅 ${lr ? lr.verdict : '无'}｜${gaps.length ? '还不能交付：' + gaps.join('；') : '无缺口，可交付'}` }
+            return { kind: 'success', text: `【总秘·结项简报】任务 ${s.tasks.filter((t) => t.state === 'done').length}/${s.tasks.length} 完成｜预测命中 ${hits}/证伪 ${misses}｜审阅 ${lr ? lr.verdict : '无'}｜${gaps.length ? '还不能交付：' + gaps.join('；') : '无缺口，可交付'}` }
           }
           if (sub === 'export') {
             saveState(sid)
-            return { kind: 'success', text: '【掌柜·PORTABLE 提示词】（整段复制到任意 Agent 软件的系统提示/规则文件即可）\n\n' + PORTABLE_PROMPT }
+            return { kind: 'success', text: '【总秘·PORTABLE 提示词】（整段复制到任意 Agent 软件的系统提示/规则文件即可）\n\n' + PORTABLE_PROMPT }
           }
           if (sub === 'contract') {
             const cm = /^(\S*)\s*([\s\S]*)$/.exec(arg) || []
@@ -2894,7 +2894,7 @@ export function apply(ctx, config) {
             const pg = progressOf(s)
             const openP = s.predictions.filter((p) => p.status === 'open').length
             const act = s.vetoes.filter((v) => v.status === 'active').length
-            return { kind: 'success', text: `【掌柜·战报】${s.decision?.status === 'active' ? clip(s.decision.text, 60) : '尚未拍板'}｜健康 ${hh.score}/100（${hh.label}）｜任务 ${pg.done}/${pg.total}（${pg.pct}%）｜未闭环预测 ${openP}｜否决 ${act}｜${hh.reasons.length ? '警戒：' + hh.reasons.join('；') : '无扣分项'}` }
+            return { kind: 'success', text: `【总秘·战报】${s.decision?.status === 'active' ? clip(s.decision.text, 60) : '尚未拍板'}｜健康 ${hh.score}/100（${hh.label}）｜任务 ${pg.done}/${pg.total}（${pg.pct}%）｜未闭环预测 ${openP}｜否决 ${act}｜${hh.reasons.length ? '警戒：' + hh.reasons.join('；') : '无扣分项'}` }
           }
           if (sub === 'rewind') {
             const list = Array.isArray(s.decisions) ? s.decisions : []
@@ -2914,7 +2914,7 @@ export function apply(ctx, config) {
             s.amends = (s.amends || 0) + 1
             pushEvent(s, 'rewind', `回滚决定：${clip(target.text, 60)}`)
             saveState(sid)
-            return { kind: 'success', text: `【掌柜·决定已回滚】${target.text}（改判次数 ${s.amends}）` }
+            return { kind: 'success', text: `【总秘·决定已回滚】${target.text}（改判次数 ${s.amends}）` }
           }
           if (sub === 'watch') {
             const wm = /^(\S*)\s*([\s\S]*)$/.exec(arg) || []
@@ -2924,7 +2924,7 @@ export function apply(ctx, config) {
               if (!wBody) return { kind: 'error', text: '用法：/zongmi watch add <要盯的事>' }
               const w = addWatch(s, wBody)
               saveState(sid)
-              return { kind: 'success', text: `【掌柜·盯梢已记】${w.id} ${w.text}` }
+              return { kind: 'success', text: `【总秘·盯梢已记】${w.id} ${w.text}` }
             }
             if (wAct === 'done' || wAct === 'clear') {
               if (wAct === 'clear') { s.watches = (s.watches || []).map((w) => ({ ...w, status: 'done' })); saveState(sid); return { kind: 'success', text: '全部盯梢已办。' } }
@@ -2940,17 +2940,17 @@ export function apply(ctx, config) {
           }
           if (sub === 'doctor') {
             saveState(sid)
-            return { kind: 'success', text: `【掌柜·自检】guard ${probe.guardInstalled ? '✓' : '✗'}（拒绝 ${probe.guardDenied}）· pre-step ${probe.preStepRegistered ? '✓' : '✗'}（注入 ${probe.preStepInjected}）· before-send ${probe.beforeSendRegistered ? '✓' : '✗'} · session/event ${probe.sessionEventRegistered ? '✓' : '✗'} · 工具 ${probe.tools} · 面板 ${probe.panel ? '✓' : '✗'} · 胶囊 ${probe.strip ? '✓' : '✗'} · 存储 ${storage ? '可用' : '不可用'} · 动态目录 ${probePackages().length} 个 · 本会话任务 ${s.tasks.length}/否决 ${s.vetoes.filter((v) => v.status === 'active').length}/预测未闭环 ${s.predictions.filter((p) => p.status === 'open').length}` }
+            return { kind: 'success', text: `【总秘·自检】guard ${probe.guardInstalled ? '✓' : '✗'}（拒绝 ${probe.guardDenied}）· pre-step ${probe.preStepRegistered ? '✓' : '✗'}（注入 ${probe.preStepInjected}）· before-send ${probe.beforeSendRegistered ? '✓' : '✗'} · session/event ${probe.sessionEventRegistered ? '✓' : '✗'} · 工具 ${probe.tools} · 面板 ${probe.panel ? '✓' : '✗'} · 胶囊 ${probe.strip ? '✓' : '✗'} · 存储 ${storage ? '可用' : '不可用'} · 动态目录 ${probePackages().length} 个 · 本会话任务 ${s.tasks.length}/否决 ${s.vetoes.filter((v) => v.status === 'active').length}/预测未闭环 ${s.predictions.filter((p) => p.status === 'open').length}` }
           }
           return { kind: 'error', text: `未知子命令：${sub}\n` + HELP_TEXT }
         } catch (e) {
-          return { kind: 'error', text: `掌柜命令失败：${e?.message ?? e}` }
+          return { kind: 'error', text: `总秘命令失败：${e?.message ?? e}` }
         }
       },
     }))
   } catch (e) { log(`命令注册失败：${e?.message ?? e}`) }
 
-  // ---------------------------------------------------------------- 原生面板「掌柜」
+  // ---------------------------------------------------------------- 原生面板「总秘」
   const STAGE_STATUS_LABEL = { done: '已完成', running: '进行中', pending: '待开始', error: '需处理' }
   function panelStages(s, h) {
     const tasks = s.tasks || []
@@ -2978,7 +2978,7 @@ export function apply(ctx, config) {
   const renderPanel = (sid, s) => {
     const blocks = []
     if (!s || !s._loaded) {
-      blocks.push({ type: 'text', tone: 'muted', text: '掌柜在线（会话状态加载中…）' })
+      blocks.push({ type: 'text', tone: 'muted', text: '总秘在线（会话状态加载中…）' })
       blocks.push({ type: 'actions', items: [{ label: '刷新', action: 'refresh' }] })
       return blocks
     }
@@ -2992,7 +2992,7 @@ export function apply(ctx, config) {
     const watches = openWatches(s)
 
     // 顶部状态
-    blocks.push({ type: 'text', tone: h.level, text: `掌柜 · ${h.label}${h.score}｜${s.bootstrapped ? '在办' : '空闲'}｜第 ${s.turns} 轮` })
+    blocks.push({ type: 'text', tone: h.level, text: `总秘 · ${h.label}${h.score}｜${s.bootstrapped ? '在办' : '空闲'}｜第 ${s.turns} 轮` })
     blocks.push({ type: 'metric', label: '健康度', value: `${h.score}\/100`, caption: h.label + (h.reasons.length ? ' · ' + clip(h.reasons[0], 30) : ''), tone: h.level })
     blocks.push({ type: 'progress', value: pg.done, max: Math.max(pg.total, 1) })
     blocks.push({ type: 'text', tone: 'muted', text: `任务进度 ${pg.done}\/${pg.total}（${pg.pct}%）` + (openPreds.length ? `｜还留意的风险 ${openPreds.length}` : '') + (active.length ? `｜拦下 ${active.length}` : '') })
@@ -3086,7 +3086,7 @@ export function apply(ctx, config) {
     if (s.memory.length) blocks.push({ type: 'text', tone: 'muted', text: `备忘 ${s.memory.length} 条（最近：${clip(s.memory[s.memory.length - 1].text, 40)}）` })
     if (profile.prefs.length) blocks.push({ type: 'text', tone: 'muted', text: `用户偏好 ${profile.prefs.length} 条（\/zongmi profile 查看）` })
     blocks.push({ type: 'divider' })
-    blocks.push({ type: 'text', tone: 'muted', text: '命令 \/zongmi status|briefing|decide|veto|release|orchestrate|review|close|rewind|questions|watch|export|doctor；掌柜不可关闭（只能禁用插件本体）。' })
+    blocks.push({ type: 'text', tone: 'muted', text: '命令 \/zongmi status|briefing|decide|veto|release|orchestrate|review|close|rewind|questions|watch|export|doctor；总秘不可关闭（只能禁用插件本体）。' })
     blocks.push({ type: 'actions', items: [{ label: '刷新', action: 'refresh' }] })
     return blocks
   }
@@ -3130,19 +3130,19 @@ export function apply(ctx, config) {
 
   // ---------------------------------------------------------------- 胶囊（composer.strip，≤24 字）
   const stripLabel = (s) => {
-    if (!s || !s._loaded) return { text: '掌柜 在线', tone: 'muted' }
-    if (!s.bootstrapped) return { text: '掌柜 在线', tone: 'muted' }
+    if (!s || !s._loaded) return { text: '总秘 在线', tone: 'muted' }
+    if (!s.bootstrapped) return { text: '总秘 在线', tone: 'muted' }
     const active = s.vetoes.filter((v) => v.status === 'active')
-    if (active.length) return { text: `掌柜 拦下${active.length}个操作`, tone: active.some((v) => v.kind === 'hard') ? 'bad' : 'warn' }
-    if (openChallenges(s).length) return { text: `掌柜 有${openChallenges(s).length}个问题等你`, tone: 'warn' }
-    if (openDebts(s).length) return { text: `掌柜 ${openDebts(s).length}件事你说回头做`, tone: 'warn' }
+    if (active.length) return { text: `总秘 拦下${active.length}个操作`, tone: active.some((v) => v.kind === 'hard') ? 'bad' : 'warn' }
+    if (openChallenges(s).length) return { text: `总秘 有${openChallenges(s).length}个问题等你`, tone: 'warn' }
+    if (openDebts(s).length) return { text: `总秘 ${openDebts(s).length}件事你说回头做`, tone: 'warn' }
     const lr = s.reviews[s.reviews.length - 1]
-    if (lr && lr.verdict === 'reject') return { text: '掌柜 被打回了', tone: 'warn' }
+    if (lr && lr.verdict === 'reject') return { text: '总秘 被打回了', tone: 'warn' }
     const open = s.tasks.filter((t) => t.state !== 'done').length
-    if (open) return { text: `掌柜 在办${open}件事`, tone: 'info' }
-    if (s.reading?.vague) return { text: '掌柜 先跟你对下意思', tone: 'info' }
-    if (s.decision?.status === 'active') return { text: '掌柜 按方案在做', tone: 'good' }
-    return { text: '掌柜 在线', tone: 'muted' }
+    if (open) return { text: `总秘 在办${open}件事`, tone: 'info' }
+    if (s.reading?.vague) return { text: '总秘 先跟你对下意思', tone: 'info' }
+    if (s.decision?.status === 'active') return { text: '总秘 按方案在做', tone: 'good' }
+    return { text: '总秘 在线', tone: 'muted' }
   }
   try {
     ctx.dshGo.strip('strip', (scope, emit) => {
@@ -3171,7 +3171,7 @@ export function apply(ctx, config) {
     if (skills && typeof skills.register === 'function') {
       ctx.effect(() => skills.register({
         name: 'dsh-zongmi-skill',
-        description: '掌柜（dsh-zongmi）工具与命令速查：决策单/否决/任务/审阅/预测/插件调度。',
+        description: '总秘（dsh-zongmi）工具与命令速查：决策单/否决/任务/审阅/预测/插件调度。',
         content: SKILL_TEXT,
       }))
       probe.skill = true
