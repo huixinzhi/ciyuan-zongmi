@@ -1,4 +1,4 @@
-# 总秘 · Codex
+# 掌柜 · Codex
 
 放入 `AGENTS.md`（项目）或 `~/.codex/AGENTS.md`（全局）。
 

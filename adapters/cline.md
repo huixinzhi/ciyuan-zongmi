@@ -1,4 +1,4 @@
-# 总秘 · Cline / Roo
+# 掌柜 · Cline / Roo
 
 放入 `.clinerules`（项目）或全局规则。
 

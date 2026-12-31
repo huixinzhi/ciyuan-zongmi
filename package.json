@@ -1,12 +1,12 @@
 {
   "name": "dsh-zongmi",
-  "version": "1.0.0-ciyuan.7",
-  "description": "总秘（dsh-zongmi）：决策 · 否决 · 预测 · 调度。",
+  "version": "1.0.0-ciyuan.8",
+  "description": "掌柜（dsh-zongmi）：决策 · 否决 · 预测 · 调度。",
   "keywords": [
     "dsh-plugin",
     "dsh",
     "zongmi",
-    "总秘",
+    "掌柜",
     "advisor",
     "master",
     "decision",
@@ -28,6 +28,7 @@
     "LICENSE",
     "PORTABLE.md",
     "README.md",
+    "NAMING.md",
     "adapters",
     "cordis.patch.yml",
     "index.js",
@@ -40,7 +41,7 @@
   },
   "dshGo": {
     "v": 1,
-    "title": "总秘 · dsh-zongmi",
+    "title": "掌柜 · dsh-zongmi",
     "capabilities": [
       "before-send"
     ],
@@ -48,7 +49,7 @@
       "panels": [
         {
           "id": "dsh-zongmi",
-          "title": "总秘",
+          "title": "掌柜",
           "placement": [
             "session.tab",
             "features",
@@ -60,7 +61,7 @@
         {
           "id": "strip",
           "icon": "sparkles",
-          "text": "总秘",
+          "text": "掌柜",
           "panel": "dsh-zongmi"
         }
       ]

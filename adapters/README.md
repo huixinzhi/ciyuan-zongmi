@@ -1,6 +1,6 @@
 # adapters
 
-总秘 PORTABLE 提示词在各 Agent 软件里的落点，内容同源，只换文件位置与工具名。
+掌柜 PORTABLE 提示词在各 Agent 软件里的落点，内容同源，只换文件位置与工具名。
 
 - `claude-code.md` → `CLAUDE.md` / `.claude/rules/zongmi.md`
 - `cursor.mdc` → `.cursor/rules/zongmi.mdc`

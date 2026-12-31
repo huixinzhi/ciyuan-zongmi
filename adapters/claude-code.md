@@ -1,4 +1,4 @@
-# 总秘 · Claude Code
+# 掌柜 · Claude Code
 
 放入 `CLAUDE.md`（项目）或 `~/.claude/CLAUDE.md`（全局）。
 

@@ -1,4 +1,4 @@
-# 总秘 · Windsurf
+# 掌柜 · Windsurf
 
 放入 `.windsurfrules`（项目）或全局规则。
 
