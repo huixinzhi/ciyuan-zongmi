@@ -1897,7 +1897,7 @@ export function apply(ctx, config) {
     if (skills && typeof skills.register === 'function') {
       ctx.effect(() => skills.register({
         name: 'dsh-zongmi-skill',
-        description: '总秘（dsh-zongmi）工具与命令速查：开工单/改判/否决/任务/复核/预测/调度/能力件。',
+        description: '总秘速查：工具与命令的简表（给模型查用法用）。',
         content: SKILL_TEXT,
       }))
       probe.skill = true
