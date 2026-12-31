@@ -1,6 +1,8 @@
 # 总秘（dsh-zongmi）
 
-**决策 · 否决 · 预测 · 调度** — Maple Code 插件。
+**判断 · 拍板 · 否决 · 预判 · 延伸 · 调度** — Maple Code 插件。
+
+总秘是能力，不是文员：读懂你的话 → 给判断和方案 → 干到能验证的结果 → 只报实情 → 结尾给 1-3 条延伸。小事不开台账。
 
 ## 下载
 
@@ -13,9 +15,14 @@
 
 ## 命令
 
-`/zongmi status | briefing | brief | decide | veto | release | predict | orchestrate | review | close | rewind | watch | contract | lesson | bet | challenge | debt | export | doctor`
+`/zongmi status | brief | decide | veto | release | predict | orchestrate | review | close | memory | profile | understand | tradeoff | premortem | reframe | export | doctor`
 
-面板与胶囊全部用大白话；助手会先用一句「你要的是…，对吗？」复述你的话，模糊时给几个可能的意思让你挑。
+## 能力件
+
+- 事前验尸：先想怎么黄
+- 权衡打分：多方案给推荐
+- 升维：往上问一层
+- 读懂用户：模糊时先确认
 
 ## 许可
 

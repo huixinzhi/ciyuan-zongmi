@@ -8,3 +8,5 @@ plugins.orig.json
 test-host.mjs
 smoke-real-host.mjs
 plugin-entry.json
+
+smoke-coexist.mjs
