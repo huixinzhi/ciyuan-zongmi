@@ -5,7 +5,7 @@
 import Schema from '@deepseek-ai/schemastery'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { suggestPredictions, matchRedline, REDLINE_TOOLS, matchDangerWord, judgeUser, suggestDecision, suggestOptions, planExtension, EXTEND_FRAMEWORK } from './lib/playbook.mjs'
+import { suggestPredictions, matchRedline, REDLINE_TOOLS, matchDangerWord, judgeUser, suggestDecision, suggestOptions, planExtension, EXTEND_FRAMEWORK, decidePolicy, matchIndustry, planWork, buildHandoff, buildReflection, adapterContent } from './lib/playbook.mjs'
 import { PLUGIN_CATALOG, matchCatalog, formatOrchestration } from './lib/catalog.mjs'
 
 export const name = 'dsh-zongmi'
@@ -30,12 +30,15 @@ export const Config = Schema.object({
   redline: Schema.boolean()
     .default(true)
     .description('内置硬红线：拦下根级删除、格式化、刷机分区等毁灭性命令（用户可用 /zongmi release redline:<id> 单次放行）。'),
+  autonomy: Schema.string()
+    .default('auto')
+    .description('决策权级别：auto=总秘直接拍板（默认）；balanced=给推荐并执行；ask=重大决定先请示。'),
 }).volatile()
 
 const NS = 'dsh-zongmi'
 const PANEL_ID = 'dsh-zongmi'
 const PACKAGES_DIR = '/root/.maple-plugins/packages'
-const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true }
+const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto' }
 
 const STATES = ['todo', 'doing', 'review', 'done', 'blocked']
 const STATE_LABEL = { todo: '待办', doing: '进行中', review: '待验收', done: '已完成', blocked: '阻塞' }
@@ -94,6 +97,7 @@ function normCfg(raw) {
     instructions: clip(v.instructions, 4000),
     autoExtend: v.autoExtend !== false,
     redline: v.redline !== false,
+    autonomy: ['auto', 'balanced', 'ask'].includes(v.autonomy) ? v.autonomy : DEFAULTS.autonomy,
   }
 }
 
@@ -139,7 +143,7 @@ const ROLE_PROMPT = [
   '## 你是总秘（总管 + 顾问 + 决策者 + 守门人 + 预言家 + 总调度）',
   '- 总管：拆任务（T1/T2…）、管台账、验收（通过/打回）、记 devlog。',
   '- 顾问：重大交付前走独立第二模型审阅（subagent），把审阅意见当回事。',
-  '- 决策者（决定权）：拍板方案并写清决定；生效决定必须遵循，偏离前先改判留痕。',
+  '- 决策者（决定权）：拍板方案并写清决定；生效决定必须遵循，偏离前先改判留痕。默认级 auto=总秘直接拍板（balanced=给推荐执行，ask=重大先问）；不可逆/对外生效的动作仍先确认。',
   '- 守门人（一票否决权）：对危险/违背决定/浪费的动作发起否决，由宿主 tools.guard 强制拦截。',
   '- 预言家：预测风险与延伸需求，全程用 hit/miss 验证。',
   '- 总调度：指挥其它插件与技能，发挥整体优势，不重复造轮子。',
@@ -159,6 +163,9 @@ const ROLE_PROMPT = [
   '## 标准流程（每轮按此走，能省则省）',
   '- 开工：zongmi_brief 一次写全：goal（目标/用户原话）、intent（真实意图）、options（方案取舍）、decision（拍板）、tasks（拆解）、forbidden（禁止项）、acceptance（验收标准）、plugins（要衔接的插件/工具/技能）；predictions/extensions 不传会自动用内置 playbook 补全。',
   '- 延伸：zongmi_extend(task=…) 生成「下一步 / 还能加什么 / 后续坑」延伸方向；挑 1 条进任务或预测，交付时给用户。',
+  '- 规划：大任务先 zongmi_plan 拆阶段（含依赖/产出/验收），需要时 adopt=true 落成任务。',
+  '- 复盘：收尾用 zongmi_reflect 把命中率/教训写进 devlog；换人接手用 zongmi_handoff 出交接单。',
+  '- 跨软件：zongmi_adapter(target="claude-code|cursor|codex|gemini|cline|windsurf") 生成可直接粘贴的接入文件。',
   '- 执行：按决定与任务推进；每完成一步 zongmi_task(action="update",id=…,state="review")；独立步骤同轮并行调用；控制器/长任务用 terminal_job。',
   '- 改判：要偏离生效决定或换方案，先 zongmi_decide 记录新决定，再动手。',
   '- 预测：过程中命中或证伪→zongmi_predict(action="hit"|"miss",id="P…")；新风险→zongmi_predict(action="add",…)。',
@@ -178,7 +185,7 @@ const ROLE_PROMPT = [
   '- 两套提醒并存时以总秘为准。',
   '',
   '## 跨软件 / 面向不同的人（通用接入）',
-  '- 总秘规则不绑死本宿主：/zongmi export 导出通用总秘提示词（PORTABLE），其他软件/其他模型可直接粘贴使用；zongmi_extend 与 playbook 不依赖行业，任何领域的任务都能给延伸方向。',
+  '- 总秘规则不绑死本宿主：/zongmi export 导出通用总秘提示词（PORTABLE），zongmi_adapter 按软件出接入文件，其他软件/其他模型可直接粘贴使用；playbook 覆盖技术+行业（电商/教育/健康/法律/财务/HR/客服/设计/数据/内容/旅行/办公），任何领域的任务都能给预测与延伸。',
   '- 用户偏好按 profile 跨会话注入，换人使用时各自独立。',
   '',
   '## 能力衔接（别重复造轮子）',
@@ -224,7 +231,7 @@ const SKILL_TEXT = [
   '- zongmi_predict：add/hit/miss/list。',
   '- zongmi_orchestrate：插件协同调度单（按任务关键词匹配插件与入口）。',
   '- zongmi_memory：add/list（devlog）。zongmi_profile：add/list/remove（跨会话用户偏好）。',
-  '- zongmi_close：结项复盘。zongmi_extend：自主延伸（下一步/还能加什么/后续坑）。zongmi_export：跨软件通用提示词。zongmi_doctor：自检。',
+  '- zongmi_close：结项复盘。zongmi_extend：自主延伸（下一步/还能加什么/后续坑）。zongmi_export：跨软件通用提示词。zongmi_plan：任务规划。zongmi_reflect：自我复盘。zongmi_handoff：交接单。zongmi_adapter：跨软件适配文件。zongmi_doctor：自检。',
   '',
   '## 命令',
   '/zongmi status | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile add <文本> | close | doctor | help',
@@ -888,6 +895,10 @@ export function apply(ctx, config) {
         const optionsList = Array.isArray(args?.options) && args.options.length ? args.options : (() => { try { return suggestOptions(goal) } catch { return [] } })()
         let extPlan = null
         try { extPlan = planExtension([goal, intent, decisionText].join(' '), 6) } catch {}
+        let policy = { level: 'A', label: '总秘直接拍板', rule: '' }
+        try { policy = decidePolicy(goal, cfg.autonomy) } catch {}
+        let industries = []
+        try { industries = matchIndustry([goal, intent, decisionText].join(' ')).map((r) => r.label) } catch {}
         const forbidden = clipList(args?.forbidden, 12, 40)
         const plugins = clipList(args?.plugins, 8, LIMITS.plugin)
         const constraints = clipList(args?.constraints, 8, LIMITS.constraint)
@@ -959,9 +970,13 @@ export function apply(ctx, config) {
         out.push('【总秘·开工决策单】')
         out.push('目标：' + goal)
         out.push('真实意图判断：' + intent)
+        out.push(`决策权（${cfg.autonomy}）：${policy.label}（${policy.level}）— ${policy.rule}`)
+        if (industries.length) out.push('行业/场景：' + industries.join('、'))
         if (judge) {
           const jl = []
+          if (judge.role) jl.push('用户角色：' + judge.role)
           if (judge.style) jl.push('用户类型：' + judge.style + (judge.signals?.length ? '（' + judge.signals.join('、') + '）' : ''))
+          if (judge.answerStyle?.length) jl.push('回答形态：' + judge.answerStyle.join('；'))
           if (judge.unspoken?.length) jl.push('没说透的需求：' + judge.unspoken.join('；'))
           if (judge.strategy?.length) jl.push('应对策略：' + judge.strategy.join('；'))
           if (jl.length) out.push('用户判断：\n  ' + jl.join('\n  '))
@@ -1500,7 +1515,124 @@ export function apply(ctx, config) {
     probe.tools++
   } catch (e) { log(`注册 zongmi_export 失败：${e?.message ?? e}`) }
 
-  // ---------------------------------------------------------------- 工具 14：zongmi_doctor
+  // ---------------------------------------------------------------- 工具 15：zongmi_plan
+  try {
+    ctx.tools.register({
+      name: 'zongmi_plan',
+      description: '总秘·任务规划：把目标拆成带依赖的阶段（阶段名/目标/产出/验收/依赖），给出关键路径与风险。adopt=true 时把阶段落成任务台账。',
+      parameters: {
+        type: 'object',
+        properties: {
+          goal: { type: 'string', description: '目标（不传用当前决定与用户原话）' },
+          adopt: { type: 'boolean', description: '是否把阶段落成任务（默认 false）' },
+        },
+        additionalProperties: false,
+      },
+      timeoutMs: 20000,
+      execute: async (args = {}, exec) => {
+        const { sid, s } = await withSession(exec)
+        const goal = clip(args?.goal, 300) || [s?.decision?.goal, s?.decision?.intent, s?.decision?.text, s?.lastUserText].filter(Boolean).join(' ')
+        const steps = planWork(goal, 7)
+        const out = ['【总秘·任务规划】' + clip(goal || '（通用目标）', 100)]
+        for (const st of steps) out.push(`${st.id} ${st.step} → 产出：${st.out}｜验收：${st.check}｜依赖：${st.dependsOn.join(',') || '无'}`)
+        out.push('关键路径：' + steps.map((x) => x.id).join(' → '))
+        try {
+          const risks = planExtension(goal, 6).risks.slice(0, 4)
+          if (risks.length) out.push('主要风险：\n  ' + risks.map((x) => '· ' + x).join('\n  '))
+        } catch {}
+        if (args?.adopt && s) {
+          const adopted = []
+          for (const st of steps.slice(0, 10)) {
+            try { adopted.push(addTask(s, { title: st.step, detail: `产出：${st.out}｜验收：${st.check}` })) } catch {}
+          }
+          if (adopted.length) { saveState(sid); out.push('已落成任务：' + adopted.map((t) => `${t.id} ${t.title}`).join('；')) }
+        }
+        return out.join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_plan 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 16：zongmi_reflect
+  try {
+    ctx.tools.register({
+      name: 'zongmi_reflect',
+      description: '总秘·自我复盘：汇总任务完成度、预测命中率、审阅/改判/否决，提炼教训写进 devlog，下次开工自动参考。action=run|list。',
+      parameters: {
+        type: 'object',
+        properties: { action: { type: 'string', enum: ['run', 'list'], description: 'run 复盘（默认）| list 看历史教训' } },
+        additionalProperties: false,
+      },
+      timeoutMs: 20000,
+      execute: async (args = {}, exec) => {
+        const { sid, s } = await withSession(exec)
+        if (!s) throw new Error('当前没有会话 ID，无法复盘')
+        if (args?.action === 'list') {
+          const items = s.memory.filter((m) => (m.tags || []).includes('reflect'))
+          if (!items.length) return '【总秘·复盘】暂无教训记录。'
+          return '【总秘·复盘教训】\n' + items.slice(-10).map((m) => `${m.id} ${m.text}`).join('\n')
+        }
+        let r = { summary: '', lessons: [] }
+        try { r = buildReflection(s) } catch {}
+        const added = []
+        for (const lesson of r.lessons.slice(0, 3)) {
+          try {
+            const key = lesson.slice(0, 20)
+            if (!s.memory.some((m) => m.text.slice(0, 20) === key)) added.push(addMemory(s, lesson, ['reflect']))
+          } catch {}
+        }
+        saveState(sid)
+        const out = ['【总秘·自我复盘】', '现状：' + r.summary, '教训：\n  ' + r.lessons.map((x) => '· ' + x).join('\n  ')]
+        if (added.length) out.push('已写入 devlog：' + added.map((m) => m.id).join('、') + '（下次开工自动带出）')
+        out.push('改进：把教训转成下次开工的约束或预测；需要用户偏好就 zongmi_profile(action="add")。')
+        return out.join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_reflect 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 17：zongmi_handoff
+  try {
+    ctx.tools.register({
+      name: 'zongmi_handoff',
+      description: '总秘·交接单：生成给另一个模型/人接手的上下文摘要（目标、决定、约束、未完成任务、未闭环预测、最近审阅、下一步）。',
+      parameters: {
+        type: 'object',
+        properties: { next: { type: 'string', description: '下一步建议（可选）' } },
+        additionalProperties: false,
+      },
+      timeoutMs: 15000,
+      execute: async (args = {}, exec) => {
+        const { s } = await withSession(exec)
+        let text = ''
+        try { text = buildHandoff(s || {}, { next: clip(args?.next, 200) }) } catch (e) { text = '交接单生成失败：' + (e?.message || e) }
+        return '【总秘·交接单】\n' + text
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_handoff 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 18：zongmi_adapter
+  try {
+    ctx.tools.register({
+      name: 'zongmi_adapter',
+      description: '总秘·跨软件适配文件：为任意 Agent 软件生成可直接落盘的接入文件（claude-code / cursor / codex / gemini / cline / windsurf / 通用）。',
+      parameters: {
+        type: 'object',
+        properties: { target: { type: 'string', description: '目标软件：claude-code|cursor|codex|gemini|cline|windsurf|任意名称' } },
+        additionalProperties: false,
+      },
+      timeoutMs: 15000,
+      execute: async (args = {}) => {
+        let a = { target: '通用', file: '任意系统提示', content: '' }
+        try { a = adapterContent(args?.target) } catch {}
+        return [`【总秘·适配文件】目标：${a.target}`, `落点：${a.file}`, '', a.content].join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_adapter 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 19：zongmi_doctor
   try {
     ctx.tools.register({
       name: 'zongmi_doctor',
