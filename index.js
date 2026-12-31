@@ -173,6 +173,10 @@ const ROLE_PROMPT = [
   '- 验收：zongmi_task(action="review",id=…,verdict="accept"|"reject") 只凭实际产物（读文件/跑测试），不凭口头汇报。',
   '- 结项：zongmi_close 输出复盘（任务/审阅/预测命中率/遗留）+ 延伸方向后再交付。',
   '- 记忆：关键决定/踩坑→zongmi_memory(action="add")；用户长期偏好（语气/格式/禁令/习惯）→zongmi_profile(action="add")，跨会话自动注入。',
+  '- 战报：zongmi_briefing 一屏看清健康度、进度、警戒与最近动态；用户问进度或你自己要复盘时先看它。',
+  '- 盯梢：需要持续记着的事用 zongmi_watch 登记（每轮自动提醒，办完 action="done"）。',
+  '- 问题：zongmi_questions 列出没说透的关键问题与默认做法；默认不打扰用户，按默认执行，只有答案会改方案时才问。',
+  '- 回滚：决定走偏了用 zongmi_rewind 回到上一版（保留历史，可再回滚）。',
   '',
   '## 一票否决与决定权的边界',
   '- zongmi_veto(action="add", tool?, match?, reason, kind="soft"|"hard")：soft 可由你凭新证据 override 并留痕；hard 只能用户 /zongmi release 解除。别滥用：只拦真正危险/违背决定/浪费的动作。',
@@ -231,10 +235,10 @@ const SKILL_TEXT = [
   '- zongmi_predict：add/hit/miss/list。',
   '- zongmi_orchestrate：插件协同调度单（按任务关键词匹配插件与入口）。',
   '- zongmi_memory：add/list（devlog）。zongmi_profile：add/list/remove（跨会话用户偏好）。',
-  '- zongmi_close：结项复盘。zongmi_extend：自主延伸（下一步/还能加什么/后续坑）。zongmi_export：跨软件通用提示词。zongmi_plan：任务规划。zongmi_reflect：自我复盘。zongmi_handoff：交接单。zongmi_adapter：跨软件适配文件。zongmi_doctor：自检。',
+  '- zongmi_close：结项复盘。zongmi_extend：自主延伸（下一步/还能加什么/后续坑）。zongmi_export：跨软件通用提示词。zongmi_plan：任务规划。zongmi_reflect：自我复盘。zongmi_handoff：交接单。zongmi_adapter：跨软件适配文件。zongmi_briefing：战报。zongmi_rewind：决定回滚。zongmi_questions：关键问题清单。zongmi_watch：盯梢。zongmi_doctor：自检。',
   '',
   '## 命令',
-  '/zongmi status | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile add <文本> | close | doctor | help',
+  '/zongmi status | briefing | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile add <文本> | close | rewind | watch | doctor | help',
   '（没有 off：总秘不可关闭，只能在设置→插件里禁用 dsh-zongmi 本体。）',
 ].join('\n')
 
@@ -291,6 +295,7 @@ export function apply(ctx, config) {
       predictions: [], nextPred: 1,
       reviews: [], nextReview: 1, lastReviewAt: '', lastReviewTurn: 0,
       releasedRedlines: [],
+      events: [], decisions: [], watches: [], nextWatch: 1,
       lastUserText: '', pendingUserText: '',
       stats: { guardDenied: 0, overrides: 0, briefs: 0, toolCalls: 0, toolErrors: 0 },
     }
@@ -368,6 +373,23 @@ export function apply(ctx, config) {
     out.lastReviewAt = typeof raw.lastReviewAt === 'string' ? raw.lastReviewAt : ''
     out.lastReviewTurn = num(raw.lastReviewTurn, 0)
     out.releasedRedlines = clipList(raw.releasedRedlines, 20, 40)
+    out.events = (Array.isArray(raw.events) ? raw.events : []).map((e) => {
+      if (!e || typeof e !== 'object' || typeof e.text !== 'string') return null
+      return { at: typeof e.at === 'string' ? e.at : '', kind: clip(e.kind || 'note', 16), text: clip(e.text, 120) }
+    }).filter(Boolean).slice(-40)
+    out.decisions = (Array.isArray(raw.decisions) ? raw.decisions : []).map((d) => {
+      if (!d || typeof d !== 'object' || typeof d.text !== 'string') return null
+      return {
+        at: typeof d.at === 'string' ? d.at : '', text: clip(d.text, LIMITS.decision),
+        goal: clip(d.goal || '', LIMITS.goal), intent: clip(d.intent || '', LIMITS.intent),
+        forbidden: clipList(d.forbidden, 12, 40), by: clip(d.by || '', 20),
+      }
+    }).filter(Boolean).slice(-12)
+    out.watches = (Array.isArray(raw.watches) ? raw.watches : []).map((w) => {
+      if (!w || typeof w !== 'object' || typeof w.id !== 'string' || typeof w.text !== 'string') return null
+      return { id: w.id, text: clip(w.text, 120), at: typeof w.at === 'string' ? w.at : '', status: w.status === 'done' ? 'done' : 'open' }
+    }).filter(Boolean).slice(-16)
+    out.nextWatch = Math.max(num(raw.nextWatch, 1), out.watches.reduce((n, w) => Math.max(n, parseInt(String(w.id).replace(/^\D+/, ''), 10) || 0), 0) + 1)
     out.lastUserText = clip(raw.lastUserText || '', LIMITS.userText)
     out.pendingUserText = ''
     if (raw.stats && typeof raw.stats === 'object') {
@@ -420,6 +442,7 @@ export function apply(ctx, config) {
       () => { while (s.tasks.length > 18) { const i = s.tasks.findIndex((t) => t.state === 'done'); s.tasks.splice(i >= 0 ? i : 0, 1) } },
       () => { s.memory = s.memory.slice(-8); s.reviews = s.reviews.slice(-4) },
       () => { s.predictions = s.predictions.slice(-10); s.vetoes = s.vetoes.slice(-10); while (s.tasks.length > 10) { const i = s.tasks.findIndex((t) => t.state === 'done'); s.tasks.splice(i >= 0 ? i : 0, 1) } },
+      () => { s.events = (s.events || []).slice(-12); s.decisions = (s.decisions || []).slice(-4); s.watches = (s.watches || []).slice(-6) },
       () => { s.memory = []; s.reviews = []; if (s.decision) { s.decision.text = clip(s.decision.text, 160); s.decision.goal = clip(s.decision.goal, 160) } s.lastUserText = '' },
     ]
     for (const step of steps) {
@@ -573,6 +596,10 @@ export function apply(ctx, config) {
           const lastReview = s.reviews[s.reviews.length - 1]
           const parts = []
           if (s.decision?.status === 'active') parts.push(`决定：${clip(s.decision.text, 70)}`)
+          const hNow = healthOf(s)
+          if (hNow.score < 100) parts.push(`健康 ${hNow.score}（${hNow.label}）`)
+          const wNow = openWatches(s)
+          if (wNow.length) parts.push(`盯梢 ${wNow.length}：${clip(wNow[wNow.length - 1].text, 24)}`)
           if (openTasks.length) {
             const c = Object.fromEntries(STATES.map((st) => [st, openTasks.filter((t) => t.state === st).length]))
             parts.push(`未完成任务 ${openTasks.length}（待办${c.todo} 进行中${c.doing} 待验收${c.review} 阻塞${c.blocked}）`)
@@ -679,6 +706,9 @@ export function apply(ctx, config) {
     lines.push(`- 活跃否决：${activeVetoes.length}${activeVetoes.length ? '（' + activeVetoes.slice(-3).map((v) => `${v.id}/${v.kind === 'hard' ? '硬' : '软'}`).join('、') + '）' : ''}`)
     const lastReview = s.reviews[s.reviews.length - 1]
     lines.push(`- 顾问审阅：${lastReview ? `${lastReview.verdict}（${fmtTime(lastReview.at)}）` : '本会话尚未审阅'}`)
+    try { const hh = healthOf(s); lines.push(`- 健康度：${hh.score}/100（${hh.label}）${hh.reasons.length ? '｜' + hh.reasons.join('；') : ''}`) } catch {}
+    const ww = openWatches(s)
+    if (ww.length) lines.push('- 盯梢（办完用 zongmi_watch done）：' + ww.slice(-4).map((w) => `${w.id} ${clip(w.text, 30)}`).join('；'))
     if (s.lastUserText) lines.push(`- 用户最近原话（节选）：${clip(s.lastUserText, 90)}`)
     if (cfg.reviewEverySteps > 0 && s.turns > 0 && s.turns % cfg.reviewEverySteps === 0) {
       lines.push(`- 【审阅提醒】本会话已到第 ${s.turns} 轮：重大交付前先 zongmi_review 拿任务单，交 subagent(${cfg.reviewer}) 独立审阅，再 zongmi_review(action="record")。`)
@@ -740,6 +770,7 @@ export function apply(ctx, config) {
       createdAt: nowIso(), updatedAt: nowIso(),
     }
     s.tasks.push(task)
+    pushEvent(s, 'task', `新增任务 ${task.id}：${clip(task.title, 40)}`)
     return task
   }
   function findTask(s, id) {
@@ -762,6 +793,7 @@ export function apply(ctx, config) {
       reason: why, status: 'active', createdAt: nowIso(), note: '', by: clip(by || 'zongmi', 16),
     }
     s.vetoes.push(v)
+    pushEvent(s, 'veto', `${v.kind === 'hard' ? '硬' : '软'}否决 ${v.id}：${clip(v.reason, 40)}`)
     return v
   }
   function addPrediction(s, { text, trigger, countermeasure, type, from }) {
@@ -781,6 +813,7 @@ export function apply(ctx, config) {
       status: 'open', createdAt: nowIso(),
     }
     s.predictions.push(p)
+    pushEvent(s, 'predict', `预测 ${p.id}：${clip(p.text, 40)}`)
     return p
   }
   function addMemory(s, text, tags) {
@@ -791,6 +824,79 @@ export function apply(ctx, config) {
     s.memory.push(m)
     return m
   }
+  function pushEvent(s, kind, text) {
+    try {
+      if (!s || !text) return
+      if (!Array.isArray(s.events)) s.events = []
+      s.events.push({ at: nowIso(), kind: clip(kind || 'note', 16), text: clip(text, 120) })
+      if (s.events.length > 40) s.events = s.events.slice(-40)
+    } catch {}
+  }
+
+  function snapshotDecision(s, by) {
+    try {
+      if (!s?.decision?.text) return
+      if (!Array.isArray(s.decisions)) s.decisions = []
+      s.decisions.push({
+        at: s.decision.at || nowIso(), text: s.decision.text, goal: s.decision.goal || '',
+        intent: s.decision.intent || '', forbidden: [...(s.decision.forbidden || [])], by: by || 'zongmi',
+      })
+      if (s.decisions.length > 12) s.decisions = s.decisions.slice(-12)
+    } catch {}
+  }
+
+  // 健康度：把会话里的硬事实折成一个 0-100 的分值与红黄绿
+  function healthOf(s) {
+    const score0 = 100
+    let score = score0
+    const reasons = []
+    const ded = (n, why) => { score -= n; if (why) reasons.push(`-${n} ${why}`) }
+    if (!s) return { score, level: 'good', label: '待开工', reasons: ['尚无会话状态'] }
+    const tasks = s.tasks || []
+    const open = tasks.filter((t) => t.state !== 'done')
+    const reviewing = tasks.filter((t) => t.state === 'review')
+    const blocked = tasks.filter((t) => t.state === 'blocked')
+    const active = (s.vetoes || []).filter((v) => v.status === 'active')
+    const hard = active.filter((v) => v.kind === 'hard')
+    const openP = (s.predictions || []).filter((p) => p.status === 'open')
+    const predTot = (s.predictions || []).length
+    const lr = s.reviews?.[s.reviews.length - 1]
+    if (blocked.length) ded(Math.min(15, blocked.length * 5), `阻塞任务 ${blocked.length}`)
+    if (reviewing.length) ded(Math.min(10, reviewing.length * 3), `待验收 ${reviewing.length}`)
+    if (hard.length) ded(Math.min(25, hard.length * 12), `活跃硬否决 ${hard.length}`)
+    const soft = active.length - hard.length
+    if (soft > 0) ded(Math.min(12, soft * 5), `活跃软否决 ${soft}`)
+    if (openP.length > 3) ded(Math.min(12, (openP.length - 3) * 3), `未闭环预测 ${openP.length}`)
+    if (lr?.verdict === 'reject') ded(18, '最近审阅 reject 未复验')
+    else if (!lr && tasks.length) ded(6, '尚无审阅记录')
+    if ((s.amends || 0) > 2) ded(Math.min(10, (s.amends - 2) * 3), `改判 ${s.amends} 次`)
+    if ((s.stats?.guardDenied || 0) > 2) ded(Math.min(12, (s.stats.guardDenied - 2) * 3), `guard 拒绝 ${s.stats.guardDenied} 次`)
+    if (predTot && (s.predictions || []).filter((p) => p.status === 'miss').length > (s.predictions || []).filter((p) => p.status === 'hit').length + 1) ded(5, '预测证伪多于命中')
+    if (score < 0) score = 0
+    const level = score >= 80 ? 'good' : score >= 55 ? 'warn' : 'bad'
+    const label = score >= 80 ? '健康' : score >= 55 ? '注意' : '警戒'
+    return { score, level, label, reasons: reasons.slice(0, 6) }
+  }
+  function progressOf(s) {
+    const total = (s?.tasks || []).length
+    const done = (s?.tasks || []).filter((t) => t.state === 'done').length
+    return { total, done, pct: total ? Math.round((done / total) * 100) : 0 }
+  }
+  function openWatches(s) { return (s?.watches || []).filter((w) => w.status !== 'done') }
+
+  function addWatch(s, text) {
+    const t = clip(text, 120)
+    if (!t) throw new Error('盯梢 text 不能为空')
+    if (!Array.isArray(s.watches)) s.watches = []
+    while (s.watches.length >= 16) s.watches.shift()
+    const n = Number.isFinite(s.nextWatch) && s.nextWatch > 0 ? s.nextWatch : 1
+    const w = { id: 'W' + n, text: t, at: nowIso(), status: 'open' }
+    s.nextWatch = n + 1
+    s.watches.push(w)
+    pushEvent(s, 'watch', `盯梢 ${w.id}：${clip(w.text, 40)}`)
+    return w
+  }
+
   function findPred(s, id) {
     const key = String(id ?? '').trim().toUpperCase()
     const p = s.predictions.find((x) => x.id.toUpperCase() === key)
@@ -957,8 +1063,9 @@ export function apply(ctx, config) {
         }
 
         const prev = s.decision
+        if (prev && prev.status === 'active' && prev.text !== decisionText) { snapshotDecision(s, 'brief'); s.amends = (s.amends || 0) + 1 }
         s.decision = { at: nowIso(), text: decisionText, goal, intent, acceptance, forbidden, status: 'active', source: 'zongmi_brief' }
-        if (prev && prev.status === 'active' && prev.text !== decisionText) s.amends = (s.amends || 0) + 1
+        pushEvent(s, 'brief', `开工：${clip(decisionText, 60)}`)
         s.bootstrapped = true
         s.stats.briefs = (s.stats.briefs || 0) + 1
         saveState(sid)
@@ -1031,11 +1138,12 @@ export function apply(ctx, config) {
         if (!text) throw new Error('decision 不能为空')
         const prev = s.decision
         const forbidden = args?.forbidden !== undefined ? clipList(args.forbidden, 12, 40) : (prev?.forbidden || [])
+        if (prev && prev.status === 'active' && prev.text !== text) { snapshotDecision(s, 'decide'); s.amends = (s.amends || 0) + 1 }
         s.decision = {
           at: nowIso(), text, goal: prev?.goal || '', intent: prev?.intent || '',
           acceptance: prev?.acceptance || '', forbidden, status: 'active', source: 'zongmi_decide',
         }
-        if (prev && prev.status === 'active' && prev.text !== text) s.amends = (s.amends || 0) + 1
+        pushEvent(s, 'decide', `改判：${clip(text, 60)}`)
         s.bootstrapped = true
         saveState(sid)
         return `【总秘·改判已生效】\n原决定：${prev?.text || '（无）'}\n新决定：${text}${forbidden.length ? '\n禁止项（guard 强制）：' + forbidden.join('、') : ''}\n原因：${clip(args?.reason, 200) || '（未写）'}\n本会话改判次数：${s.amends}`
@@ -1147,6 +1255,7 @@ export function apply(ctx, config) {
           }
           if (args?.detail !== undefined) t.detail = clip(args.detail, LIMITS.detail)
           t.updatedAt = nowIso()
+          if (args?.state !== undefined) pushEvent(s, 'task', `${t.id} → ${STATE_LABEL[t.state]}`)
           saveState(sid)
           return `【总秘·任务已更新】${t.id} ${STATE_LABEL[t.state]} ${t.title}${t.note ? ' · ' + t.note : ''}`
         }
@@ -1163,6 +1272,7 @@ export function apply(ctx, config) {
             t.note = clip('打回' + (note ? '：' + note : ''), LIMITS.note)
           }
           t.updatedAt = nowIso()
+          pushEvent(s, 'review', `验收${verdict === 'accept' ? '通过' : '打回'} ${t.id}`)
           saveState(sid)
           const open = s.tasks.filter((x) => x.state !== 'done').length
           return `【总秘·验收${verdict === 'accept' ? '通过' : '打回'}】${t.id} ${t.title}${note ? ' · ' + note : ''}；剩余未完成 ${open} 条。${open === 0 ? '可 zongmi_close 结项。' : ''}`
@@ -1213,6 +1323,7 @@ export function apply(ctx, config) {
           s.reviews.push(rec)
           s.lastReviewAt = rec.at
           s.lastReviewTurn = s.turns || 0
+          pushEvent(s, 'review', `审阅 ${rec.id} ${verdict}`)
           saveState(sid)
           return `【总秘·审阅已记录】${rec.id} · ${verdict}${verdict === 'reject' ? '（必须整改后重新审阅，禁止硬交付）' : verdict === 'conditional' ? '（按意见整改后交付）' : '（可交付）'}\n摘要：${summary}\n下一步：${verdict === 'reject' ? '整改 → zongmi_task(action="update") → 再 zongmi_review record 复验' : 'zongmi_close 结项 → 按用户要求交付'}`
         }
@@ -1277,6 +1388,7 @@ export function apply(ctx, config) {
         if (action === 'hit' || action === 'miss') {
           const p = findPred(s, args?.id)
           p.status = action
+          pushEvent(s, 'predict', `${p.id} ${action === 'hit' ? '命中' : '证伪'}`)
           saveState(sid)
           const all = s.predictions
           const hit = all.filter((x) => x.status === 'hit').length
@@ -1632,7 +1744,170 @@ export function apply(ctx, config) {
     probe.tools++
   } catch (e) { log(`注册 zongmi_adapter 失败：${e?.message ?? e}`) }
 
-  // ---------------------------------------------------------------- 工具 19：zongmi_doctor
+  // ---------------------------------------------------------------- 工具 19：zongmi_briefing
+  try {
+    ctx.tools.register({
+      name: 'zongmi_briefing',
+      description: '总秘·战报：一屏给出当前会话的健康度、进度、决定、风险 Top3、下一步 Top3 与最近动态。用于「总秘现在在干什么」。',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+      timeoutMs: 20000,
+      execute: async (_args = {}, exec) => {
+        const { sid, s } = await withSession(exec)
+        if (!s) return '【总秘·战报】当前没有会话 ID。'
+        let h = { score: 100, level: 'good', label: '健康', reasons: [] }
+        try { h = healthOf(s) } catch {}
+        const pg = progressOf(s)
+        const active = s.vetoes.filter((v) => v.status === 'active')
+        const openP = s.predictions.filter((p) => p.status === 'open')
+        const hit = s.predictions.filter((p) => p.status === 'hit').length
+        const miss = s.predictions.filter((p) => p.status === 'miss').length
+        const lr = s.reviews[s.reviews.length - 1]
+        const out = ['【总秘·战报】' + (sid ? `会话 ${String(sid).slice(0, 8)}…` : '')]
+        out.push(`一句话：${s.decision?.status === 'active' ? clip(s.decision.text, 70) : '尚未拍板，等开工'}｜${s.bootstrapped ? '已开工' : '待开工'}｜第 ${s.turns} 轮`)
+        out.push(`健康度：${h.score}/100（${h.label}）` + (h.reasons.length ? '｜' + h.reasons.join('；') : '｜无扣分项'))
+        out.push(`进度：任务 ${pg.done}/${pg.total}（${pg.pct}%）｜预测 命中${hit} 证伪${miss} 未闭环${openP.length}｜审阅 ${lr ? lr.verdict : '无'}｜否决 ${active.length}`)
+        const openTasks = s.tasks.filter((t) => t.state !== 'done')
+        if (openTasks.length) out.push('下一步：\n  ' + openTasks.slice(-3).map((t) => `· ${t.id} ${STATE_LABEL[t.state]} ${clip(t.title, 40)}`).join('\n  '))
+        else if (s.decision?.status === 'active') out.push('下一步：任务已清空 → zongmi_review 审阅 → zongmi_close 结项')
+        const risks = openP.slice(-3).map((p) => `· ${p.id} ${clip(p.text, 44)}`)
+        if (risks.length) out.push('风险（未闭环预测）：\n  ' + risks.join('\n  '))
+        if (h.reasons.length) out.push('警戒：' + h.reasons.join('；'))
+        const watches = openWatches(s)
+        if (watches.length) out.push('盯梢：' + watches.map((w) => `${w.id} ${clip(w.text, 30)}`).join('；'))
+        const evs = (s.events || []).slice(-5)
+        if (evs.length) out.push('最近动态：\n  ' + evs.slice().reverse().map((e) => `· ${fmtTime(e.at)} ${clip(e.text, 50)}`).join('\n  '))
+        return out.join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_briefing 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 20：zongmi_rewind
+  try {
+    ctx.tools.register({
+      name: 'zongmi_rewind',
+      description: '总秘·决定回滚：action=list 看历史决定；action=back 回到上一版决定；action=<编号> 回到指定历史决定。',
+      parameters: {
+        type: 'object',
+        properties: { action: { type: 'string', description: 'list（默认）| back | 编号' } },
+        additionalProperties: false,
+      },
+      timeoutMs: 15000,
+      execute: async (args = {}, exec) => {
+        const { sid, s } = await withSession(exec)
+        if (!s) throw new Error('当前没有会话 ID')
+        const list = Array.isArray(s.decisions) ? s.decisions : []
+        const act = String(args?.action || 'list').toLowerCase()
+        if (act === 'list' || !list.length) {
+          if (!list.length) return '【总秘·决定历史】暂无历史（只有当前决定：' + (s.decision?.text || '无') + '）'
+          return '【总秘·决定历史】\n' + list.map((d, i) => `${i + 1}. ${fmtTime(d.at)} ${clip(d.text, 60)}${d.by ? '（' + d.by + '）' : ''}`).join('\n')
+        }
+        let idx = list.length - 1
+        if (act === 'back') idx = list.length - 1
+        else if (/^\d+$/.test(act)) idx = Math.min(Math.max(parseInt(act, 10), 1), list.length) - 1
+        else return '用法：zongmi_rewind(action="list"|"back"|<编号>)'
+        const target = list[idx]
+        if (!target) return '【总秘·决定历史】没有可回滚的历史决定。'
+        const cur = s.decision
+        if (cur?.text) {
+          list.push({ at: cur.at || nowIso(), text: cur.text, goal: cur.goal || '', intent: cur.intent || '', forbidden: [...(cur.forbidden || [])], by: 'rewind' })
+          if (list.length > 12) list.splice(0, list.length - 12)
+        }
+        s.decisions = list
+        s.decision = {
+          at: nowIso(), text: target.text, goal: target.goal || '', intent: target.intent || '',
+          acceptance: cur?.acceptance || '', forbidden: [...(target.forbidden || [])], status: 'active', source: 'zongmi_rewind',
+        }
+        s.amends = (s.amends || 0) + 1
+        pushEvent(s, 'rewind', `回滚决定：${clip(target.text, 60)}`)
+        saveState(sid)
+        return `【总秘·决定已回滚】\n回到：${target.text}\n原决定已存入历史（可再回滚）。改判次数：${s.amends}`
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_rewind 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 21：zongmi_questions
+  try {
+    ctx.tools.register({
+      name: 'zongmi_questions',
+      description: '总秘·关键问题清单：列出这件事还没说透、值得问用户的 3-5 个问题，并给每题的默认做法（默认不打扰，按默认执行）。',
+      parameters: {
+        type: 'object',
+        properties: { goal: { type: 'string', description: '目标（不传用当前决定与用户原话）' } },
+        additionalProperties: false,
+      },
+      timeoutMs: 15000,
+      execute: async (args = {}, exec) => {
+        const { s } = await withSession(exec)
+        const goal = clip(args?.goal, 300) || [s?.decision?.goal, s?.decision?.text, s?.lastUserText].filter(Boolean).join(' ')
+        const g = String(goal || '').toLowerCase()
+        const qs = []
+        const add = (q, d) => { if (!qs.some((x) => x.q === q)) qs.push({ q, d }) }
+        add('验收标准是什么？做到什么程度算完成？', '默认：可打开/可运行/可交付，对照原话逐条过')
+        add('有什么不能碰的（禁止项/边界）？', '默认：不碰不可逆、不碰生产、不改无关文件')
+        if (/代码|脚本|程序|插件|开发|api|仓库/.test(g)) add('用什么语言/运行环境/要不要测试？', '默认：用现有技术栈，跑语法检查+冒烟')
+        if (/文档|报告|方案|文章|ppt|总结/.test(g)) add('给谁看、多长、什么格式？', '默认：结论先行、结构清晰、按原格式交付')
+        if (/设计|海报|logo|ui|图片/.test(g)) add('尺寸/用途/风格偏好？', '默认：按常见场景尺寸，给 2-3 版风格')
+        if (/运营|活动|投放|文案|内容/.test(g)) add('目标指标与平台是什么？', '默认：可量化指标 + 对应平台惯例')
+        if (/上线|发布|生产|部署/.test(g)) add('什么时候上线、谁批准、回滚方案？', '默认：先预发验证，准备好回滚再上')
+        add('什么时候要/截止时间？', '默认：尽快做完，不拖到最后一刻')
+        const out = ['【总秘·关键问题】目标：' + clip(goal || '（通用）', 80)]
+        qs.slice(0, 5).forEach((x, i) => out.push(`${i + 1}. ${x.q}\n   默认：${x.d}`))
+        out.push('用法：总秘不主动打断用户；按默认值执行，只有在用户明确要求或答案会改变方案时才问。')
+        return out.join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_questions 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 22：zongmi_watch
+  try {
+    ctx.tools.register({
+      name: 'zongmi_watch',
+      description: '总秘·盯梢：登记要持续盯的事项（如「别忘回滚备份」「等对方回复」），每轮提醒直到 action=done。action=add|list|done|clear。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', description: 'add（默认）| list | done | clear' },
+          text: { type: 'string', description: '要盯的事项（add 必填）' },
+          id: { type: 'string', description: '编号 W1（done 必填）' },
+        },
+        additionalProperties: false,
+      },
+      timeoutMs: 15000,
+      execute: async (args = {}, exec) => {
+        const { sid, s } = await withSession(exec)
+        if (!s) throw new Error('当前没有会话 ID')
+        const act = String(args?.action || 'add').toLowerCase()
+        if (act === 'list') {
+          const all = s.watches || []
+          if (!all.length) return '【总秘·盯梢】暂无盯梢项。'
+          return '【总秘·盯梢】\n' + all.map((w) => `${w.id} [${w.status === 'done' ? '已办' : '盯着'}] ${w.text}`).join('\n')
+        }
+        if (act === 'done') {
+          const key = String(args?.id || '').trim().toUpperCase()
+          const w = (s.watches || []).find((x) => x.id.toUpperCase() === key)
+          if (!w) throw new Error('盯梢不存在：' + args?.id)
+          w.status = 'done'
+          pushEvent(s, 'watch', `盯梢完成 ${w.id}`)
+          saveState(sid)
+          return `【总秘·盯梢已办】${w.id} ${w.text}`
+        }
+        if (act === 'clear') {
+          s.watches = (s.watches || []).map((w) => ({ ...w, status: 'done' }))
+          saveState(sid)
+          return '【总秘·盯梢】全部已办。'
+        }
+        const w = addWatch(s, args?.text)
+        saveState(sid)
+        return `【总秘·盯梢已记】${w.id} ${w.text}（每轮提醒，办完用 zongmi_watch(action="done", id="${w.id}")）`
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_watch 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 23：zongmi_doctor
   try {
     ctx.tools.register({
       name: 'zongmi_doctor',
@@ -1679,6 +1954,9 @@ export function apply(ctx, config) {
     'profile [add <文本>|list|remove <id>]  用户偏好档案（跨会话）',
     'close                           结项复盘',
     'export                          导出可粘贴到任意 Agent 软件的通用总秘提示词',
+    'briefing                        战报（健康度/进度/警戒）',
+    'rewind [back|<编号>|list]       回滚上一版决定',
+    'watch add <文本>|list|done <W1>|clear  盯梢事项（每轮提醒直到办完）',
     'doctor                          自检',
     'help                            本帮助',
     '（没有 off：总秘不可关闭，只能在设置→插件里禁用 dsh-zongmi 插件本体。）',
@@ -1687,7 +1965,7 @@ export function apply(ctx, config) {
   try {
     ctx.effect(() => ctx.commands.register({
       name: 'zongmi',
-      description: '总秘：status | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile | close | export | doctor | help',
+      description: '总秘：status | briefing | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile | close | rewind | watch | export | doctor | help',
       input: { hint: 'status | decide <文本> | veto <关键词>|<原因> | release <id> | orchestrate [任务] | doctor | help' },
       handler: async (invocation) => {
         try {
@@ -1715,11 +1993,12 @@ export function apply(ctx, config) {
           if (sub === 'decide') {
             if (!arg) return { kind: 'error', text: '用法：/zongmi decide <新决定文本>' }
             const prev = s.decision
+            if (prev && prev.status === 'active' && prev.text !== clip(arg, LIMITS.decision)) { snapshotDecision(s, 'user'); s.amends = (s.amends || 0) + 1 }
             s.decision = {
               at: nowIso(), text: clip(arg, LIMITS.decision), goal: prev?.goal || '', intent: prev?.intent || '',
               acceptance: prev?.acceptance || '', forbidden: prev?.forbidden || [], status: 'active', source: 'user_cmd',
             }
-            if (prev && prev.status === 'active' && prev.text !== s.decision.text) s.amends = (s.amends || 0) + 1
+            pushEvent(s, 'decide', `用户拍板：${clip(arg, 60)}`)
             saveState(sid)
             return { kind: 'success', text: `【用户拍板已生效】${s.decision.text}${s.decision.forbidden.length ? '（禁止：' + s.decision.forbidden.join('、') + '）' : ''}。后续助手必须照此执行；偏离须先 zongmi_decide 留痕。` }
           }
@@ -1811,6 +2090,56 @@ export function apply(ctx, config) {
             saveState(sid)
             return { kind: 'success', text: '【总秘·PORTABLE 提示词】（整段复制到任意 Agent 软件的系统提示/规则文件即可）\n\n' + PORTABLE_PROMPT }
           }
+          if (sub === 'briefing') {
+            saveState(sid)
+            const hh = healthOf(s)
+            const pg = progressOf(s)
+            const openP = s.predictions.filter((p) => p.status === 'open').length
+            const act = s.vetoes.filter((v) => v.status === 'active').length
+            return { kind: 'success', text: `【总秘·战报】${s.decision?.status === 'active' ? clip(s.decision.text, 60) : '尚未拍板'}｜健康 ${hh.score}/100（${hh.label}）｜任务 ${pg.done}/${pg.total}（${pg.pct}%）｜未闭环预测 ${openP}｜否决 ${act}｜${hh.reasons.length ? '警戒：' + hh.reasons.join('；') : '无扣分项'}` }
+          }
+          if (sub === 'rewind') {
+            const list = Array.isArray(s.decisions) ? s.decisions : []
+            const act = (arg || 'back').toLowerCase()
+            if (act === 'list' || !list.length) {
+              saveState(sid)
+              return { kind: 'success', text: list.length ? '决定历史：\n' + list.map((d, i) => `${i + 1}. ${clip(d.text, 50)}`).join('\n') : '暂无历史决定。' }
+            }
+            let idx = list.length - 1
+            if (/^\d+$/.test(act)) idx = Math.min(Math.max(parseInt(act, 10), 1), list.length) - 1
+            const target = list[idx]
+            const cur = s.decision
+            if (cur?.text) list.push({ at: cur.at || nowIso(), text: cur.text, goal: cur.goal || '', intent: cur.intent || '', forbidden: [...(cur.forbidden || [])], by: 'rewind' })
+            if (list.length > 12) list.splice(0, list.length - 12)
+            s.decisions = list
+            s.decision = { at: nowIso(), text: target.text, goal: target.goal || '', intent: target.intent || '', acceptance: cur?.acceptance || '', forbidden: [...(target.forbidden || [])], status: 'active', source: 'zongmi_rewind' }
+            s.amends = (s.amends || 0) + 1
+            pushEvent(s, 'rewind', `回滚决定：${clip(target.text, 60)}`)
+            saveState(sid)
+            return { kind: 'success', text: `【总秘·决定已回滚】${target.text}（改判次数 ${s.amends}）` }
+          }
+          if (sub === 'watch') {
+            const wm = /^(\S*)\s*([\s\S]*)$/.exec(arg) || []
+            const wAct = (wm[1] || 'list').toLowerCase()
+            const wBody = (wm[2] || '').trim()
+            if (wAct === 'add') {
+              if (!wBody) return { kind: 'error', text: '用法：/zongmi watch add <要盯的事>' }
+              const w = addWatch(s, wBody)
+              saveState(sid)
+              return { kind: 'success', text: `【总秘·盯梢已记】${w.id} ${w.text}` }
+            }
+            if (wAct === 'done' || wAct === 'clear') {
+              if (wAct === 'clear') { s.watches = (s.watches || []).map((w) => ({ ...w, status: 'done' })); saveState(sid); return { kind: 'success', text: '全部盯梢已办。' } }
+              const w = (s.watches || []).find((x) => x.id.toUpperCase() === wBody.toUpperCase())
+              if (!w) return { kind: 'error', text: '盯梢不存在：' + wBody }
+              w.status = 'done'
+              saveState(sid)
+              return { kind: 'success', text: `盯梢已办：${w.id} ${w.text}` }
+            }
+            const openW = openWatches(s)
+            saveState(sid)
+            return { kind: 'success', text: openW.length ? '盯梢中：\n' + openW.map((w) => `${w.id} ${w.text}`).join('\n') : '暂无盯梢项。' }
+          }
           if (sub === 'doctor') {
             saveState(sid)
             return { kind: 'success', text: `【总秘·自检】guard ${probe.guardInstalled ? '✓' : '✗'}（拒绝 ${probe.guardDenied}）· pre-step ${probe.preStepRegistered ? '✓' : '✗'}（注入 ${probe.preStepInjected}）· before-send ${probe.beforeSendRegistered ? '✓' : '✗'} · session/event ${probe.sessionEventRegistered ? '✓' : '✗'} · 工具 ${probe.tools} · 面板 ${probe.panel ? '✓' : '✗'} · 胶囊 ${probe.strip ? '✓' : '✗'} · 存储 ${storage ? '可用' : '不可用'} · 动态目录 ${probePackages().length} 个 · 本会话任务 ${s.tasks.length}/否决 ${s.vetoes.filter((v) => v.status === 'active').length}/预测未闭环 ${s.predictions.filter((p) => p.status === 'open').length}` }
@@ -1824,6 +2153,25 @@ export function apply(ctx, config) {
   } catch (e) { log(`命令注册失败：${e?.message ?? e}`) }
 
   // ---------------------------------------------------------------- 原生面板「总秘」
+  const STAGE_STATUS_LABEL = { done: '已完成', running: '进行中', pending: '待开始', error: '需处理' }
+  function panelStages(s, h) {
+    const tasks = s.tasks || []
+    const open = tasks.filter((t) => t.state !== 'done')
+    const lr = s.reviews?.[s.reviews.length - 1]
+    const activeVetoes = (s.vetoes || []).filter((v) => v.status === 'active')
+    const stages = []
+    stages.push({ label: '开工', detail: s.bootstrapped ? '已登记' : '待 zongmi_brief', status: s.bootstrapped ? 'done' : 'running' })
+    stages.push({ label: '拍板', detail: s.decision?.status === 'active' ? '决定生效' : '待拍板', status: s.decision?.status === 'active' ? 'done' : (s.bootstrapped ? 'running' : 'pending') })
+    const execDone = tasks.length > 0 && open.length === 0
+    stages.push({ label: '执行', detail: tasks.length ? `${tasks.length - open.length}/${tasks.length} 任务` : '暂无任务', status: execDone ? 'done' : (tasks.length ? 'running' : 'pending') })
+    const reviewing = tasks.filter((t) => t.state === 'review').length
+    stages.push({ label: '验收', detail: reviewing ? `待验收 ${reviewing}` : (tasks.length ? '已验收' : '待开始'), status: reviewing ? 'running' : (execDone ? 'done' : 'pending') })
+    stages.push({ label: '审阅', detail: lr ? (lr.verdict === 'reject' ? '被驳回' : lr.verdict) : '待审阅', status: lr ? (lr.verdict === 'reject' ? 'error' : 'done') : (execDone ? 'running' : 'pending') })
+    const closed = execDone && lr && lr.verdict !== 'reject' && !activeVetoes.length
+    stages.push({ label: '收尾', detail: closed ? '可交付' : (activeVetoes.length ? `否决 ${activeVetoes.length}` : '待收尾'), status: closed ? 'done' : (activeVetoes.length ? 'error' : (execDone ? 'running' : 'pending')) })
+    return stages
+  }
+
   const renderPanel = (sid, s) => {
     const blocks = []
     if (!s || !s._loaded) {
@@ -1831,30 +2179,53 @@ export function apply(ctx, config) {
       blocks.push({ type: 'actions', items: [{ label: '刷新', action: 'refresh' }] })
       return blocks
     }
+    let h = { score: 100, level: 'good', label: '健康', reasons: [] }
+    try { h = healthOf(s) } catch {}
+    const pg = progressOf(s)
     const active = s.vetoes.filter((v) => v.status === 'active')
-    blocks.push({ type: 'text', tone: 'good', text: `总秘已开启（强制 · 无关闭命令）｜${s.bootstrapped ? '已开工' : '待开工'}｜轮次 ${s.turns}` })
-    blocks.push({
-      type: 'keyValue',
-      items: [
-        ['任务', `${s.tasks.filter((t) => t.state !== 'done').length} 未完成 / ${s.tasks.length}`],
-        ['活跃否决', active.length],
-        ['未闭环预测', s.predictions.filter((p) => p.status === 'open').length],
-        ['审阅', s.reviews.length],
-        ['改判', s.amends],
-      ],
-    })
+    const openPreds = s.predictions.filter((p) => p.status === 'open')
+    const openTasks = s.tasks.filter((t) => t.state !== 'done')
+    const lr = s.reviews[s.reviews.length - 1]
+    const watches = openWatches(s)
+
+    // 顶部状态
+    blocks.push({ type: 'text', tone: h.level, text: `总秘 · ${h.label}${h.score}｜${s.bootstrapped ? '已开工' : '待开工'}｜第 ${s.turns} 轮` })
+    blocks.push({ type: 'metric', label: '健康度', value: `${h.score}\/100`, caption: h.label + (h.reasons.length ? ' · ' + clip(h.reasons[0], 30) : ''), tone: h.level })
+    blocks.push({ type: 'progress', value: pg.done, max: Math.max(pg.total, 1) })
+    blocks.push({ type: 'text', tone: 'muted', text: `任务进度 ${pg.done}\/${pg.total}（${pg.pct}%）` + (openPreds.length ? `｜未闭环预测 ${openPreds.length}` : '') + (active.length ? `｜否决 ${active.length}` : '') })
+    blocks.push({ type: 'divider' })
+
+    // 阶段条
+    try {
+      blocks.push({ type: 'steps', items: panelStages(s, h) })
+    } catch {}
+    blocks.push({ type: 'divider' })
+
+    // 决定
+    try {
+      const cfgNow = liveConfig()
+      blocks.push({ type: 'text', tone: 'muted', text: `决策权 ${cfgNow.autonomy} · 改判 ${s.amends || 0} 次 · 决定历史 ${(s.decisions || []).length} 条` })
+    } catch {}
     if (s.decision?.status === 'active') {
       blocks.push({ type: 'text', text: `生效决定：${clip(s.decision.text, 120)}` })
       if (s.decision.forbidden?.length) blocks.push({ type: 'text', tone: 'muted', text: '禁止项：' + s.decision.forbidden.join('、') })
       if (s.decision.acceptance) blocks.push({ type: 'text', tone: 'muted', text: '验收：' + clip(s.decision.acceptance, 80) })
     } else {
-      blocks.push({ type: 'text', tone: 'muted', text: '尚未拍板：助手开工先 zongmi_brief；也可 /zongmi decide <文本> 直接拍板。' })
+      blocks.push({ type: 'text', tone: 'muted', text: '尚未拍板：助手开工先 zongmi_brief；也可 \/zongmi decide <文本> 直接拍板。' })
     }
-    const open = s.tasks.filter((t) => t.state !== 'done').slice(-8)
-    if (open.length) {
-      blocks.push({ type: 'text', text: `未完成任务（${open.length}）` })
-      for (const t of open) blocks.push({ type: 'text', tone: 'muted', text: `${t.id} [${STATE_LABEL[t.state]}] ${t.title}${t.note ? ' · ' + clip(t.note, 40) : ''}` })
+    if (h.reasons.length) blocks.push({ type: 'callout', tone: h.level === 'bad' ? 'bad' : 'warn', text: '警戒：' + h.reasons.join('；') })
+    else blocks.push({ type: 'callout', tone: 'good', text: '状态健康：无阻塞、无活跃否决、审阅正常。' })
+
+    // 任务表
+    if (openTasks.length) {
+      const rows = openTasks.slice(-6).map((t) => [t.id, STATE_LABEL[t.state], clip(t.title, 28)])
+      blocks.push({ type: 'text', tone: 'muted', text: `未完成任务（${openTasks.length}）` })
+      try { blocks.push({ type: 'table', columns: ['编号', '状态', '任务'], rows }) } catch {
+        for (const r of rows) blocks.push({ type: 'text', tone: 'muted', text: r.join(' · ') })
+      }
     }
+
+    // 否决
     if (active.length) {
       blocks.push({ type: 'text', tone: 'warn', text: `活跃否决（${active.length}）` })
       for (const v of active) {
@@ -1867,13 +2238,20 @@ export function apply(ctx, config) {
         })
       }
     }
-    const openP = s.predictions.filter((p) => p.status === 'open').slice(-5)
-    if (openP.length) blocks.push({ type: 'text', tone: 'muted', text: '未闭环预测：' + openP.map((p) => `${p.id} ${clip(p.text, 26)}`).join('；') })
-    const lr = s.reviews[s.reviews.length - 1]
+
+    // 预测 / 盯梢 / 审阅 / 动态
+    if (openPreds.length) {
+      blocks.push({ type: 'text', tone: 'muted', text: '未闭环预测：' + openPreds.slice(-4).map((p) => `${p.id} ${clip(p.text, 26)}`).join('；') })
+    }
+    if (watches.length) blocks.push({ type: 'text', tone: 'info', text: '盯梢：' + watches.slice(-4).map((w) => `${w.id} ${clip(w.text, 24)}`).join('；') })
     if (lr) blocks.push({ type: 'text', tone: lr.verdict === 'reject' ? 'warn' : 'muted', text: `最近审阅 ${lr.id} · ${lr.verdict} · ${clip(lr.summary, 50)}` })
+    const evs = (s.events || []).slice(-4)
+    if (evs.length) blocks.push({ type: 'text', tone: 'muted', text: '最近动态：\n' + evs.slice().reverse().map((e) => `· ${fmtTime(e.at)} ${clip(e.text, 44)}`).join('\n') })
+    if (s.decisions?.length) blocks.push({ type: 'text', tone: 'muted', text: `决定历史 ${s.decisions.length} 条（\/zongmi rewind 可回滚）` })
     if (s.memory.length) blocks.push({ type: 'text', tone: 'muted', text: `devlog ${s.memory.length} 条（最近：${clip(s.memory[s.memory.length - 1].text, 40)}）` })
-    if (profile.prefs.length) blocks.push({ type: 'text', tone: 'muted', text: `用户偏好 ${profile.prefs.length} 条（/zongmi profile 查看）` })
-    blocks.push({ type: 'text', tone: 'muted', text: '命令 /zongmi status|decide|veto|release|orchestrate|review|close|doctor；总秘不可关闭（只能禁用插件本体）。' })
+    if (profile.prefs.length) blocks.push({ type: 'text', tone: 'muted', text: `用户偏好 ${profile.prefs.length} 条（\/zongmi profile 查看）` })
+    blocks.push({ type: 'divider' })
+    blocks.push({ type: 'text', tone: 'muted', text: '命令 \/zongmi status|briefing|decide|veto|release|orchestrate|review|close|rewind|questions|watch|export|doctor；总秘不可关闭（只能禁用插件本体）。' })
     blocks.push({ type: 'actions', items: [{ label: '刷新', action: 'refresh' }] })
     return blocks
   }
@@ -1923,11 +2301,13 @@ export function apply(ctx, config) {
     if (active.length) return { text: `总秘 否决${active.length}`, tone: active.some((v) => v.kind === 'hard') ? 'bad' : 'warn' }
     const lr = s.reviews[s.reviews.length - 1]
     if (lr && lr.verdict === 'reject') return { text: '总秘 待整改', tone: 'warn' }
+    let h = { score: 100, level: 'good' }
+    try { h = healthOf(s) } catch {}
     const open = s.tasks.filter((t) => t.state !== 'done').length
-    if (open) return { text: `总秘 任务${open}`, tone: 'info' }
+    if (open) return { text: `总秘 ${h.score}分·${open}任务`, tone: h.level === 'bad' ? 'warn' : 'info' }
     const openP = s.predictions.filter((p) => p.status === 'open').length
-    if (openP) return { text: `总秘 预测${openP}`, tone: 'muted' }
-    if (s.decision?.status === 'active') return { text: '总秘 已拍板', tone: 'good' }
+    if (openP) return { text: `总秘 ${h.score}分·预测${openP}`, tone: 'muted' }
+    if (s.decision?.status === 'active') return { text: `总秘 ${h.score}分·已拍板`, tone: 'good' }
     return { text: '总秘 在线', tone: 'muted' }
   }
   try {
