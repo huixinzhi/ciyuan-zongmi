@@ -20,12 +20,23 @@
 - 能力件：`zongmi_tradeoff`（权衡打分）、`zongmi_reframe`（升维）、`zongmi_understand`（读懂用户）
 - 其他：`zongmi_orchestrate`（插件调度）、`zongmi_memory`、`zongmi_profile`、`zongmi_export`、`zongmi_close`
 
-## 7.0-ciyuan.6：执行权 + 操作权
+## 版本记录
 
-## 7.0-ciyuan.7：README 重写
+### 7.0-ciyuan.8：权限生效 + 门禁收口（复查修复）
+
+- `/zongmi revoke` 以前只改显示、不拦工具 → 现在 guard 真拦：
+  - 收回执行权（`revoke` / `revoke exec`）→ 所有动手类工具（terminal、terminal_job、write_file、edit_file、subagent、fetch_url、web_search、browser_use、generate_image）被拒
+  - 收回操作权（`revoke operate`）→ terminal / terminal_job / write_file / edit_file 被拒；联网与只读工具仍放行
+- `authLine` 与 `/zongmi authority` 分开显示两项权限（只收回操作权时不再误显示「操作权✓」）
+- `zongmi_decide` / `zongmi_close` 不再顺手把会话标成已开工（只有 `zongmi_brief` / `zongmi_status` 登记开工）
+- DESIGN.md 章节顺序修正
+
+### 7.0-ciyuan.7：README 重写
 
 - README 改成读者视角：30 秒上手、场景表（遇到什么它会怎么做）、执行权与操作权说明、两种安装方式（导入插件包 / 手动放）、命令表、工具表、FAQ（dsh 前缀 / 两个条目 / 与总管顾问共存 / 会不会乱改 / 跨软件使用）、文件说明、许可与署名
 - 版本号统一为 7.0-ciyuan.7
+
+### 7.0-ciyuan.6：执行权 + 操作权
 
 - 总秘获得执行权与操作权（默认 full）：可直接拍板并动手（文件/终端/插件/配置/网络/台账），不必再问「要不要做」；不可逆、对外生效仍先确认
 - 新命令：`/zongmi authority` 查看权限；`/zongmi grant [exec|operate]`、`/zongmi revoke [exec|operate]` 授予/收回；配置项 `authority=full|ask`
@@ -37,7 +48,7 @@
 1. **少而精**：从 32 个工具砍到 17 个，去掉账本类（契约/回测/质询/欠账/经验库/健康分/能力分/战报/盯梢/复盘等）与重复入口。
 2. **说人话**：提示词、面板、胶囊、返回文案全部大白话，不出现内部词。
 3. **能力优先**：先读懂（复述 + 可能意思）、先想坑（验尸）、多方案打分（权衡）、往上问一层（升维）。
-4. **搭档共存**：与 dsh-master / dsh-advisor 同时开启时，同一轮并行调 `zongmi_brief` + `master_status` + `advisor` + `master_task_add` 即可一起过门禁；总秘 guard 不拦 `master_*` / `advisor` / `zongmi_*` 及只读工具、子代理调用。
+4. **权限可收可放**：默认执行权 + 操作权全授；用户随时可 `/zongmi revoke` 收回，收回后 guard 真拦；不依赖旧总管/旧顾问，它们开着也不冲突。
 5. **默认强制开启**：无会话级关闭命令（`/zongmi off` 无效）；停用只能在设置→插件里禁用/卸载本体。
 
 ## 面板

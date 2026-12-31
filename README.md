@@ -8,7 +8,7 @@
 
 ## 30 秒上手
 
-1. 在 Maple Code「设置 → 插件」里启用它（或用「导入插件包」导入 `zongmi-7.0-ciyuan.7.tar.gz`）。
+1. 在 Maple Code「设置 → 插件」里启用它（或用「导入插件包」导入 `zongmi-7.0-ciyuan.8.tar.gz`）。
 2. 重启 Maple Code。
 3. 正常说话就行，比如「把插件界面上的英文换成中文」。
 
@@ -39,7 +39,8 @@
 
 ```
 /zongmi authority            查看当前权限
-/zongmi revoke exec          收回执行权（之后动手前先请示）
+/zongmi revoke exec          收回执行权 → 动手类工具全被拦下
+/zongmi revoke operate       收回操作权 → 不能改文件/跑命令，只读和联网仍可用
 /zongmi grant                重新授予
 ```
 
@@ -49,7 +50,7 @@
 
 ### 方式一：导入插件包（推荐）
 
-1. 下载 `zongmi-7.0-ciyuan.7.tar.gz`（或 `.zip`）。
+1. 下载 `zongmi-7.0-ciyuan.8.tar.gz`（或 `.zip`）。
 2. Maple Code → 设置 → 插件 → **导入插件包** → 选这个文件。
 3. 重启 Maple Code。
 
@@ -69,7 +70,7 @@
      "active": true,
      "local": true,
      "name": "dsh-zongmi",
-     "version": "7.0-ciyuan.7",
+     "version": "7.0-ciyuan.8",
      "settings": { "authority": "full" }
    }
    ```

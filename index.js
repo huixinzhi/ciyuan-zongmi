@@ -1,4 +1,4 @@
-// dsh-zongmi — Maple Code (dsh-go) 总秘插件（7.0-ciyuan.7）
+// dsh-zongmi — Maple Code (dsh-go) 总秘插件（7.0-ciyuan.8）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -51,6 +51,9 @@ const GATED = new Set([
   'terminal', 'terminal_job', 'write_file', 'edit_file', 'subagent',
   'fetch_url', 'web_search', 'browser_use', 'generate_image',
 ])
+
+// 操作权（改文件/跑命令）覆盖的工具
+const OPERATE_TOOLS = new Set(['terminal', 'terminal_job', 'write_file', 'edit_file'])
 
 const GATE_MSG =
   '【总秘开工】先调 zongmi_brief（goal=用户原话，一次就够，其余自动补全）。' +
@@ -508,6 +511,18 @@ export function apply(ctx, config) {
               return { reason: `【总秘·内置硬红线】已否决：${hit.label}（redline:${hit.id}）。这是不可逆的系统级破坏操作。若确需执行，请用户执行 /zongmi release redline:${hit.id}（仅本会话单次放行），否则换安全做法。` }
             }
           }
+          // 权限：执行权被收回 → 所有动手类工具都拦；操作权被收回 → 改文件/终端类拦
+          const auth = authOf(s, cfg)
+          if (!auth.exec && GATED.has(exec.name)) {
+            probe.guardDenied++
+            s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
+            return { reason: '【总秘·执行权已收回】用户执行了 /zongmi revoke，总秘现在不能直接动手。请把要做的事说清楚给用户，等用户执行 /zongmi grant 恢复后再动手；或请用户明确同意。' }
+          }
+          if (!auth.operate && OPERATE_TOOLS.has(exec.name)) {
+            probe.guardDenied++
+            s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
+            return { reason: '【总秘·操作权已收回】用户执行了 /zongmi revoke operate，总秘现在不能改文件/跑命令。先把方案和命令写出来给用户确认，等用户 /zongmi grant operate 恢复后再动手。' }
+          }
           if (!s.bootstrapped && GATED.has(exec.name)) {
             probe.guardDenied++
             s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
@@ -743,7 +758,13 @@ export function apply(ctx, config) {
   }
   function authLine(s, cfg) {
     const a = authOf(s, cfg)
-    return a.exec ? '执行权✓ 操作权✓（直接动手，不用再问）' : '执行权✗ 操作权✗（动手前先请示）'
+    const e = a.exec ? '✓' : '✗'
+    const o = a.operate ? '✓' : '✗'
+    let tail = '（直接动手，不用再问）'
+    if (!a.exec && !a.operate) tail = '（动手前先请示）'
+    else if (!a.exec) tail = '（拍板前先请示）'
+    else if (!a.operate) tail = '（只给方案，不改东西）'
+    return `执行权${e} 操作权${o}${tail}`
   }
 
   function addTask(s, { title, detail, assignee }) {
@@ -1022,7 +1043,6 @@ export function apply(ctx, config) {
           acceptance: prev?.acceptance || '', forbidden, status: 'active', source: 'zongmi_decide',
         }
         pushEvent(s, 'decide', `改判：${clip(text, 60)}`)
-        s.bootstrapped = true
         saveState(sid)
         return `【总秘·已改判】\n原方案：${prev?.text || '（无）'}\n新方案：${text}${forbidden.length ? '\n不许碰：' + forbidden.join('、') : ''}\n原因：${clip(args?.reason, 200) || '（未写）'}\n改判次数：${s.amends}`
       },
@@ -1402,7 +1422,6 @@ export function apply(ctx, config) {
       execute: async (args = {}, exec) => {
         const { sid, s } = await withSession(exec)
         if (!s) throw new Error('当前没有会话 ID，无法结项')
-        s.bootstrapped = true
         saveState(sid)
         const open = openTasks(s)
         const doneTasks = s.tasks.filter((t) => t.state === 'done')
@@ -1635,7 +1654,8 @@ export function apply(ctx, config) {
           if (sub === 'status') { s.bootstrapped = true; saveState(sid); return { kind: 'success', text: statusText(sid, s) } }
           if (sub === 'authority') {
             const a = authOf(s)
-            return { kind: 'success', text: `总秘权限：执行权 ${a.exec ? '✓' : '✗'} · 操作权 ${a.operate ? '✓' : '✗'}` + (a.exec ? '（直接动手，不用再问）' : '（动手前先请示）') }
+            const tail = a.exec && a.operate ? '（直接动手，不用再问）' : (!a.exec && !a.operate ? '（动手前先请示）' : (!a.exec ? '（拍板前先请示）' : '（只给方案，不改东西）'))
+            return { kind: 'success', text: `总秘权限：执行权 ${a.exec ? '✓' : '✗'} · 操作权 ${a.operate ? '✓' : '✗'}${tail}` }
           }
           if (sub === 'grant' || sub === 'revoke') {
             const val = sub === 'grant'
