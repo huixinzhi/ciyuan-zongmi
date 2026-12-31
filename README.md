@@ -1,104 +1,170 @@
-# 总秘（zongmi）· Maple Code 插件
+# 总秘 · Maple Code 插件
 
-一个帮你「动脑 + 动手」的会话管家：先听懂你，再给方案、干活、挑毛病、复查，最后给延伸。
+给你这个会话加一个**能拍板、能动手、会挑毛病**的角色。
 
-## 它做什么
+它不是聊天机器人，也不写小作文。它每轮做五件事：**先听懂你 → 给判断和方案 → 直接干完 → 交前复核 → 给下一步**。
 
-- **有执行权和操作权**：总秘可以直接拍板并动手（改文件、跑命令、改配置、发版），不用反复问你「要不要做」；只有不可逆/对外生效的事才先请示。
-- **听懂你**：你随口一句「弄一下」，它会先复述「你要的是…，对吗？」并列出 2-3 种可能，不会闷头瞎猜。
-- **给判断**：先告诉你该怎么干、为什么，不把选择题丢回给你。
-- **拦危险**：根级删除、格式化、刷机分区等操作会被直接拦下，需要你 `/zongmi release` 放行。
-- **挑毛病**：拍板前先反过来想「这事怎么黄」，提前给你打预防针。
-- **帮复查**：大活交付前让第二个模型独立复核，不通过不交付。
-- **给延伸**：每轮结尾顺手给你 1-3 条下一步建议。
+---
+
+## 30 秒上手
+
+1. 在 Maple Code「设置 → 插件」里启用它（或用「导入插件包」导入 `zongmi-7.0-ciyuan.7.tar.gz`）。
+2. 重启 Maple Code。
+3. 正常说话就行，比如「把插件界面上的英文换成中文」。
+
+输入框上会出现一个 **总秘** 胶囊，点开是指挥台面板（当前方案、做到哪、拦下了什么）。
+
+不用记命令。想手动指挥时，输入 `/zongmi` 再加子命令。
+
+---
+
+## 它具体会做什么
+
+| 场景 | 总秘的反应 |
+|---|---|
+| 你说「弄一下」（很含糊） | 先复述「你要的是…，对吗？」，再给 2-3 个可能的意思让你挑，不闷头猜 |
+| 你给一个明确任务 | 先说清它打算怎么干、为什么，然后直接开干，不来回问你「要不要做」 |
+| 遇到危险操作 | 根级删除、格式化、刷机分区等直接拦下，并说明原因和替代做法 |
+| 有多个方案 | 自己按「见效快／成本低／风险小／可回退／长期值」打分，给推荐和改选条件 |
+| 事情可能黄 | 拍板前先倒推「最可能怎么失败」，给早期信号和对策 |
+| 大改动交付前 | 交第二个模型独立复核，不通过不交给你 |
+| 每轮结束 | 顺手给 1-3 条下一步建议 |
+
+### 权限：执行权 + 操作权
+
+总秘默认拿到**执行权**（拍板并直接动手）和**操作权**（改文件、跑命令、改插件与配置、联网、操作台账）。
+它不会把「要不要做」抛回给你。只有**不可逆或对外生效**的动作（发布、删除、付款、公开）才先问你一句。
+
+随时可查、可收回：
+
+```
+/zongmi authority            查看当前权限
+/zongmi revoke exec          收回执行权（之后动手前先请示）
+/zongmi grant                重新授予
+```
+
+---
 
 ## 安装（给朋友）
 
-1. 解压 `zongmi-7.0-ciyuan.3.tar.gz`（或 `.zip`）。
-2. 把 `dsh-zongmi-7.0-ciyuan.3/` 整个文件夹放到 Maple Code 的插件包目录：
-   `/root/.maple-plugins/packages/8757edfa-9b04-4de9-bd2f-bc59c8972a0a/`
-3. 打开 `plugins.json`（`no_backup/plugins.json`），确认里面有这么一条（或直接把包里的 `plugin-entry.json` 合并进去）：
+### 方式一：导入插件包（推荐）
 
-```json
-{
-  "directory": "8757edfa-9b04-4de9-bd2f-bc59c8972a0a",
-  "active": true,
-  "local": true,
-  "name": "dsh-zongmi",
-  "version": "7.0-ciyuan.3",
-  "settings": {}
-}
-```
+1. 下载 `zongmi-7.0-ciyuan.7.tar.gz`（或 `.zip`）。
+2. Maple Code → 设置 → 插件 → **导入插件包** → 选这个文件。
+3. 重启 Maple Code。
 
-4. 重启 Maple Code。
-5. 随便发一句话，输入框上会出现「总秘」胶囊，点开就是指挥台面板。
+### 方式二：手动放
 
-> 也可以直接运行解压出来的 `install.sh`，它会帮你把文件拷到包目录，最后手动改一下 `plugins.json` 即可。
+1. 解压后得到一堆文件（`index.js`、`package.json`、`lib/`、`adapters/`…），把它们放进 Maple Code 的插件包目录，目录名用插件自己的 ID：
 
-## 怎么用
+   ```
+   /root/.maple-plugins/packages/8757edfa-9b04-4de9-bd2f-bc59c8972a0a/
+   ```
 
-不用记命令，正常说话就行。它会在需要时自动干活（生成方案、拦危险、提醒复查）。
+2. 在 `plugins.json`（`no_backup/plugins.json`）里加一条：
 
-想手动指挥，可以在输入框打 `/zongmi`：
+   ```json
+   {
+     "directory": "8757edfa-9b04-4de9-bd2f-bc59c8972a0a",
+     "active": true,
+     "local": true,
+     "name": "dsh-zongmi",
+     "version": "7.0-ciyuan.7",
+     "settings": { "authority": "full" }
+   }
+   ```
+
+3. 重启 Maple Code。
+
+包里自带 `install.sh`，会帮你把文件拷到包目录；`plugins.json` 仍需手动合并（或直接用包里的 `plugin-entry.json`）。
+
+---
+
+## 命令表
+
+`/zongmi` 后面跟：
 
 | 命令 | 作用 |
 |---|---|
-| `/zongmi status` | 看当前进度、定下的方案、拦下的操作 |
-| `/zongmi brief <目标>` | 记下目标，让助手先开工 |
-| `/zongmi decide <文本>` | 你直接拍板，覆盖当前方案 |
-| `/zongmi veto <关键词>\|<原因>` | 禁止某个操作（含关键词的调用会被拦） |
-| `/zongmi release <编号>` | 解除某条禁止 |
-| `/zongmi review` | 看最近一次独立复核结果 |
-| `/zongmi close` | 收尾检查：能不能交付 |
-| `/zongmi authority` | 查看总秘权限（执行权 / 操作权） |
-| `/zongmi grant [exec\|operate]` | 授予总秘执行权 / 操作权（默认已全授） |
-| `/zongmi revoke [exec\|operate]` | 收回权限（收回后动手前先请示） |
-| `/zongmi doctor` | 自检：插件各部件是否正常 |
-| `/zongmi help` | 看全部命令 |
+| `status` | 看当前：定下的方案、任务进度、拦下的操作、最近复核 |
+| `brief <目标>` | 记下目标，让助手先开工（一般不需要手动用） |
+| `decide <文本>` | 你直接拍板，覆盖当前方案 |
+| `veto <关键词>\|<原因>` | 禁止某类操作（含该关键词的工具调用会被拦下） |
+| `release <编号>` | 解除某条禁止 / 单次放行内置红线 |
+| `predict <文本>` | 记一条预测，事后回来对答案 |
+| `orchestrate [任务]` | 看这类活该用哪些已装插件 |
+| `review` | 最近一次独立复核的结论 |
+| `memory <文本>` | 记一条会话备忘 |
+| `profile add <文本>` | 记你的长期偏好（语气、格式、禁忌），跨会话生效 |
+| `understand [原话]` | 让它复述并拆解某句话的含义 |
+| `tradeoff A\|B\|C` | 多个方案打分 |
+| `premortem [要干的事]` | 事前验尸：先想怎么黄 |
+| `reframe [要干的事]` | 升维：往上问一层 |
+| `close` | 收尾检查：能不能交付 |
+| `export` | 导出通用提示词，贴到别的 AI 软件用 |
+| `authority` / `grant` / `revoke` | 权限查看 / 授予 / 收回 |
+| `doctor` | 自检：各部件是否正常 |
+| `help` | 全部命令 |
 
-## 常见问题
+`/zongmi off` 无效——它在本会话里关不掉，只能在设置里禁用或卸载插件。
 
-**Q：为什么文件名 / 包名里有 dsh？**
-A：`dsh` 是 Maple Code 插件系统的统一前缀（类似 Android 里的 `com.`），`dsh-master`、`dsh-advisor`、`dsh-context` 都这样，不是笔误。你发给朋友的安装包已经改名为 `zongmi-*`，解压出来的文件夹仍叫 `dsh-zongmi-*`——这是插件内部标识，改名会导致插件不加载。
+---
 
-**Q：插件列表里为什么有两个带「总秘」的条目？**
-A：一个是插件本体「总秘 · dsh-zongmi」（面板 + 输入框胶囊 + 工具），另一个是它自带的速查技能「总秘速查」（dsh-zongmi-skill），只给模型查工具用法用，不影响使用。
-
-**Q：会不会和总管（dsh-master）、顾问（dsh-advisor）打架？**
-A：不会。总秘不依赖它们，也不调它们；它们开着也不冲突，各走各的。总秘开工只调 `zongmi_brief` 一次就够。
-
-**Q：能不能关掉？**
-A：本会话里关不掉（`/zongmi off` 无效）；停用只能在 Maple Code「设置 → 插件」里禁用或卸载它。
-
-## 工具一览
+## 工具一览（17 个，模型按需调用）
 
 | 工具 | 一句话 |
 |---|---|
-| `zongmi_brief` | 开工单：听懂你、给判断、定方案、列任务、说标准 |
-| `zongmi_status` | 看状态 |
-| `zongmi_decide` | 改方案 |
+| `zongmi_brief` | 开工单：听懂你、给判断、定方案、列任务、说清做完的标准 |
+| `zongmi_status` | 当前状态 |
+| `zongmi_decide` | 改方案（留痕） |
 | `zongmi_veto` | 拦操作 / 解除拦操作 |
-| `zongmi_task` | 任务清单与验收 |
-| `zongmi_review` | 独立复核 |
+| `zongmi_task` | 任务清单与验收（只凭实际产物） |
+| `zongmi_review` | 交独立第二模型复核 |
 | `zongmi_predict` | 记预测，事后对答案 |
-| `zongmi_premortem` | 事前验尸：先想怎么黄 |
+| `zongmi_premortem` | 事前验尸 |
 | `zongmi_tradeoff` | 多方案打分 |
-| `zongmi_reframe` | 往上问一层 |
+| `zongmi_reframe` | 升维 |
 | `zongmi_understand` | 读懂你的话 |
 | `zongmi_orchestrate` | 调度其它插件 |
-| `zongmi_memory` / `zongmi_profile` | 记会话记忆 / 记你的长期偏好 |
+| `zongmi_memory` / `zongmi_profile` | 会话备忘 / 长期偏好 |
 | `zongmi_close` | 结项检查 |
-| `zongmi_export` | 导出通用提示词，给别的软件用 |
+| `zongmi_export` | 导出通用提示词 |
 | `zongmi_doctor` | 自检 |
+
+---
+
+## 常见问题
+
+**Q：文件名里的 dsh 是什么？**
+A：Maple Code 插件系统的统一前缀（类似 Android 的 `com.`），`dsh-master`、`dsh-advisor`、`dsh-context` 都一样，不是笔误。发给你朋友的安装包叫 `zongmi-*`，解压后直接是插件文件，不需要手动建文件夹。
+
+**Q：插件列表里为什么有两个跟总秘有关的条目？**
+A：一个是插件本体（面板 + 胶囊 + 工具）；另一个是它自带的速查技能「总秘速查」，只是一张给模型查工具用法的表，不参与运行。
+
+**Q：会和我已装的总管（dsh-master）、顾问（dsh-advisor）冲突吗？**
+A：不会。总秘不调用它们、不依赖它们；它们开着，各走各的，互不干扰。
+
+**Q：它会不会自作主张把我的东西改坏？**
+A：默认会动手（这是给它的权限）。但根级删除、格式化、刷机分区这类不可逆操作有硬红线拦截；你也可以 `/zongmi revoke` 收回权限，或用 `/zongmi veto <关键词>` 禁止某类操作。
+
+**Q：放在别的 AI 软件里能用吗？**
+A：能。`PORTABLE.md` 是通用版提示词，`adapters/` 里给了 Claude Code、Cursor、Codex、Gemini CLI、Cline、Windsurf 各自该放哪个文件。
+
+---
 
 ## 文件说明
 
-- `README.md`：你正在看的这份，给人看。
-- `DESIGN.md`：给维护者看的设计说明（结构、原则）。
-- `PORTABLE.md`：复制到别的 AI 软件用的通用提示词。
-- `adapters/`：各软件（Claude Code、Cursor、Codex…）的放置位置。
-- `install.sh`：一键拷贝脚本。
+| 文件 | 给谁看 |
+|---|---|
+| `README.md` | 你正在看的这份 |
+| `DESIGN.md` | 维护者：结构与设计原则 |
+| `PORTABLE.md` | 复制到别的 AI 软件用的通用提示词 |
+| `adapters/` | 各 AI 软件的接入位置 |
+| `install.sh` | 一键拷贝脚本 |
+| `index.js` / `lib/` | 插件本体 |
 
-## 许可
+---
 
-MIT © 2026 huixinzhi（作者：huixinzhi · github.com/huixinzhi）
+## 许可与署名
+
+MIT License。Copyright (c) 2026 **huixinzhi** — 作者与版权人：<https://github.com/huixinzhi>

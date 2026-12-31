@@ -22,6 +22,11 @@
 
 ## 7.0-ciyuan.6：执行权 + 操作权
 
+## 7.0-ciyuan.7：README 重写
+
+- README 改成读者视角：30 秒上手、场景表（遇到什么它会怎么做）、执行权与操作权说明、两种安装方式（导入插件包 / 手动放）、命令表、工具表、FAQ（dsh 前缀 / 两个条目 / 与总管顾问共存 / 会不会乱改 / 跨软件使用）、文件说明、许可与署名
+- 版本号统一为 7.0-ciyuan.7
+
 - 总秘获得执行权与操作权（默认 full）：可直接拍板并动手（文件/终端/插件/配置/网络/台账），不必再问「要不要做」；不可逆、对外生效仍先确认
 - 新命令：`/zongmi authority` 查看权限；`/zongmi grant [exec|operate]`、`/zongmi revoke [exec|operate]` 授予/收回；配置项 `authority=full|ask`
 - 修复：其他 zongmi_* 工具不再解锁开工门禁（只有 brief/status 登记开工）；重复 brief 不再重复堆任务；brief 复述以本次 goal 为准；提示与门禁不再要求调旧总管/旧顾问
