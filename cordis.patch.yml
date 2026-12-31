@@ -1,0 +1,5 @@
+# dsh-zongmi（Maple Code 适配版）：只挂载自身。
+# 总秘默认对所有会话强制开启，没有会话级关闭命令；停用只能在 Maple Code 设置→插件里禁用/卸载本插件。
+- insert:
+    - id: dsh-zongmi
+      name: dsh-zongmi

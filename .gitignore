@@ -1,0 +1,7 @@
+node_modules/
+.maple-data/
+.uuid
+plugins.new.json
+plugins.orig.json
+*.tgz
+*.log
