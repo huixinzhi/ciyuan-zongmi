@@ -2,13 +2,18 @@
 
 **决策 · 否决 · 预测 · 调度** — Maple Code 插件。
 
+## 下载
+
+- [最新发布包（zip）](../../releases/latest)
+- [便携提示词 PORTABLE.md](PORTABLE.md) · [各软件接入 adapters/](adapters/)
+
+## 安装
+
+把 zip 解压到 Maple Code 插件包目录，注册表加条目，重启 Maple Code。
+
 ## 命令
 
-`/zongmi status | brief | decide | veto | release | predict | orchestrate | review | close | export | doctor`
-
-## 跨软件
-
-见 [PORTABLE.md](PORTABLE.md) 与 [adapters/](adapters/)。
+`/zongmi status | briefing | brief | decide | veto | release | predict | orchestrate | review | close | rewind | watch | contract | lesson | bet | export | doctor`
 
 ## 许可
 

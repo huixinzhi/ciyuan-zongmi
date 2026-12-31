@@ -5,7 +5,7 @@
 import Schema from '@deepseek-ai/schemastery'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { suggestPredictions, matchRedline, REDLINE_TOOLS, matchDangerWord, judgeUser, suggestDecision, suggestOptions, planExtension, EXTEND_FRAMEWORK, decidePolicy, matchIndustry, planWork, buildHandoff, buildReflection, adapterContent } from './lib/playbook.mjs'
+import { suggestPredictions, matchRedline, REDLINE_TOOLS, matchDangerWord, judgeUser, suggestDecision, suggestOptions, planExtension, EXTEND_FRAMEWORK, decidePolicy, matchIndustry, planWork, buildHandoff, buildReflection, adapterContent, splitRequirements, matchLessons } from './lib/playbook.mjs'
 import { PLUGIN_CATALOG, matchCatalog, formatOrchestration } from './lib/catalog.mjs'
 
 export const name = 'dsh-zongmi'
@@ -177,6 +177,9 @@ const ROLE_PROMPT = [
   '- 盯梢：需要持续记着的事用 zongmi_watch 登记（每轮自动提醒，办完 action="done"）。',
   '- 问题：zongmi_questions 列出没说透的关键问题与默认做法；默认不打扰用户，按默认执行，只有答案会改方案时才问。',
   '- 回滚：决定走偏了用 zongmi_rewind 回到上一版（保留历史，可再回滚）。',
+  '- 需求契约（创新）：开工 brief 自动把用户原话拆成契约条目 C1/C2…；每做完一条 zongmi_contract(action="met", id="C…") 对账，放弃用 waive；结项前必须对完，面板显示覆盖率。',
+  '- 决策回测（创新）：brief 自动下注一条「若是好决定会出现什么信号」B1；到期（第 N 轮）用 zongmi_bet(action="hit"|"miss") 结算，累计决策胜率；到期待验会在每轮提醒里催。',
+  '- 经验库（创新）：跨会话共享经验；用 zongmi_lesson(action="add", text="…", kw=["关键词"]) 记可复用教训，开工与系统提示按关键词自动召回。',
   '',
   '## 一票否决与决定权的边界',
   '- zongmi_veto(action="add", tool?, match?, reason, kind="soft"|"hard")：soft 可由你凭新证据 override 并留痕；hard 只能用户 /zongmi release 解除。别滥用：只拦真正危险/违背决定/浪费的动作。',
@@ -235,10 +238,10 @@ const SKILL_TEXT = [
   '- zongmi_predict：add/hit/miss/list。',
   '- zongmi_orchestrate：插件协同调度单（按任务关键词匹配插件与入口）。',
   '- zongmi_memory：add/list（devlog）。zongmi_profile：add/list/remove（跨会话用户偏好）。',
-  '- zongmi_close：结项复盘。zongmi_extend：自主延伸（下一步/还能加什么/后续坑）。zongmi_export：跨软件通用提示词。zongmi_plan：任务规划。zongmi_reflect：自我复盘。zongmi_handoff：交接单。zongmi_adapter：跨软件适配文件。zongmi_briefing：战报。zongmi_rewind：决定回滚。zongmi_questions：关键问题清单。zongmi_watch：盯梢。zongmi_doctor：自检。',
+  '- zongmi_close：结项复盘。zongmi_extend：自主延伸（下一步/还能加什么/后续坑）。zongmi_export：跨软件通用提示词。zongmi_plan：任务规划。zongmi_reflect：自我复盘。zongmi_handoff：交接单。zongmi_adapter：跨软件适配文件。zongmi_briefing：战报。zongmi_rewind：决定回滚。zongmi_questions：关键问题清单。zongmi_watch：盯梢。zongmi_contract：需求契约对账。zongmi_lesson：跨会话经验库。zongmi_bet：决策回测。zongmi_doctor：自检。',
   '',
   '## 命令',
-  '/zongmi status | briefing | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile add <文本> | close | rewind | watch | doctor | help',
+  '/zongmi status | briefing | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile add <文本> | close | rewind | watch | contract | lesson | bet | doctor | help',
   '（没有 off：总秘不可关闭，只能在设置→插件里禁用 dsh-zongmi 本体。）',
 ].join('\n')
 
@@ -262,6 +265,8 @@ export function apply(ctx, config) {
   let notifyTimer = null
   let profile = { prefs: [], next: 1 }
   let profileLoaded = false
+  let lessons = { items: [], next: 1 }
+  let lessonsLoaded = false
 
   const liveConfig = () => {
     try {
@@ -296,6 +301,7 @@ export function apply(ctx, config) {
       reviews: [], nextReview: 1, lastReviewAt: '', lastReviewTurn: 0,
       releasedRedlines: [],
       events: [], decisions: [], watches: [], nextWatch: 1,
+      contract: [], nextContract: 1, bets: [], nextBet: 1,
       lastUserText: '', pendingUserText: '',
       stats: { guardDenied: 0, overrides: 0, briefs: 0, toolCalls: 0, toolErrors: 0 },
     }
@@ -390,6 +396,18 @@ export function apply(ctx, config) {
       return { id: w.id, text: clip(w.text, 120), at: typeof w.at === 'string' ? w.at : '', status: w.status === 'done' ? 'done' : 'open' }
     }).filter(Boolean).slice(-16)
     out.nextWatch = Math.max(num(raw.nextWatch, 1), out.watches.reduce((n, w) => Math.max(n, parseInt(String(w.id).replace(/^\D+/, ''), 10) || 0), 0) + 1)
+    out.contract = (Array.isArray(raw.contract) ? raw.contract : []).map((c) => {
+      if (!c || typeof c !== 'object' || typeof c.text !== 'string') return null
+      const st = ['open', 'met', 'waived'].includes(c.status) ? c.status : 'open'
+      return { id: typeof c.id === 'string' ? c.id : 'C?', text: clip(c.text, 120), status: st, note: clip(c.note || '', 80), at: typeof c.at === 'string' ? c.at : '' }
+    }).filter(Boolean).slice(-16)
+    out.nextContract = Math.max(num(raw.nextContract, 1), out.contract.reduce((n, c) => Math.max(n, parseInt(String(c.id).replace(/^\D+/, ''), 10) || 0), 0) + 1)
+    out.bets = (Array.isArray(raw.bets) ? raw.bets : []).map((b) => {
+      if (!b || typeof b !== 'object' || typeof b.claim !== 'string') return null
+      const st = ['open', 'hit', 'miss'].includes(b.status) ? b.status : 'open'
+      return { id: typeof b.id === 'string' ? b.id : 'B?', claim: clip(b.claim, 120), signal: clip(b.signal || '', 100), dueTurn: num(b.dueTurn, 0), status: st, at: typeof b.at === 'string' ? b.at : '', resolvedAt: typeof b.resolvedAt === 'string' ? b.resolvedAt : '' }
+    }).filter(Boolean).slice(-12)
+    out.nextBet = Math.max(num(raw.nextBet, 1), out.bets.reduce((n, b) => Math.max(n, parseInt(String(b.id).replace(/^\D+/, ''), 10) || 0), 0) + 1)
     out.lastUserText = clip(raw.lastUserText || '', LIMITS.userText)
     out.pendingUserText = ''
     if (raw.stats && typeof raw.stats === 'object') {
@@ -443,6 +461,7 @@ export function apply(ctx, config) {
       () => { s.memory = s.memory.slice(-8); s.reviews = s.reviews.slice(-4) },
       () => { s.predictions = s.predictions.slice(-10); s.vetoes = s.vetoes.slice(-10); while (s.tasks.length > 10) { const i = s.tasks.findIndex((t) => t.state === 'done'); s.tasks.splice(i >= 0 ? i : 0, 1) } },
       () => { s.events = (s.events || []).slice(-12); s.decisions = (s.decisions || []).slice(-4); s.watches = (s.watches || []).slice(-6) },
+      () => { s.contract = (s.contract || []).slice(-8); s.bets = (s.bets || []).slice(-6) },
       () => { s.memory = []; s.reviews = []; if (s.decision) { s.decision.text = clip(s.decision.text, 160); s.decision.goal = clip(s.decision.goal, 160) } s.lastUserText = '' },
     ]
     for (const step of steps) {
@@ -493,7 +512,41 @@ export function apply(ctx, config) {
     notify()
     return saveChain
   }
-  const ready = Promise.resolve().then(() => ensureProfile()).catch(() => {})
+  async function ensureLessons() {
+    if (lessonsLoaded) return lessons
+    lessonsLoaded = true
+    try {
+      const raw = await storage?.get?.('lessons')
+      if (raw && typeof raw === 'object' && Array.isArray(raw.items)) {
+        const items = raw.items.filter((x) => x && typeof x.text === 'string').map((x, i) => ({
+          id: typeof x.id === 'string' ? x.id : 'L' + (i + 1),
+          text: clip(x.text, 160), kw: clipList(x.kw, 6, 20),
+          at: typeof x.at === 'string' ? x.at : '', hits: Number.isFinite(Number(x.hits)) ? Math.floor(Number(x.hits)) : 0,
+        })).slice(-40)
+        lessons = { items, next: Math.max(Number.isInteger(raw.next) ? raw.next : 1, items.reduce((n, x) => Math.max(n, parseInt(String(x.id).replace(/^\D+/, ''), 10) || 0), 0) + 1) }
+      }
+    } catch (e) { log(`读取经验库失败：${e?.message ?? e}`) }
+    return lessons
+  }
+  function saveLessons() {
+    saveChain = saveChain.then(async () => {
+      try { if (storage?.set) await storage.set('lessons', JSON.parse(JSON.stringify(lessons))) } catch (e) { log(`保存经验库失败：${e?.message ?? e}`) }
+    }).catch(() => {})
+    return saveChain
+  }
+  function addLesson(text, kw) {
+    const t = clip(text, 160)
+    if (!t) throw new Error('经验 text 不能为空')
+    const key = t.slice(0, 20)
+    const dup = lessons.items.find((x) => x.text.slice(0, 20) === key)
+    if (dup) { dup.hits = (dup.hits || 0) + 1; saveLessons(); return dup }
+    while (lessons.items.length >= 40) lessons.items.shift()
+    const item = { id: 'L' + lessons.next++, text: t, kw: clipList(kw, 6, 20), at: nowIso(), hits: 0 }
+    lessons.items.push(item)
+    saveLessons()
+    return item
+  }
+  const ready = Promise.resolve().then(() => ensureProfile()).then(() => ensureLessons()).catch(() => {})
 
   // ---------------------------------------------------------------- 内置硬红线 + 工具拦截（guard，同步）
   try {
@@ -605,6 +658,11 @@ export function apply(ctx, config) {
             parts.push(`未完成任务 ${openTasks.length}（待办${c.todo} 进行中${c.doing} 待验收${c.review} 阻塞${c.blocked}）`)
           }
           if (openPreds.length) parts.push(`未闭环预测 ${openPreds.length}（${openPreds.slice(-2).map((p) => p.id).join('、')}）`)
+          try {
+            const cs2 = contractStats(s)
+            if (cs2.total && cs2.open) parts.push(`契约未对账 ${cs2.open}/${cs2.total}`)
+            if (betsDue(s).length) parts.push(`回测到期待验 ${betsDue(s).map((b) => b.id).join('、')}`)
+          } catch {}
           if (activeVetoes.length) parts.push(`活跃否决 ${activeVetoes.length}（${activeVetoes.slice(-2).map((v) => v.id + (v.kind === 'hard' ? '·硬' : '')).join('、')}）`)
           if (lastReview?.verdict === 'reject') parts.push('审阅被拒：先整改再 zongmi_review(record) 复验')
           else if (openTasks.some((t) => t.state === 'review')) parts.push('交付前：zongmi_review → subagent → zongmi_review(action="record") → zongmi_close')
@@ -709,6 +767,19 @@ export function apply(ctx, config) {
     try { const hh = healthOf(s); lines.push(`- 健康度：${hh.score}/100（${hh.label}）${hh.reasons.length ? '｜' + hh.reasons.join('；') : ''}`) } catch {}
     const ww = openWatches(s)
     if (ww.length) lines.push('- 盯梢（办完用 zongmi_watch done）：' + ww.slice(-4).map((w) => `${w.id} ${clip(w.text, 30)}`).join('；'))
+    try {
+      const cs = contractStats(s)
+      if (cs.total) lines.push(`- 需求契约：已对账 ${cs.met}/${cs.total}（覆盖率 ${cs.pct}%）${cs.open ? '｜未对账：' + s.contract.filter((c) => c.status === 'open').slice(0, 3).map((c) => `${c.id} ${clip(c.text, 20)}`).join('；') : ''}`)
+    } catch {}
+    try {
+      const bs = betStats(s)
+      if (bs.total) lines.push(`- 决策回测：命中 ${bs.hit} · 证伪 ${bs.miss} · 待验 ${bs.open}${bs.rate != null ? '（胜率 ' + bs.rate + '%）' : ''}${betsDue(s).length ? '｜到期未验：' + betsDue(s).map((b) => b.id).join('、') : ''}`)
+    } catch {}
+    try {
+      const q = [s.decision?.goal, s.lastUserText].filter(Boolean).join(' ')
+      const hits = q ? matchLessons(lessons.items, q, 2) : []
+      if (hits.length) lines.push('- 相关经验（跨会话）：' + hits.map((l) => clip(l.text, 40)).join('；'))
+    } catch {}
     if (s.lastUserText) lines.push(`- 用户最近原话（节选）：${clip(s.lastUserText, 90)}`)
     if (cfg.reviewEverySteps > 0 && s.turns > 0 && s.turns % cfg.reviewEverySteps === 0) {
       lines.push(`- 【审阅提醒】本会话已到第 ${s.turns} 轮：重大交付前先 zongmi_review 拿任务单，交 subagent(${cfg.reviewer}) 独立审阅，再 zongmi_review(action="record")。`)
@@ -872,6 +943,11 @@ export function apply(ctx, config) {
     if ((s.amends || 0) > 2) ded(Math.min(10, (s.amends - 2) * 3), `改判 ${s.amends} 次`)
     if ((s.stats?.guardDenied || 0) > 2) ded(Math.min(12, (s.stats.guardDenied - 2) * 3), `guard 拒绝 ${s.stats.guardDenied} 次`)
     if (predTot && (s.predictions || []).filter((p) => p.status === 'miss').length > (s.predictions || []).filter((p) => p.status === 'hit').length + 1) ded(5, '预测证伪多于命中')
+    try {
+      const cs = contractStats(s)
+      if (cs.total && cs.open > 0 && tasks.length > 0 && open.length === 0) ded(Math.min(10, cs.open * 3), `契约未对账 ${cs.open}`)
+      if (betsDue(s).length) ded(Math.min(6, betsDue(s).length * 3), `回测到期待验 ${betsDue(s).length}`)
+    } catch {}
     if (score < 0) score = 0
     const level = score >= 80 ? 'good' : score >= 55 ? 'warn' : 'bad'
     const label = score >= 80 ? '健康' : score >= 55 ? '注意' : '警戒'
@@ -895,6 +971,81 @@ export function apply(ctx, config) {
     s.watches.push(w)
     pushEvent(s, 'watch', `盯梢 ${w.id}：${clip(w.text, 40)}`)
     return w
+  }
+
+  // ---- 创新件：需求契约 / 决策回测 / 经验召回 ----
+  function addContractItem(s, text) {
+    const t = clip(text, 120)
+    if (!t) return null
+    if (!Array.isArray(s.contract)) s.contract = []
+    if (s.contract.some((c) => c.text.slice(0, 18) === t.slice(0, 18))) return null
+    while (s.contract.length >= 16) s.contract.shift()
+    const n = Number.isFinite(s.nextContract) && s.nextContract > 0 ? s.nextContract : 1
+    const c = { id: 'C' + n, text: t, status: 'open', note: '', at: nowIso() }
+    s.nextContract = n + 1
+    s.contract.push(c)
+    pushEvent(s, 'contract', `契约 ${c.id}：${clip(t, 40)}`)
+    return c
+  }
+  function setContract(s, texts) {
+    const list = (Array.isArray(texts) ? texts : [texts]).map((x) => clip(x, 120)).filter(Boolean).slice(0, 12)
+    if (!list.length) return []
+    s.contract = []
+    s.nextContract = 1
+    const out = []
+    for (const t of list) { const c = addContractItem(s, t); if (c) out.push(c) }
+    return out
+  }
+  function findContract(s, id) {
+    const key = String(id ?? '').trim().toUpperCase()
+    const c = (s.contract || []).find((x) => x.id.toUpperCase() === key)
+    if (!c) throw new Error(`契约条目不存在：${id}（用 zongmi_contract action="list" 查看编号）`)
+    return c
+  }
+  function contractStats(s) {
+    const all = s?.contract || []
+    const met = all.filter((c) => c.status === 'met').length
+    const waived = all.filter((c) => c.status === 'waived').length
+    const open = all.filter((c) => c.status === 'open').length
+    const eff = all.length - waived
+    return { total: all.length, met, waived, open, pct: eff > 0 ? Math.round((met / eff) * 100) : (all.length ? 100 : 0) }
+  }
+  function addBet(s, { claim, signal, dueTurn }) {
+    const c = clip(claim, 120)
+    if (!c) return null
+    if (!Array.isArray(s.bets)) s.bets = []
+    while (s.bets.length >= 12) s.bets.shift()
+    const n = Number.isFinite(s.nextBet) && s.nextBet > 0 ? s.nextBet : 1
+    const b = { id: 'B' + n, claim: c, signal: clip(signal || '', 100), dueTurn: Number.isFinite(dueTurn) && dueTurn > 0 ? dueTurn : (s.turns || 0) + 6, status: 'open', at: nowIso(), resolvedAt: '' }
+    s.nextBet = n + 1
+    s.bets.push(b)
+    pushEvent(s, 'bet', `回测 ${b.id}：${clip(c, 40)}`)
+    return b
+  }
+  function findBet(s, id) {
+    const key = String(id ?? '').trim().toUpperCase()
+    const b = (s.bets || []).find((x) => x.id.toUpperCase() === key)
+    if (!b) throw new Error(`回测不存在：${id}（用 zongmi_bet action="list" 查看）`)
+    return b
+  }
+  function betStats(s) {
+    const all = s?.bets || []
+    const hit = all.filter((b) => b.status === 'hit').length
+    const miss = all.filter((b) => b.status === 'miss').length
+    const open = all.filter((b) => b.status === 'open').length
+    const rate = hit + miss ? Math.round((hit / (hit + miss)) * 100) : null
+    return { total: all.length, hit, miss, open, rate }
+  }
+  function betsDue(s) { return (s?.bets || []).filter((b) => b.status === 'open' && (s.turns || 0) >= (b.dueTurn || 0)) }
+  function recallLessons(text, max = 4) {
+    try {
+      const hit = matchLessons(lessons.items, text, max)
+      if (hit.length) {
+        for (const it of hit) it.hits = (it.hits || 0) + 1
+        saveLessons()
+      }
+      return hit
+    } catch { return [] }
   }
 
   function findPred(s, id) {
@@ -973,6 +1124,7 @@ export function apply(ctx, config) {
             items: { type: 'object', properties: { text: { type: 'string' }, trigger: { type: 'string' }, countermeasure: { type: 'string' }, type: { type: 'string', enum: ['risk', 'chance'] } }, required: ['text'] },
           },
           extensions: { type: 'array', items: { type: 'string' }, description: '延伸建议（可选）' },
+          contract: { type: 'array', items: { type: 'string' }, description: '需求契约条目（可选；不传则从 goal 自动拆解）' },
           constraints: { type: 'array', items: { type: 'string' }, description: '约束（可选）' },
           forbidden: { type: 'array', items: { type: 'string' }, description: '禁止项关键词（生效后 guard 会拦命中这些词的工具调用）' },
           acceptance: { type: 'string', description: '验收标准（≤200 字）' },
@@ -1062,10 +1214,23 @@ export function apply(ctx, config) {
           try { createdVetoes.push(addVeto(s, { kind: v.kind, tool: v.tool, match: v.match, reason: v.reason, by: 'zongmi' })) } catch {}
         }
 
+        let contractList = []
+        try {
+          if (Array.isArray(args?.contract) && args.contract.length) contractList = setContract(s, args.contract)
+          else if (!(s.contract || []).length) contractList = setContract(s, splitRequirements(goal, 6))
+        } catch {}
+        let lessonHits = []
+        try { lessonHits = recallLessons([goal, intent, decisionText, constraints.join(' ')].join(' '), 4) } catch {}
+        let createdBet = null
         const prev = s.decision
         if (prev && prev.status === 'active' && prev.text !== decisionText) { snapshotDecision(s, 'brief'); s.amends = (s.amends || 0) + 1 }
         s.decision = { at: nowIso(), text: decisionText, goal, intent, acceptance, forbidden, status: 'active', source: 'zongmi_brief' }
         pushEvent(s, 'brief', `开工：${clip(decisionText, 60)}`)
+        try {
+          if (!(s.bets || []).some((b) => b.status === 'open')) {
+            createdBet = addBet(s, { claim: decisionText, signal: '任务验收通过，交付后无活跃否决与返工', dueTurn: (s.turns || 0) + 6 })
+          }
+        } catch {}
         s.bootstrapped = true
         s.stats.briefs = (s.stats.briefs || 0) + 1
         saveState(sid)
@@ -1107,6 +1272,12 @@ export function apply(ctx, config) {
         if (createdVetoes.length) out.push('已生效否决：' + createdVetoes.map((v) => `${v.id}(${v.kind}) ${v.reason}`).join('；'))
         if (plugins.length) out.push('指定衔接：' + plugins.join('；'))
         if (catalogHits.length) out.push('插件调度提示：' + catalogHits.map((x) => `${x.name}（${x.title}）`).join(' / ') + ' — 详细调度用 zongmi_orchestrate(task="…")')
+        try {
+          const cs = contractStats(s)
+          if (cs.total) out.push(`需求契约（${cs.total} 条，覆盖率 ${cs.pct}%）：\n` + s.contract.map((c) => `  ${c.id} [${c.status === 'met' ? '已对账' : c.status === 'waived' ? '已放弃' : '未对账'}] ${clip(c.text, 60)}`).join('\n'))
+          if (lessonHits.length) out.push('跨会话经验（自动召回）：\n  ' + lessonHits.map((l) => `· ${clip(l.text, 90)}${l.hits ? '（命中 ' + l.hits + ' 次）' : ''}`).join('\n  '))
+          if (createdBet) out.push(`决策回测（自动下注 ${createdBet.id}）：假设「${clip(createdBet.claim, 60)}」｜验证信号：${createdBet.signal}｜到期：第 ${createdBet.dueTurn} 轮`)
+        } catch {}
         out.push('验收标准：' + acceptance)
         out.push(`—— 决定已生效，后续动作服从该决定；偏离先 zongmi_decide。交付前：zongmi_review → subagent（${cfg.reviewer}）→ zongmi_review(action="record") → zongmi_close。`)
         return out.join('\n')
@@ -1557,11 +1728,18 @@ export function apply(ctx, config) {
         if (!lastReview && s.tasks.length > 0) gaps.push('本会话尚无顾问审阅记录：重大交付前建议 zongmi_review → subagent → record')
         if (openTasks.some((t) => t.state === 'review')) gaps.push('存在待验收任务：先 zongmi_task(action="review", verdict="accept"|"reject")')
         if (activeVetoes.length) gaps.push(`仍有 ${activeVetoes.length} 条活跃否决：` + activeVetoes.map((v) => v.id).join('、'))
+        const cs = contractStats(s)
+        if (cs.open) gaps.push(`需求契约还有 ${cs.open} 条未对账（${s.contract.filter((c) => c.status === 'open').slice(0, 4).map((c) => `${c.id} ${clip(c.text, 20)}`).join('；')}）：zongmi_contract(action="met", id="…") 或 waive`)
+        const bs = betStats(s)
+        const dueB = betsDue(s)
+        if (dueB.length) gaps.push(`有 ${dueB.length} 条决策回测到期未验（${dueB.map((b) => b.id).join('、')}）：zongmi_bet(action="hit"|"miss", id="…")`)
         const out = ['【总秘·结项复盘】']
         out.push(`任务：完成 ${doneTasks.length} / 总 ${s.tasks.length}` + (openTasks.length ? `｜未完成 ${openTasks.length}` : '｜全部完成'))
         out.push(`预测：命中 ${hits} · 证伪 ${misses} · 未闭环 ${openPreds.length}` + (hits + misses > 0 ? `（命中率 ${Math.round((hits / (hits + misses)) * 100)}%）` : '') + (openPreds.length ? '\n  未闭环：' + openPreds.slice(0, 5).map((p) => `${p.id} ${clip(p.text, 40)}`).join('；') : ''))
         out.push(`审阅：${lastReview ? `${lastReview.id} ${lastReview.verdict} · ${clip(lastReview.summary, 100)}` : '无审阅记录'}`)
         if (activeVetoes.length) out.push('活跃否决：' + activeVetoes.map((v) => `${v.id}(${v.kind})`).join('、'))
+        if (cs.total) out.push(`需求契约：${cs.met}/${cs.total} 已对账（覆盖率 ${cs.pct}%）` + (cs.open ? `｜未对账 ${cs.open}` : ''))
+        if (bs.total) out.push(`决策回测：命中 ${bs.hit} · 证伪 ${bs.miss} · 待验 ${bs.open}` + (bs.rate != null ? `（胜率 ${bs.rate}%）` : ''))
         if (args?.note) out.push('结项备注：' + clip(args.note, 200))
         out.push('结论：' + (gaps.length ? '还不能算完成——先补齐：\n- ' + gaps.join('\n- ') : '总秘核对无缺口，可交付（交付前再逐条对照用户原话）'))
         return out.join('\n')
@@ -1907,7 +2085,168 @@ export function apply(ctx, config) {
     probe.tools++
   } catch (e) { log(`注册 zongmi_watch 失败：${e?.message ?? e}`) }
 
-  // ---------------------------------------------------------------- 工具 23：zongmi_doctor
+  // ---------------------------------------------------------------- 工具 23：zongmi_contract
+  try {
+    ctx.tools.register({
+      name: 'zongmi_contract',
+      description: '总秘·需求契约（创新）：把用户原话落成逐条可验收条目并自动对账。action=set(texts[])|add(text)|met(id,note?)|waive(id,note?)|list|audit。覆盖率进入结项检查与面板。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', description: 'set（默认，传 texts 重建）| add | met | waive | list | audit' },
+          texts: { type: 'array', items: { type: 'string' }, description: 'set 用的条目数组' },
+          text: { type: 'string', description: 'add 用：新增条目文本' },
+          id: { type: 'string', description: 'met/waive 用：条目编号 C1' },
+          note: { type: 'string', description: '备注（可选）' },
+        },
+        additionalProperties: false,
+      },
+      timeoutMs: 15000,
+      execute: async (args = {}, exec) => {
+        const { sid, s } = await withSession(exec)
+        if (!s) throw new Error('当前没有会话 ID')
+        const act = String(args?.action || 'set').toLowerCase()
+        if (act === 'set') {
+          const list = Array.isArray(args?.texts) && args.texts.length ? args.texts : splitRequirements(args?.text || s.decision?.goal || s.lastUserText || '', 8)
+          const made = setContract(s, list)
+          if (!made.length) return '【总秘·需求契约】没有可落账的条目。请传 texts 或 text。'
+          pushEvent(s, 'contract', `契约重建：${made.length} 条`)
+          saveState(sid)
+          return `【总秘·需求契约已建立】${made.length} 条：\n` + made.map((c) => `${c.id} [未对账] ${c.text}`).join('\n') + '\n—— 逐条完成后 zongmi_contract(action="met", id="C1")，放弃的用 waive。'
+        }
+        if (act === 'add') {
+          const c = addContractItem(s, args?.text)
+          if (!c) throw new Error('text 不能为空，或已存在相同条目')
+          saveState(sid)
+          return `【总秘·需求契约】新增 ${c.id} [未对账] ${c.text}`
+        }
+        if (act === 'met' || act === 'waive') {
+          const c = findContract(s, args?.id)
+          c.status = act === 'met' ? 'met' : 'waived'
+          if (args?.note) c.note = clip(args.note, 80)
+          const cs = contractStats(s)
+          pushEvent(s, 'contract', `${c.id} ${act === 'met' ? '已对账' : '已放弃'}`)
+          saveState(sid)
+          return `【总秘·契约${act === 'met' ? '已对账' : '已放弃'}】${c.id} ${c.text}${args?.note ? ' · ' + clip(args.note, 60) : ''}｜覆盖率 ${cs.met}/${cs.total - cs.waived}（${cs.pct}%）｜未对账 ${cs.open}`
+        }
+        if (act === 'audit' || act === 'list') {
+          const all = s.contract || []
+          const cs = contractStats(s)
+          if (!all.length) return '【总秘·需求契约】暂无契约条目（zongmi_contract(action="set") 建立，或 brief 时自动从 goal 拆分）。'
+          const lines = all.map((c) => `${c.id} [${c.status === 'met' ? '已对账' : c.status === 'waived' ? '已放弃' : '未对账'}] ${c.text}${c.note ? ' · ' + c.note : ''}`)
+          return `【总秘·需求契约】${cs.total} 条 · 已对账 ${cs.met} · 未对账 ${cs.open} · 放弃 ${cs.waived} · 覆盖率 ${cs.pct}%\n` + lines.join('\n')
+        }
+        throw new Error('action 只能是 set|add|met|waive|list|audit')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_contract 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 24：zongmi_lesson
+  try {
+    ctx.tools.register({
+      name: 'zongmi_lesson',
+      description: '总秘·跨会话经验库（创新）：经验/教训全局共享，按关键词自动匹配并注入开工单与系统提示。action=add(text,kw[])|list(query?)|remove(id)|recall(task?)。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', description: 'add（默认）| list | remove | recall' },
+          text: { type: 'string', description: '经验内容（add 必填）' },
+          kw: { type: 'array', items: { type: 'string' }, description: '触发关键词（add 用）' },
+          query: { type: 'string', description: 'list 过滤或 recall 的任务描述' },
+          id: { type: 'string', description: 'remove 用：L1' },
+          task: { type: 'string', description: 'recall 用：任务文本' },
+        },
+        additionalProperties: false,
+      },
+      timeoutMs: 15000,
+      execute: async (args = {}, exec) => {
+        const { s } = await withSession(exec)
+        if (!s) throw new Error('当前没有会话 ID')
+        await ready
+        const act = String(args?.action || (args?.text ? 'add' : 'list')).toLowerCase()
+        if (act === 'add') {
+          const item = addLesson(args?.text, args?.kw)
+          return `【总秘·经验已入库】${item.id} ${item.text}${item.kw?.length ? '｜触发词：' + item.kw.join('、') : ''}（跨会话共享，命中 ${item.hits} 次）`
+        }
+        if (act === 'remove') {
+          const key = String(args?.id || '').trim().toUpperCase()
+          const before = lessons.items.length
+          lessons.items = lessons.items.filter((x) => x.id.toUpperCase() !== key)
+          if (lessons.items.length === before) throw new Error('经验不存在：' + args?.id)
+          saveLessons()
+          return `【总秘·经验已删除】${key}`
+        }
+        if (act === 'recall') {
+          const q = clip(args?.task || args?.query, 300) || [s.decision?.goal, s.decision?.text, s.lastUserText].filter(Boolean).join(' ')
+          const hits = recallLessons(q, 5)
+          if (!hits.length) return '【总秘·经验召回】没有匹配到相关经验。'
+          return '【总秘·经验召回】任务：' + clip(q, 60) + '\n' + hits.map((l) => `· ${l.id} ${l.text}`).join('\n')
+        }
+        const q = clip(args?.query, 80).toLowerCase()
+        const list = q ? lessons.items.filter((x) => x.text.toLowerCase().includes(q) || (x.kw || []).some((k) => String(k).toLowerCase().includes(q))) : lessons.items
+        if (!list.length) return '【总秘·经验库】暂无经验（zongmi_lesson(action="add", text="…", kw=["关键词"]) 添加）。'
+        return `【总秘·经验库】共 ${lessons.items.length} 条：\n` + list.slice(-20).map((l) => `${l.id} ${l.text}${l.kw?.length ? '｜' + l.kw.join('/') : ''}（命中 ${l.hits}）`).join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_lesson 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 25：zongmi_bet
+  try {
+    ctx.tools.register({
+      name: 'zongmi_bet',
+      description: '总秘·决策回测（创新）：拍板时下注「若是好决定，会出现什么可观察信号」；到期验证 hit/miss，累计决策胜率。action=add(claim,signal?,due?)|hit(id)|miss(id)|list|score。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', description: 'add（默认）| hit | miss | list | score' },
+          claim: { type: 'string', description: 'add 用：被回测的决定/判断' },
+          signal: { type: 'string', description: 'add 用：可观察的验证信号' },
+          due: { type: 'number', description: 'add 用：到期轮次（相对当前轮 +N，默认 +6）' },
+          id: { type: 'string', description: 'hit/miss 用：B1' },
+          note: { type: 'string', description: '验证备注（可选）' },
+        },
+        additionalProperties: false,
+      },
+      timeoutMs: 15000,
+      execute: async (args = {}, exec) => {
+        const { sid, s } = await withSession(exec)
+        if (!s) throw new Error('当前没有会话 ID')
+        const act = String(args?.action || (args?.claim ? 'add' : 'list')).toLowerCase()
+        if (act === 'add') {
+          const dueTurn = Number.isFinite(Number(args?.due)) && Number(args.due) > 0 ? (s.turns || 0) + Math.floor(Number(args.due)) : (s.turns || 0) + 6
+          const b = addBet(s, { claim: args?.claim, signal: args?.signal, dueTurn })
+          if (!b) throw new Error('claim 不能为空')
+          saveState(sid)
+          return `【总秘·回测已下注】${b.id} 假设：${b.claim}${b.signal ? '｜验证信号：' + b.signal : ''}｜到期：第 ${b.dueTurn} 轮（当前 ${s.turns || 0}）`
+        }
+        if (act === 'hit' || act === 'miss') {
+          const b = findBet(s, args?.id)
+          if (b.status !== 'open') throw new Error(`回测 ${b.id} 已结算（${b.status}）`)
+          b.status = act
+          b.resolvedAt = nowIso()
+          if (args?.note) b.claim = clip(b.claim + '（' + clip(args.note, 40) + '）', 120)
+          const bs = betStats(s)
+          pushEvent(s, 'bet', `${b.id} ${act === 'hit' ? '命中' : '证伪'}`)
+          saveState(sid)
+          return `【总秘·回测结算】${b.id} → ${act === 'hit' ? '命中' : '证伪'}｜当前 命中 ${bs.hit} 证伪 ${bs.miss} 待验 ${bs.open}｜决策胜率 ${bs.rate != null ? bs.rate + '%' : '—'}`
+        }
+        if (act === 'score') {
+          const bs = betStats(s)
+          if (!bs.total) return '【总秘·决策胜率】暂无回测记录（zongmi_bet(action="add", claim="…") 开始下注）。'
+          const dueB = betsDue(s)
+          return `【总秘·决策胜率】${bs.rate != null ? bs.rate + '%' : '—'}（命中 ${bs.hit} · 证伪 ${bs.miss} · 待验 ${bs.open}）` + (dueB.length ? `｜到期待验：${dueB.map((b) => b.id + ' ' + clip(b.claim, 24)).join('；')}` : '')
+        }
+        const all = s.bets || []
+        if (!all.length) return '【总秘·回测】暂无记录。'
+        return '【总秘·回测】\n' + all.map((b) => `${b.id} [${b.status}] ${clip(b.claim, 50)}${b.signal ? '｜信号：' + clip(b.signal, 40) : ''}｜到期第 ${b.dueTurn} 轮`).join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_bet 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 26：zongmi_doctor
   try {
     ctx.tools.register({
       name: 'zongmi_doctor',
@@ -1930,7 +2269,8 @@ export function apply(ctx, config) {
           `存储：${storage ? '可用' : '不可用'} · 缓存会话 ${cache.size} · 主会话 ${mainSessions.size} · 动态目录 ${extra.length} 个额外包`,
           `配置：审阅每 ${cfg.reviewEverySteps} 轮 · 审阅者 ${cfg.reviewer} · 自动延伸${cfg.autoExtend ? '开' : '关'} · 红线${cfg.redline ? '开' : '关'}`,
         ]
-        if (s) lines.push(`本会话：开工${s.bootstrapped ? '是' : '否'} · 任务 ${s.tasks.length} · 否决 ${s.vetoes.filter((v) => v.status === 'active').length} · 预测未闭环 ${s.predictions.filter((p) => p.status === 'open').length} · 审阅 ${s.reviews.length} · 存储≈${stateBytes(s)} 字节`)
+        if (s) lines.push(`本会话：开工${s.bootstrapped ? '是' : '否'} · 任务 ${s.tasks.length} · 否决 ${s.vetoes.filter((v) => v.status === 'active').length} · 预测未闭环 ${s.predictions.filter((p) => p.status === 'open').length} · 契约 ${(s.contract || []).length} · 回测 ${(s.bets || []).length} · 审阅 ${s.reviews.length} · 存储≈${stateBytes(s)} 字节`)
+        try { lines.push(`全局：经验库 ${lessons.items.length} 条 · 偏好 ${profile.prefs.length} 条`) } catch {}
         if (probe.lastError) lines.push('最近错误：' + clip(probe.lastError, 200))
         lines.push('总秘不可关闭：要停用只能在 Maple Code 设置→插件里禁用/卸载 dsh-zongmi 插件本体。')
         return lines.join('\n')
@@ -1955,6 +2295,9 @@ export function apply(ctx, config) {
     'close                           结项复盘',
     'export                          导出可粘贴到任意 Agent 软件的通用总秘提示词',
     'briefing                        战报（健康度/进度/警戒）',
+    'contract set <原话>|list|met <C1>|waive <C1>  需求契约逐条对账',
+    'lesson add <文本>|list          跨会话经验库',
+    'bet add <决定>|hit <B1>|miss <B1>|list       决策回测与胜率',
     'rewind [back|<编号>|list]       回滚上一版决定',
     'watch add <文本>|list|done <W1>|clear  盯梢事项（每轮提醒直到办完）',
     'doctor                          自检',
@@ -1965,7 +2308,7 @@ export function apply(ctx, config) {
   try {
     ctx.effect(() => ctx.commands.register({
       name: 'zongmi',
-      description: '总秘：status | briefing | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile | close | rewind | watch | export | doctor | help',
+      description: '总秘：status | briefing | brief | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | memory <文本> | profile | close | rewind | watch | contract | lesson | bet | export | doctor | help',
       input: { hint: 'status | decide <文本> | veto <关键词>|<原因> | release <id> | orchestrate [任务] | doctor | help' },
       handler: async (invocation) => {
         try {
@@ -2090,6 +2433,63 @@ export function apply(ctx, config) {
             saveState(sid)
             return { kind: 'success', text: '【总秘·PORTABLE 提示词】（整段复制到任意 Agent 软件的系统提示/规则文件即可）\n\n' + PORTABLE_PROMPT }
           }
+          if (sub === 'contract') {
+            const cm = /^(\S*)\s*([\s\S]*)$/.exec(arg) || []
+            const cAct = (cm[1] || 'list').toLowerCase()
+            const cBody = (cm[2] || '').trim()
+            if (cAct === 'set') {
+              const made = setContract(s, splitRequirements(cBody, 8))
+              saveState(sid)
+              return { kind: 'success', text: made.length ? '需求契约已建立：\n' + made.map((c) => `${c.id} ${c.text}`).join('\n') : '没有可拆分的条目。' }
+            }
+            if (cAct === 'met' || cAct === 'waive') {
+              try {
+                const c = findContract(s, cBody)
+                c.status = cAct === 'met' ? 'met' : 'waived'
+                saveState(sid)
+                const cs = contractStats(s)
+                return { kind: 'success', text: `${c.id} ${cAct === 'met' ? '已对账' : '已放弃'}｜覆盖率 ${cs.pct}%` }
+              } catch (e) { return { kind: 'error', text: e?.message || '契约不存在' } }
+            }
+            const cs = contractStats(s)
+            return { kind: 'success', text: cs.total ? `需求契约 ${cs.total} 条：覆盖率 ${cs.pct}%｜未对账 ${cs.open}\n` + s.contract.map((c) => `${c.id} [${c.status === 'met' ? '已对账' : c.status === 'waived' ? '已放弃' : '未对账'}] ${c.text}`).join('\n') : '暂无契约条目（/zongmi contract set <原话>）。' }
+          }
+          if (sub === 'lesson') {
+            await ready
+            const lm = /^(\S*)\s*([\s\S]*)$/.exec(arg) || []
+            const lAct = (lm[1] || 'list').toLowerCase()
+            const lBody = (lm[2] || '').trim()
+            if (lAct === 'add') {
+              if (!lBody) return { kind: 'error', text: '用法：/zongmi lesson add <经验文本>' }
+              const it = addLesson(lBody, [])
+              return { kind: 'success', text: `经验已入库 ${it.id}：${it.text}` }
+            }
+            return { kind: 'success', text: lessons.items.length ? `经验库 ${lessons.items.length} 条：\n` + lessons.items.slice(-10).map((l) => `${l.id} ${l.text}`).join('\n') : '暂无经验。' }
+          }
+          if (sub === 'bet') {
+            const bm = /^(\S*)\s*([\s\S]*)$/.exec(arg) || []
+            const bAct = (bm[1] || 'list').toLowerCase()
+            const bBody = (bm[2] || '').trim()
+            if (bAct === 'add') {
+              if (!bBody) return { kind: 'error', text: '用法：/zongmi bet add <假设/决定>' }
+              const b = addBet(s, { claim: bBody, signal: '', dueTurn: (s.turns || 0) + 6 })
+              saveState(sid)
+              return { kind: 'success', text: `回测已下注 ${b.id}：${b.claim}` }
+            }
+            if (bAct === 'hit' || bAct === 'miss') {
+              try {
+                const b = findBet(s, bBody)
+                if (b.status !== 'open') return { kind: 'error', text: `回测 ${b.id} 已结算` }
+                b.status = bAct
+                b.resolvedAt = nowIso()
+                saveState(sid)
+                const bs = betStats(s)
+                return { kind: 'success', text: `回测 ${b.id} → ${bAct === 'hit' ? '命中' : '证伪'}｜胜率 ${bs.rate != null ? bs.rate + '%' : '—'}` }
+              } catch (e) { return { kind: 'error', text: e?.message || '回测不存在' } }
+            }
+            const bs = betStats(s)
+            return { kind: 'success', text: bs.total ? `决策胜率 ${bs.rate != null ? bs.rate + '%' : '—'}（命中 ${bs.hit} 证伪 ${bs.miss} 待验 ${bs.open}）` : '暂无回测记录（/zongmi bet add <决定>）。' }
+          }
           if (sub === 'briefing') {
             saveState(sid)
             const hh = healthOf(s)
@@ -2193,6 +2593,18 @@ export function apply(ctx, config) {
     blocks.push({ type: 'metric', label: '健康度', value: `${h.score}\/100`, caption: h.label + (h.reasons.length ? ' · ' + clip(h.reasons[0], 30) : ''), tone: h.level })
     blocks.push({ type: 'progress', value: pg.done, max: Math.max(pg.total, 1) })
     blocks.push({ type: 'text', tone: 'muted', text: `任务进度 ${pg.done}\/${pg.total}（${pg.pct}%）` + (openPreds.length ? `｜未闭环预测 ${openPreds.length}` : '') + (active.length ? `｜否决 ${active.length}` : '') })
+    try {
+      const cs = contractStats(s)
+      if (cs.total) {
+        blocks.push({ type: 'progress', value: cs.met, max: Math.max(cs.total - cs.waived, 1) })
+        blocks.push({ type: 'text', tone: cs.open ? 'warn' : 'good', text: `需求契约 ${cs.met}/${cs.total - cs.waived} 已对账（${cs.pct}%）` + (cs.open ? `｜未对账 ${cs.open}` : '｜全部对账') })
+      }
+      const bs = betStats(s)
+      if (bs.total) {
+        blocks.push({ type: 'metric', label: '决策胜率', value: bs.rate != null ? bs.rate + '%' : '—', caption: `命中 ${bs.hit} · 证伪 ${bs.miss} · 待验 ${bs.open}`, tone: bs.rate == null ? 'muted' : bs.rate >= 60 ? 'good' : 'warn' })
+      }
+      if (lessons.items.length) blocks.push({ type: 'text', tone: 'muted', text: `跨会话经验 ${lessons.items.length} 条（开工自动召回）` })
+    } catch {}
     blocks.push({ type: 'divider' })
 
     // 阶段条
@@ -2244,6 +2656,12 @@ export function apply(ctx, config) {
       blocks.push({ type: 'text', tone: 'muted', text: '未闭环预测：' + openPreds.slice(-4).map((p) => `${p.id} ${clip(p.text, 26)}`).join('；') })
     }
     if (watches.length) blocks.push({ type: 'text', tone: 'info', text: '盯梢：' + watches.slice(-4).map((w) => `${w.id} ${clip(w.text, 24)}`).join('；') })
+    try {
+      const openC = (s.contract || []).filter((c) => c.status === 'open').slice(-3)
+      if (openC.length) blocks.push({ type: 'text', tone: 'warn', text: '未对账契约：' + openC.map((c) => `${c.id} ${clip(c.text, 22)}`).join('；') })
+      const dueB = betsDue(s)
+      if (dueB.length) blocks.push({ type: 'text', tone: 'warn', text: '到期待验回测：' + dueB.map((b) => `${b.id} ${clip(b.claim, 22)}`).join('；') })
+    } catch {}
     if (lr) blocks.push({ type: 'text', tone: lr.verdict === 'reject' ? 'warn' : 'muted', text: `最近审阅 ${lr.id} · ${lr.verdict} · ${clip(lr.summary, 50)}` })
     const evs = (s.events || []).slice(-4)
     if (evs.length) blocks.push({ type: 'text', tone: 'muted', text: '最近动态：\n' + evs.slice().reverse().map((e) => `· ${fmtTime(e.at)} ${clip(e.text, 44)}`).join('\n') })
