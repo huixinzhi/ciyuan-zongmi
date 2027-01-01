@@ -6,7 +6,7 @@
 
 同一份包，四个地方能用：**Maple Code（手机）**、**DSH-Go App（手机）**、**DSH 桌面 / CLI（电脑）**，以及任何别的 AI 软件（用 `PORTABLE.md` 提示词）。
 
-当前版本：`7.7.0-ciyuan.3` · 许可：MIT
+当前版本：`7.7.0-ciyuan.4` · 许可：MIT
 
 ---
 
@@ -14,7 +14,7 @@
 
 ### 手机：Maple Code / DSH-Go App
 
-1. 下载安装包 [ciyuan-zongmi-7.7.0-ciyuan.3.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v7.7.0-ciyuan.3/ciyuan-zongmi-7.7.0-ciyuan.3.tgz)，或在仓库根目录执行 `npm pack` 生成。
+1. 下载安装包 [ciyuan-zongmi-7.7.0-ciyuan.4.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v7.7.0-ciyuan.4/ciyuan-zongmi-7.7.0-ciyuan.4.tgz)，或在仓库根目录执行 `npm pack` 生成。
    - **Maple Code**：设置 → 插件 → **导入插件包** → 选它。
    - **DSH-Go App**：设置 → 插件 → 已安装 页顶部 **从本地导入** → 选它（只认 npm pack 生成的 `.tgz`，不要选 zip）。
 2. 重启（Maple Code 重启 App；DSH-Go 按提示重启本机引擎）。
@@ -28,7 +28,7 @@
 
 | 你在哪用 | 安装包 | 怎么装 |
 |---|---|---|
-| Maple Code（手机） | `ciyuan-zongmi-7.7.0-ciyuan.3.tgz` | 设置 → 插件 → 导入插件包 |
+| Maple Code（手机） | `ciyuan-zongmi-7.7.0-ciyuan.4.tgz` | 设置 → 插件 → 导入插件包 |
 | DSH-Go App（手机） | 同一个 `.tgz` | 设置 → 插件 → 已安装 → 从本地导入 |
 | DSH 桌面 / CLI（电脑） | 解压后的 `package/` | `install-dsh.sh` / `install-dsh.ps1` |
 
@@ -187,7 +187,7 @@
      "active": true,
      "local": true,
      "name": "ciyuan-zongmi",
-     "version": "7.7.0-ciyuan.3",
+     "version": "7.7.0-ciyuan.4",
      "settings": { "authority": "full" }
    }
    ```
@@ -216,7 +216,7 @@ A：默认会动手（这是给它的权限）。但根级删除、格式化、�
 A：胶囊与面板要宿主带 dshGo 桥（Maple Code 和 DSH-Go App 都有，纯 DSH 桌面 / CLI 没有）。工具、门禁、否决、红线、命令都正常；状态存在 `~/.dsh/ciyuan-zongmi/`。
 
 **Q：DSH-Go App「从本地导入」提示「请选择由 npm pack 生成的 .tgz 插件包」？**
-A：那个入口只认 npm pack 打的 `.tgz`（主包 `ciyuan-zongmi-7.7.0-ciyuan.3.tgz` 就是），不能选 `-pc.zip` 或别的压缩包。
+A：那个入口只认 npm pack 打的 `.tgz`（主包 `ciyuan-zongmi-7.7.0-ciyuan.4.tgz` 就是），不能选 `-pc.zip` 或别的压缩包。
 
 **Q：放在别的 AI 软件里能用吗？**
 A：能。`PORTABLE.md` 是通用版提示词；`adapters/` 里给了 Claude Code、Cursor、Codex、Gemini CLI、Cline、Windsurf 各自该放哪个文件。
@@ -224,6 +224,12 @@ A：能。`PORTABLE.md` 是通用版提示词；`adapters/` 里给了 Claude Cod
 ---
 
 ## 版本记录
+
+### 7.7.0-ciyuan.4
+
+- 不改功能：回归测试启动时把 `DSH_HOME` 指到临时目录并登记 AgentTeams / 提问引导，干净环境 `node --test test/*.mjs` 7/7 全过（之前没装 AgentTeams 的机器会挂 1 项）。
+- README 工具表补上漏掉的 `zongmi_clarify`；工具数口径改为 21 个（20 个 zongmi_* + download_file，后者需 jobs 服务才注册）。
+- DESIGN 工具清单补 `zongmi_clarify` / `download_file`；index.js 头注释版本号对齐。
 
 ### 7.7.0-ciyuan.3
 

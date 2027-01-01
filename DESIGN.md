@@ -11,16 +11,24 @@
 - `lib/catalog.mjs`：插件调度目录
 - `PORTABLE.md` + `adapters/`：跨 Agent 软件接入
 
-## 工具（20 个）
+## 工具（20 个 zongmi_* + download_file；download_file 需宿主 jobs 服务）
 
 - 开工：`zongmi_brief`（自动补全理解/判断/拍板/任务/做完的标准/可能踩的坑/延伸）、`zongmi_status`、`zongmi`（自检）
 - 决策：`zongmi_decide`、`zongmi_veto`（soft/hard + 内置红线 + guard）
 - 执行：`zongmi_task`（验收只凭实际产物）、`zongmi_review`（独立第二模型复核）
 - 预判：`zongmi_predict`、`zongmi_premortem`（事前验尸）
 - 能力件：`zongmi_tradeoff`（权衡打分）、`zongmi_reframe`（升维）、`zongmi_understand`（读懂用户）、`zongmi_foresee`（用户下一步推演）、`zongmi_context`（上下文压缩/检索）
+- 提问：`zongmi_clarify`（内嵌提问引导；确认的任务说明会被 `zongmi_brief` 采用）
 - 其他：`zongmi_orchestrate`（插件调度）、`zongmi_memory`、`zongmi_profile`、`zongmi_export`、`zongmi_close`
+- 下载：`download_file`（后台并行分段/断点续传/SHA-256；依赖宿主 jobs 服务，没有就不注册）
 
 ## 版本记录
+
+### 7.7.0-ciyuan.4：测试隔离 + 文档补漏（不改功能）
+
+- 回归测试不再依赖机器上真实的 `~/.dsh`：测试启动时把 `DSH_HOME` 指到临时目录并登记 AgentTeams / 提问引导，干净环境 7/7 全过（之前没有 ~/.dsh 时「内嵌提问引导与 AgentTeams 衔接」会挂）
+- README 工具表补上漏掉的 `zongmi_clarify`；工具数口径改为「21 个：20 个 zongmi_* + download_file（需 jobs 服务才注册）」；DESIGN 工具清单同样补齐
+- index.js 头注释版本号与 package.json 对齐
 
 ### 7.7.0-ciyuan.1 · cap-c6：当前任务与历史分开计数
 
@@ -252,7 +260,7 @@
 - `warnTokens`（默认 100000）达到时，pre-step 要求在结尾延伸中额外提醒 `/compact`。
 
 
-### 7.7.0-ciyuan.3 · cap-c8：内嵌提问引导与 AgentTeams 衔接
+### 7.7.0-ciyuan.4 · cap-c8：内嵌提问引导与 AgentTeams 衔接
 
 - `lib/clarify.mjs`：需求确认问题生成与回答归并；`zongmi_clarify` 维护会话状态并落盘。
 - `zongmi_brief` 自动采用已确认任务说明的 goal / acceptance / avoid；pre-step 对模糊需求提示走内嵌确认流程。

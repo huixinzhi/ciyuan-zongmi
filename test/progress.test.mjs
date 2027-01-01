@@ -1,8 +1,20 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
-import { resolve } from 'node:path'
+import { resolve, join } from 'node:path'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { setTimeout as tick } from 'node:timers/promises'
+
+// 测试不依赖机器上真实的 ~/.dsh：给一个临时 DSH_HOME，里面登记好可选搭档插件，
+// 这样「已装 AgentTeams / 提问引导」的断言在干净环境也能通过。
+const fakeDshHome = mkdtempSync(join(tmpdir(), 'ciyuan-dsh-home-'))
+mkdirSync(join(fakeDshHome, 'profiles', 'web'), { recursive: true })
+writeFileSync(join(fakeDshHome, 'profiles', 'web', 'package.json'), JSON.stringify({
+  dependencies: { '@nanmicoder/dsh-agent-teams': '*', 'dsh-help-me-to-ask': '*' },
+}))
+process.env.DSH_HOME = fakeDshHome
+process.on('exit', () => { try { rmSync(fakeDshHome, { recursive: true, force: true }) } catch {} })
 
 const entry = process.env.CIYUAN_ROOT
   ? pathToFileURL(resolve(process.env.CIYUAN_ROOT, 'index.js'))
