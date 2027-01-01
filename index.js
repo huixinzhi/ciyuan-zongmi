@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.14）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.15）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -2928,7 +2928,7 @@ export function apply(ctx, config) {
     lines.push(`核心文件：${missing.length ? '缺 ' + missing.join('、') : '齐全'}`)
     if (missing.length) problems.push('缺少核心文件：' + missing.join('、'))
 
-    const staticScript = join(root, 'scripts', 'test-static.mjs')
+    const staticScript = join(root, 'scripts', 'verify-static.mjs')
     if (existsSync(staticScript)) {
       let out = ''
       try {
@@ -2938,8 +2938,8 @@ export function apply(ctx, config) {
       lines.push(`静态检查：${m ? `${m[1]} 通过 / ${m[2]} 失败` : '未得到结果'}`)
       if (!m || Number(m[2]) > 0) problems.push('静态检查未全过（跑 npm run test:static 查看 FAIL 行）')
     } else {
-      lines.push('静态检查：未提供 scripts/test-static.mjs（未执行）')
-      problems.push('缺少 scripts/test-static.mjs')
+      lines.push('静态检查：未提供 scripts/verify-static.mjs（未执行）')
+      problems.push('缺少 scripts/verify-static.mjs')
     }
 
     let testFiles = []

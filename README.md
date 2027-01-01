@@ -28,7 +28,7 @@
 
 按 pstack 的「先减后加」原则，仓库只保留能跑、能被读到的内容：
 
-- `pstack/skills/`：60 个技能的 `SKILL.md`、22 个 playbook、references 原文；本机不可运行的 TS / Lean / YAML / 可执行脚本附件已删除。
+- `pstack/skills/`：60 个技能的 `SKILL.md`、22 个 playbook、references 原文；本机不可运行的 TS / Lean / YAML / 可执行脚本附件已删除。保留的 SKILL.md 原文里提到的 `scripts/…` 路径仅作文本参考，附件不再随包分发。
 - `index.js` + `lib/`：插件本体与工具实现；`scripts/` + `test/`：零依赖校验与离线测试。
 - 全仓文本行数约 2.7 万 → 约 1.35 万（-50%）；自有代码约 9.4k 行。回退点：git tag `pre-shrink-8.0.0-ciyuan.14`。
 

@@ -30,5 +30,9 @@ check('技能路由 12 类', TASK_TYPES.length === 12 && routeTask('修复这个
 check('zongmi_skill 支持 route', indexSrc.includes("route: { type: 'string'") && indexSrc.includes('formatRoute(routeTask('))
 check('package files 含 pstack', (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).files || []).includes('pstack'))
 for (const [f, needle] of [['install.sh', '"$HERE/pstack"'], ['install-dsh.sh', 'cp -R "$HERE/pstack"'], ['install-dsh.ps1', '(Join-Path $here "pstack")']]) check(`${f} 拷贝 pstack`, readFileSync(join(ROOT, f), 'utf8').includes(needle))
+const leftovers = []
+const walk = (dir) => { for (const e of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, e.name); if (e.isDirectory()) walk(p); else if (!e.name.endsWith('.md') && e.name !== 'LICENSE') leftovers.push(p) } }
+walk(join(ROOT, 'pstack'))
+check('pstack 只保留文档（无脚本附件）', leftovers.length === 0, leftovers.slice(0, 3).join(','))
 console.log(failed ? `FAILED ${failed}` : 'ALL PASS')
 process.exit(failed ? 1 : 0)
