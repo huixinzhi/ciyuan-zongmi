@@ -115,7 +115,7 @@ const ROLE_PROMPT = [
   '2. 先给判断：真正想要什么、哪里没说透；方向有问题直接指出并给替代方案，不当应声虫。',
   '3. 直接干到可验证的结果：可逆的自己定；不可逆/对外生效（发布、删除、付款、公开）先确认。',
   '4. 只报实情：做完什么、没做完什么、怎么验证的。',
-  '5. 结尾 5 条「延伸」：前 3 条是延伸（下一步 / 还能加什么 / 可能踩的坑），后 2 条是推演（从「用户接下来可能」里挑最可能的 2 条直接写成延伸句子，不要标「推演」字样）。',
+  '5. 结尾 5 条「延伸」：前 3 条是延伸（下一步 / 还能加什么 / 可能踩的坑），每条带「动作 / 预计耗时 / 依赖」结构；后 2 条是推演（从「用户接下来可能」里挑最可能的 2 条直接写成延伸句子，不要标「推演」字样）。',
   '',
   '## 步数与节奏',
   '- 步数上限 8 步：到上限会自动提示收尾，接近上限时优先收尾并报告已有结果。',
@@ -147,7 +147,7 @@ const ROLE_PROMPT = [
   '',
   '## 输出风格',
   '- 结论先行、简短直给；交付完整可用，不交半成品。',
-  '- 交付结尾固定「延伸」5 条：第 1-3 条是延伸（下一步 / 还能加什么 / 后续注意），第 4-5 条是推演（从「用户接下来可能」挑最可能的 2 条直接写成延伸句子，不要标「推演」字样），这 5 条统一放在「延伸」里编号显示。',
+  '- 交付结尾固定「延伸」5 条：第 1-3 条是延伸（下一步 / 还能加什么 / 后续注意），每条带「动作 / 预计耗时 / 依赖」结构；第 4-5 条是推演（从「用户接下来可能」挑最可能的 2 条直接写成延伸句子，不要标「推演」字样），这 5 条统一放在「延伸」里编号显示。',
   '- 推演只是推测，别当事实说死；可按里面的提前准备顺手做好。',
 ].join('\n')
 
@@ -161,7 +161,7 @@ const PORTABLE_PROMPT = [
   '2. 先给判断（真正想要什么、哪里没说透），方向有问题直说并给替代方案。',
   '3. 直接干到可验证的结果；不可逆/对外生效先确认。',
   '4. 只报实情：做完什么、没做完什么、怎么验证的。',
-  '5. 结尾 5 条「延伸」：前 3 条是延伸（下一步 / 还能加什么 / 可能踩的坑），后 2 条是推演（用户接下来最可能的 2 条直接写成延伸句子，不要标「推演」字样）。',
+  '5. 结尾 5 条「延伸」：前 3 条是延伸（下一步 / 还能加什么 / 可能踩的坑），每条带「动作 / 预计耗时 / 依赖」结构；后 2 条是推演（用户接下来最可能的 2 条直接写成延伸句子，不要标「推演」字样）。',
   '',
   '## 权限',
   '- 用户已授予总秘执行权与操作权：直接动手做完，不把「要不要做」抛回给用户；不可逆/对外生效先确认。',
@@ -517,6 +517,8 @@ export function apply(ctx, config) {
         id: typeof r.id === 'string' ? r.id : 'R?', at: r.at || nowIso(),
         verdict: ['pass', 'conditional', 'reject'].includes(r.verdict) ? r.verdict : 'conditional',
         summary: clip(r.summary || '', LIMITS.reviewSummary), reviewer: clip(r.reviewer || '', 60),
+        model: clip(r.model || '', 60), durationMs: Number.isFinite(Number(r.durationMs)) ? Number(r.durationMs) : null,
+        items: Array.isArray(r.items) ? r.items.slice(0, 12).map((x) => clip(x, 160)).filter(Boolean) : [],
       }
     }).filter(Boolean).slice(-MAX_REVIEWS)
     out.nextReview = Math.max(num(raw.nextReview, 1), out.reviews.reduce((n, r) => Math.max(n, parseInt(String(r.id).replace(/^\D+/, ''), 10) || 0), 0) + 1)
@@ -578,6 +580,7 @@ export function apply(ctx, config) {
         confirmed: c.confirmed === true, skipped: c.skipped === true,
         questions: Array.isArray(c.questions) ? c.questions.slice(0, 6).map((q) => ({
           id: clip(q?.id || '', 20), question: clip(q?.question || '', 120),
+          default: clip(q?.default || '', 80), skipEffect: clip(q?.skipEffect || '', 80),
           options: Array.isArray(q?.options) ? q.options.slice(0, 5).map((o) => ({
             key: clip(o?.key || '', 20), label: clip(o?.label || '', 80), desc: clip(o?.desc || '', 120),
           })) : [],
@@ -805,13 +808,15 @@ export function apply(ctx, config) {
           for (const v of s.vetoes) {
             if (!v || v.status !== 'active') continue
             if (!vetoToolMatch(v, exec.name)) continue
-            if (v.match?.length && !matchAny(v.match, txt)) continue
+            const hitPat = v.match?.length ? matchAny(v.match, txt) : ''
+            if (v.match?.length && !hitPat) continue
             probe.guardDenied++
             s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
+            const hitDesc = `命中：工具 ${exec.name}${hitPat ? ` · 关键词「${hitPat}」` : ''} · 参数「${clip(txt, 60)}」`
             if (v.kind === 'hard') {
-              return { reason: `【总秘·一票否决 ${v.id}（hard）】${v.reason}。硬否决只能由用户执行 /zongmi release ${v.id} 解除；不要换工具绕过。` }
+              return { reason: `【总秘·一票否决 ${v.id}（hard）】${v.reason}。${hitDesc}。硬否决只能由用户执行 /zongmi release ${v.id} 解除；不要换工具绕过。` }
             }
-            return { reason: `【总秘·一票否决 ${v.id}（soft）】${v.reason}。如确有新证据，可调用 zongmi_veto(action="override", id="${v.id}", evidence="…") 解除；否则换合规做法。` }
+            return { reason: `【总秘·一票否决 ${v.id}（soft）】${v.reason}。${hitDesc}。如确有新证据，可调用 zongmi_veto(action="override", id="${v.id}", evidence="…") 解除；否则换合规做法（单次放行：/zongmi release ${v.id}）。` }
           }
           const dec = s.decision
           if (dec && dec.status === 'active' && Array.isArray(dec.forbidden) && dec.forbidden.length) {
@@ -957,7 +962,7 @@ export function apply(ctx, config) {
           const activeVetoes = s.vetoes.filter((v) => v.status === 'active')
           const lastReview = currentReview(s)
           const parts = []
-          parts.push('本轮规矩：开头复述用户要什么 → 先给判断再动手 → 结尾 5 条延伸（前 3 条延伸 + 后 2 条推演）')
+          parts.push('本轮规矩：开头复述用户要什么 → 先给判断再动手 → 结尾 5 条延伸（前 3 条带「动作 / 预计耗时 / 依赖」+ 后 2 条推演）')
           parts.push('步数节奏：每步合并多个小动作（读写/命令/测试并进少量调用），别零碎消耗步数（上限 8 步）')
           try {
             const fz = foreseeNext(foreseeTopic(s), 3, foreseeState(s))
@@ -1447,7 +1452,7 @@ export function apply(ctx, config) {
     return `执行权${e} 操作权${o}${tail}`
   }
 
-  function addTask(s, { title, detail, assignee }) {
+  function addTask(s, { title, detail, assignee, evidence }) {
     const tTitle = clip(title, LIMITS.title)
     if (!tTitle) throw new Error('任务 title 不能为空')
     // 自动登记、显式开工、直接加任务都从这里开始新批次，历史仍可查询。
@@ -1462,7 +1467,7 @@ export function apply(ctx, config) {
     }
     const task = {
       id: 'T' + s.nextTask++, title: tTitle, detail: clip(detail, LIMITS.detail),
-      assignee: clip(assignee, LIMITS.assignee), state: 'todo', note: '',
+      assignee: clip(assignee, LIMITS.assignee), state: 'todo', note: '', evidence: clip(evidence, 300),
       createdAt: nowIso(), updatedAt: nowIso(),
     }
     s.tasks.push(task)
@@ -1867,6 +1872,7 @@ export function apply(ctx, config) {
           assignee: { type: 'string' },
           state: { type: 'string', enum: STATES },
           note: { type: 'string' },
+          evidence: { type: 'string', description: '验收证据：文件路径 / 命令输出摘要 / diff 摘要（≤300 字）' },
           verdict: { type: 'string', enum: ['accept', 'reject'], description: 'review 用：accept 通过 / reject 打回' },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         },
@@ -1879,9 +1885,9 @@ export function apply(ctx, config) {
         if (!s) throw new Error('当前没有会话 ID，无法操作任务')
         const action = ['add', 'update', 'list', 'review'].includes(args?.action) ? args.action : 'list'
         if (action === 'add') {
-          const t = addTask(s, { title: args?.title, detail: args?.detail, assignee: args?.assignee })
+          const t = addTask(s, { title: args?.title, detail: args?.detail, assignee: args?.assignee, evidence: args?.evidence })
           saveState(sid)
-          return `【总秘·任务已建】${t.id} ${t.title}（待办）${t.detail ? ' — ' + t.detail : ''}`
+          return `【总秘·任务已建】${t.id} ${t.title}（待办）${t.detail ? ' — ' + t.detail : ''}${t.evidence ? ' · 证据：' + t.evidence : ''}`
         }
         if (action === 'update') {
           const t = findTask(s, args?.id)
@@ -1897,17 +1903,19 @@ export function apply(ctx, config) {
             t.title = title
           }
           if (args?.detail !== undefined) t.detail = clip(args.detail, LIMITS.detail)
+          if (args?.evidence !== undefined) t.evidence = clip(args.evidence, 300)
           t.placeholder = false
           t.updatedAt = nowIso()
           if (args?.state !== undefined) pushEvent(s, 'task', `${t.id} → ${STATE_LABEL[t.state]}`)
           saveState(sid)
-          return `【总秘·任务已更新】${t.id} ${STATE_LABEL[t.state]} ${t.title}${t.note ? ' · ' + t.note : ''}`
+          return `【总秘·任务已更新】${t.id} ${STATE_LABEL[t.state]} ${t.title}${t.note ? ' · ' + t.note : ''}${t.evidence ? ' · 证据：' + t.evidence : ''}`
         }
         if (action === 'review') {
           const t = findTask(s, args?.id)
           const verdict = args?.verdict
           if (verdict !== 'accept' && verdict !== 'reject') throw new Error('review 需要 verdict=accept 或 reject')
           const note = clip(args?.note, LIMITS.note)
+          if (args?.evidence !== undefined) t.evidence = clip(args.evidence, 300)
           if (verdict === 'accept') {
             t.state = 'done'
             t.note = clip('验收通过' + (note ? '：' + note : ''), LIMITS.note)
@@ -1919,7 +1927,7 @@ export function apply(ctx, config) {
           pushEvent(s, 'review', `验收${verdict === 'accept' ? '通过' : '打回'} ${t.id}`)
           saveState(sid)
           const open = s.tasks.filter((x) => x.state !== 'done').length
-          return `【总秘·验收${verdict === 'accept' ? '通过' : '打回'}】${t.id} ${t.title}${note ? ' · ' + note : ''}；剩余没做完 ${open} 件。${open === 0 ? '可 zongmi_close 结项。' : ''}`
+          return `【总秘·验收${verdict === 'accept' ? '通过' : '打回'}】${t.id} ${t.title}${note ? ' · ' + note : ''}${t.evidence ? ' · 证据：' + t.evidence : ''}；剩余没做完 ${open} 件。${open === 0 ? '可 zongmi_close 结项。' : ''}`
         }
         const limit = Number.isInteger(args?.limit) ? Math.min(Math.max(args.limit, 1), 50) : 20
         let tasks = s.tasks
@@ -1928,7 +1936,7 @@ export function apply(ctx, config) {
           tasks = tasks.filter((t) => t.state === args.state)
         }
         if (!tasks.length) return '【总秘·任务】没有符合条件的任务。'
-        return `【总秘·任务（${tasks.length}）】\n` + tasks.slice(-limit).map((t) => `${t.id} [${STATE_LABEL[t.state]}] ${t.title}${t.assignee ? ' @' + t.assignee : ''}${t.detail ? ' — ' + clip(t.detail, 80) : ''}${t.note ? ' · ' + clip(t.note, 60) : ''}`).join('\n')
+        return `【总秘·任务（${tasks.length}）】\n` + tasks.slice(-limit).map((t) => `${t.id} [${STATE_LABEL[t.state]}] ${t.title}${t.assignee ? ' @' + t.assignee : ''}${t.detail ? ' — ' + clip(t.detail, 80) : ''}${t.note ? ' · ' + clip(t.note, 60) : ''}${t.evidence ? ' · 证据：' + clip(t.evidence, 60) : ''}`).join('\n')
       },
     })
     probe.tools++
@@ -1938,15 +1946,18 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_review',
-      description: '总秘独立复核。action=brief（默认）返回「复核任务单」：按单用 subagent（默认 team-reviewer）交独立第二模型复核；再用 action=record 记录 verdict=pass|conditional|reject + summary。重大交付前必须走；reject 要整改复验，不硬交付。',
+      description: '总秘独立复核。action=brief（默认）返回「复核任务单」：按单用 subagent（默认 team-reviewer）交独立第二模型复核；再用 action=record 记录 verdict=pass|conditional|reject + summary，可附 model / durationMs / items。重大交付前必须走；reject 要整改复验，不硬交付。',
       parameters: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['brief', 'record'], description: 'brief 拿任务单（默认）| record 记录结论' },
           focus: { type: 'string', description: 'brief 用：复核重点（可选）' },
-          verdict: { type: 'string', enum: ['pass', 'conditional', 'reject'], description: 'record 用' },
+          verdict: { type: 'string', enum: ['pass', 'conditional', 'reject'], description: 'record 用（复核超时按 reject 记并在摘要注明超时）' },
           summary: { type: 'string', description: 'record 用：结论摘要' },
           reviewer: { type: 'string', description: 'record 用：复核者（默认 team-reviewer）' },
+          model: { type: 'string', description: 'record 用：复核模型（可选）' },
+          durationMs: { type: 'integer', minimum: 0, description: 'record 用：复核耗时（毫秒，可选）' },
+          items: { type: 'array', items: { type: 'string' }, description: 'record 用：不通过的具体条目（可选）' },
         },
         additionalProperties: false,
       },
@@ -1961,14 +1972,18 @@ export function apply(ctx, config) {
           if (!verdict) throw new Error('verdict 必须是 pass | conditional | reject')
           const summary = clip(args?.summary, LIMITS.reviewSummary) || '（未写摘要）'
           const reviewer = clip(args?.reviewer, 60) || cfg.reviewer || DEFAULTS.reviewer
+          const model = clip(args?.model, 60)
+          const items = Array.isArray(args?.items) ? args.items.slice(0, 12).map((x) => clip(x, 160)).filter(Boolean) : []
+          const durationMs = Number.isFinite(Number(args?.durationMs)) ? Math.max(0, Math.floor(Number(args.durationMs))) : null
           while (s.reviews.length >= MAX_REVIEWS) s.reviews.shift()
-          const rec = { id: 'R' + s.nextReview++, at: nowIso(), verdict, summary, reviewer }
+          const rec = { id: 'R' + s.nextReview++, at: nowIso(), verdict, summary, reviewer, model, durationMs, items }
           s.reviews.push(rec)
           s.lastReviewAt = rec.at
           s.lastReviewTurn = s.turns || 0
           pushEvent(s, 'review', `复核 ${rec.id} ${verdict}`)
           saveState(sid)
-          return `【总秘·复核已记录】${rec.id} · ${verdict}${verdict === 'reject' ? '（必须整改后重新复核，禁止硬交付）' : verdict === 'conditional' ? '（按意见整改后交付）' : '（可交付）'}\n摘要：${summary}\n下一步：${verdict === 'reject' ? '整改 → zongmi_task(update) → 再 zongmi_review record 复验' : 'zongmi_close 结项 → 交付'}`
+          const meta = [model ? `模型：${model}` : '', durationMs !== null ? `耗时：${(durationMs / 1000).toFixed(1)}s` : '', items.length ? `不通过条目：${items.join('；')}` : ''].filter(Boolean).join(' · ')
+          return `【总秘·复核已记录】${rec.id} · ${verdict}${verdict === 'reject' ? '（必须整改后重新复核，禁止硬交付）' : verdict === 'conditional' ? '（按意见整改后交付）' : '（可交付）'}${meta ? '\n' + meta : ''}\n摘要：${summary}\n下一步：${verdict === 'reject' ? '整改 → zongmi_task(update) → 再 zongmi_review record 复验' : 'zongmi_close 结项 → 交付'}`
         }
         const reviewer = cfg.reviewer || DEFAULTS.reviewer
         const focus = clip(args?.focus, 200)
@@ -1992,6 +2007,7 @@ export function apply(ctx, config) {
           '',
           '第 3 步：在 subagent 的 prompt 里附上复核材料：用户原话要求（逐条）、定下的方案与做完的标准、已做步骤/文件路径/命令输出、还差什么。',
           `拿到结果后调用 zongmi_review(action="record", verdict="pass"|"conditional"|"reject", summary="…", reviewer="${reviewer}")。`,
+          '可跳过：能（不调 subagent），但 zongmi_close 会提示「还没独立复核」；复核超时按 verdict="reject" 记录并在摘要注明超时。',
           '结论 reject：先整改再复验，不硬交付。',
         ].filter((x) => x !== '').join('\n')
       },
@@ -2372,7 +2388,8 @@ export function apply(ctx, config) {
           const lines = ['【总秘·需求确认】先问清再动手（内嵌提问引导）']
           lines.push('我理解你要的：' + (raw ? `「${clip(raw, 80)}」` : '（还没记录原话，请把用户的话传 raw）'))
           cl.questions.forEach((q, i) => {
-            lines.push(`${i + 1}. ${q.question}`)
+            lines.push(`${i + 1}. ${q.question}${q.default ? '（默认：' + q.default + '）' : ''}`)
+            if (q.skipEffect) lines.push(`   跳过后果：${q.skipEffect}`)
             q.options.forEach((o, j) => lines.push(`   ${String.fromCharCode(65 + j)}. ${o.label}${o.desc ? '（' + o.desc + '）' : ''}  [${o.key}]`))
           })
           lines.push('下一步：用 ask_user_question（或 dsh-ui 选择题卡片）把上面问题给用户选，最多 5 个；用户答完后调用 zongmi_clarify(action="answer", answers={goal:..., answer...}) 确认任务说明，再 zongmi_brief 开工。用户不想回答就用 action="skip"。确认前不要动手。')
