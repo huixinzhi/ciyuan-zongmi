@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.8）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.9）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -993,6 +993,12 @@ export function apply(ctx, config) {
             parts.push('提问引导：插件已原生内嵌 zongmi_clarify；需求模糊时先 zongmi_clarify(action="ask") 出带推断选项的问题，确认后再开工，不重复问')
           } catch {}
           if (activeVetoes.length) parts.push(`拦下 ${activeVetoes.length} 个操作（${activeVetoes.slice(-2).map((v) => v.id).join('、')}）`)
+          try {
+            const openPreds = s.predictions.filter((p) => p.status === 'open')
+            const premortemOpen = openPreds.filter((p) => p.from === 'premortem')
+            if (premortemOpen.length) parts.push(`premortem 检查点：${premortemOpen.length} 条事前验尸预测还没验证（${premortemOpen.slice(-3).map((p) => p.id).join('、')}）——有结果就 zongmi_predict hit/miss，结项前清掉`)
+            else if (openPreds.length) parts.push(`还有 ${openPreds.length} 条预测待验证（${openPreds.slice(-3).map((p) => p.id).join('、')}）：有结果用 zongmi_predict hit/miss`)
+          } catch {}
           if (lastReview?.verdict === 'reject') parts.push('复核被打回：先整改再 zongmi_review(record) 复验')
           else if (openTasks.some((t) => t.state === 'review')) parts.push('交付前：zongmi_review → subagent → zongmi_review(action="record") → zongmi_close')
           try {
@@ -2264,6 +2270,12 @@ export function apply(ctx, config) {
         const activeVetoes = s.vetoes.filter((v) => v.status === 'active')
         const lastReview = currentReview(s)
         const gaps = []
+        const preds = s.predictions || []
+        const openPreds = preds.filter((p) => p.status === 'open')
+        const premortemOpen = openPreds.filter((p) => p.from === 'premortem')
+        const predHit = preds.filter((p) => p.status === 'hit').length
+        const predMiss = preds.filter((p) => p.status === 'miss').length
+        if (premortemOpen.length) gaps.push(`premortem 检查点：还有 ${premortemOpen.length} 条预测没验证（${premortemOpen.slice(0, 5).map((p) => p.id).join('、')}）：先 zongmi_predict hit/miss`)
         if (open.length) gaps.push(`还有 ${open.length} 件没做完：` + open.slice(0, 6).map((t) => `${t.id} ${STATE_LABEL[t.state]} ${t.title}`).join('；'))
         if (lastReview?.verdict === 'reject') gaps.push(`最近复核 ${lastReview.id} 被打回，还没复验：` + clip(lastReview.summary, 80))
         if (!lastReview && s.tasks.length > 0) gaps.push('还没独立复核：重大交付前先 zongmi_review → subagent → record')
@@ -2278,6 +2290,7 @@ export function apply(ctx, config) {
           out.push(`验收证据：${withEv}/${s.tasks.length} 件任务挂了证据` + (noEv.length ? '；已完成但缺证据：' + noEv.slice(0, 6).map((t) => t.id).join('、') : ''))
         }
         if (s.decisions?.length) out.push('决策时间线：' + s.decisions.slice(-5).map((d) => `${fmtTime(d.at)} ${d.by || ''} ${clip(d.text, 60)}`).join(' → '))
+        if (preds.length) out.push(`预测：未验证 ${openPreds.length} 条` + (predHit + predMiss ? `｜已判定 ${predHit + predMiss} 条，命中率 ${Math.round((predHit / (predHit + predMiss)) * 100)}%` : '') + (premortemOpen.length ? `｜premortem 未验证 ${premortemOpen.slice(0, 5).map((p) => p.id).join('、')}` : ''))
         if (activeVetoes.length) out.push('拦下的操作：' + activeVetoes.map((v) => `${v.id}(${v.kind})`).join('、'))
         if (args?.note) out.push('备注：' + clip(args.note, 200))
         out.push('结论：' + (gaps.length ? '还不能交付——先补齐：\n- ' + gaps.join('\n- ') : '可以交付（交付前对照用户原话逐条核对）'))

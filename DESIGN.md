@@ -43,6 +43,11 @@
 
 ## 版本记录
 
+### 8.0.0-ciyuan.9：premortem 活检查点
+
+- 每轮 pre-step 提醒未验证的 premortem 预测，提示用 zongmi_predict hit/miss 验证。
+- zongmi_close 输出预测未验证数、已判定命中率；存在未验证的 premortem 预测时计入交付缺口。
+
 ### 8.0.0-ciyuan.8：预测校准
 
 - zongmi_predict 的 list / hit / miss 输出本会话命中率与待验证数。
