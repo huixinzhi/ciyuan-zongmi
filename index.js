@@ -28,6 +28,7 @@ import { createShuAccess } from './lib/shu-io.mjs'
 import { REVIEW_GATES, evidenceWeak, gateAcceptEvidence } from './lib/review-gates.mjs'
 import { gateTurnStep, stepCapNotice } from './lib/turn-steps.mjs'
 import { pstackIndex, pstackSearch, pstackRead, pstackHint } from './lib/pstack.mjs'
+import { routeTask, formatRoute } from './lib/skill-router.mjs'
 import { guardErrorFallback } from './lib/security.mjs'
 
 export const name = 'ciyuan-zongmi'
@@ -153,6 +154,7 @@ const ROLE_PROMPT = [
   '- zongmi_decide：改判留痕；zongmi_veto：一票否决（soft 可凭新证据 override，hard 只能用户 release）。',
   '- zongmi_task：任务与验收（review accept/reject 只凭实际产物）；zongmi_review：重大交付前交独立第二模型复核（subagent 默认 team-reviewer）；zongmi_predict：预测 hit/miss；zongmi_orchestrate：插件调度；zongmi_close：结项。',
   '- 能力件：zongmi_premortem 事前验尸（先想怎么黄）· zongmi_tradeoff 权衡打分 · zongmi_reframe 升维（往上问一层）· zongmi_understand 读懂用户（模糊时先确认）· zongmi_foresee 用户下一步推演（接下来可能怎么做、苗头信号、提前准备）· zongmi_context 上下文压缩管理（占用/摘要/检索）· zongmi_export 跨软件导出 · zongmi_memory / zongmi_profile 记忆与偏好 · zongmi_status / zongmi 状态自检。',
+  '- zongmi_skill：pstack 技能路由（route=任务描述先分类，只返回任务类型 + 建议先读的技能名）；name 取技能/原则全文。',
   '- download_file：后台下载 HTTP(S) 文件（并行分段、断点续传、SHA-256 校验、实时进度）；/tp-download pause|resume <job-id> 暂停或继续（pause-all / resume-all 全部）。',
   '',
   '## 说人话',
@@ -1848,6 +1850,7 @@ export function apply(ctx, config) {
         }
         if (cl) out.push('已确认任务说明：' + clip(clarifySummary({ confirmed: true, brief: cl }), 200))
         out.push('我的判断：' + intent)
+        try { out.push(formatRoute(routeTask([goal, intent, decisionText].join(' ')), { brief: true })) } catch {}
         out.push(`拍板（${policy.label}）：${decisionText}`)
         out.push('权限：' + authLine(s, cfg))
         if (optionsList.length) out.push('做法：' + clipList(optionsList, 3, LIMITS.option).map((o, i) => `${String.fromCharCode(65 + i)}. ${o}`).join('  '))
@@ -2291,10 +2294,11 @@ export function apply(ctx, config) {
   // ---------------------------------------------------------------- 工具 8b：zongmi_skill（pstack 技能库）
   registerTool({
       name: 'zongmi_skill',
-      description: 'pstack 工程技能库（60 个技能，含 24 条原则，随总秘内置）：无参列技能索引；query 关键词搜索；name 取技能或 playbook 全文（如 poteto-mode、tdd、principle-laziness-protocol、poteto-mode/playbooks/bug-fix）。任务型开工前先查相应技能，按原则行事。',
+      description: 'pstack 工程技能库（60 个技能，含 24 条原则，随总秘内置）：route=任务描述（先分类，只返回任务类型与建议技能名，不返回全文）；无参列技能索引；query 关键词搜索；name 取技能或 playbook 全文（如 poteto-mode、tdd、principle-laziness-protocol、poteto-mode/playbooks/bug-fix）。任务型开工前先 route 再按需读。',
       parameters: {
         type: 'object',
         properties: {
+          route: { type: 'string', description: '任务描述：先分类，返回任务类型与建议先读的技能名（不返回全文）' },
           name: { type: 'string', description: '技能名或子文件，如 poteto-mode / principle-laziness-protocol / poteto-mode/playbooks/bug-fix' },
           query: { type: 'string', description: '关键词搜索技能名与描述' },
           max: { type: 'integer', description: '返回最大字符数（name 读取时有效，默认 12000，上限 40000）' },
@@ -2304,6 +2308,8 @@ export function apply(ctx, config) {
       output: TOOL_OUTPUT,
       timeoutMs: 15000,
       execute: async (args = {}) => {
+        const routeText = clip(args?.route, 400)
+        if (routeText) return formatRoute(routeTask(routeText))
         const name = clip(args?.name, 200)
         if (name) {
           const r = pstackRead(name, args?.max)

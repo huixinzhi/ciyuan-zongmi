@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pstackIndex, pstackSearch, pstackRead, pstackHint } from '../lib/pstack.mjs'
+import { TASK_TYPES, routeTask } from '../lib/skill-router.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 let failed = 0
@@ -25,6 +26,8 @@ check('pstackHint 带常驻原则', pstackHint('修复 bug 加测试').includes(
 const indexSrc = readFileSync(join(ROOT, 'index.js'), 'utf8')
 check('zongmi_skill 已注册', indexSrc.includes("name: 'zongmi_skill'"))
 check('pre-step 注入 pstackHint', /parts\.push\(pstackHint\(/.test(indexSrc))
+check('技能路由 12 类', TASK_TYPES.length === 12 && routeTask('修复这个 bug').type === 'bug-fix')
+check('zongmi_skill 支持 route', indexSrc.includes("route: { type: 'string'") && indexSrc.includes('formatRoute(routeTask('))
 check('package files 含 pstack', (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).files || []).includes('pstack'))
 for (const [f, needle] of [['install.sh', '"$HERE/pstack"'], ['install-dsh.sh', 'cp -R "$HERE/pstack"'], ['install-dsh.ps1', '(Join-Path $here "pstack")']]) check(`${f} 拷贝 pstack`, readFileSync(join(ROOT, f), 'utf8').includes(needle))
 console.log(failed ? `FAILED ${failed}` : 'ALL PASS')
