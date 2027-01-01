@@ -62,7 +62,7 @@
 
 ### 8.0.0-ciyuan.12：并入 pstack
 
-- pstack/skills 60 个技能（含 24 条 principle-*）原文、LICENSE、UPSTREAM 入仓（脚本附件自 8.0.0-ciyuan.15 起删除）；lib/pstack.mjs 索引/搜索/读取/原则提示；zongmi_skill 工具；pre-step 每轮注入 pstackHint。
+- pstack/skills 60 个技能（含 24 条 principle-*）原文、LICENSE、UPSTREAM 入仓（脚本与 references 附件自 8.0.0-ciyuan.15 起删除）；lib/pstack.mjs 索引/搜索/读取/原则提示；zongmi_skill 工具；pre-step 每轮注入 pstackHint。
 - 移除 pstack 自带测试脚本（Node 会误跑 TS 测试）；新增 scripts/verify-pstack.mjs 与 test/pstack.test.mjs 覆盖同一保障。
 
 ### 8.0.0-ciyuan.11：枢四器官与收敛复核
@@ -114,5 +114,5 @@
 
 ## pstack 集成
 
-- 上游 https://github.com/backnotprop/pstack（MIT，见 pstack/UPSTREAM.md）：pstack/skills 60 个技能说明与 playbook 原文（脚本附件已删；pstack/agents 已移除）。
+- 上游 https://github.com/backnotprop/pstack（MIT，见 pstack/UPSTREAM.md）：pstack/skills 60 个技能说明与 playbook 原文（脚本与 references 附件已删；pstack/agents 已移除）。
 - lib/pstack.mjs：索引/搜索/读取（防目录穿越）/原则提示；zongmi_skill 工具（无参索引、query 搜索、name 取全文）；pre-step 每轮提醒注入 pstackHint。
