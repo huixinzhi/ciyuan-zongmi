@@ -25,6 +25,8 @@
     "./package.json": "./package.json"
   },
   "files": [
+    ".github",
+    "CONTRIBUTING.md",
     "DESIGN.md",
     "LICENSE",
     "PORTABLE.md",

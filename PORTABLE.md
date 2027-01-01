@@ -35,3 +35,9 @@
 | Gemini CLI | `GEMINI.md` 或 `~/.gemini/GEMINI.md` |
 | Cline / Roo | `.clinerules` |
 | Windsurf | `.windsurfrules` |
+
+## 可替换点
+
+- 这是独立的提示词文本，可以自己改：语气、条数（示例里写的是「1-3 条延伸」，插件内是固定 5 条）、是否要求复核等。
+- 插件内置的 5 条延伸规则、guard 拦截、权限约定不读取本文件；本文件只是给别的 AI 软件的参考写法。
+- 工具名按当前软件替换（文件 / 终端 / 子代理 / 搜索 / 记忆）；各软件的落点见上表与 `adapters/`。

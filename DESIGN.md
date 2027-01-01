@@ -11,6 +11,25 @@
 - `lib/catalog.mjs`：插件调度目录
 - `PORTABLE.md` + `adapters/`：跨 Agent 软件接入
 
+## 核心不变量与适配层（fork 前先看）
+
+核心不变量（改之前想清楚后果）：
+
+1. 总秘模式强制生效：不提供会话级关闭；停用只能禁用或卸载插件。
+2. 工具调用拦截统一走 guard，检查顺序：内置红线 → 步数上限 → 权限（执行权/操作权）→ 开工门禁 → veto → 决策禁词。不要随意调换。
+3. 验收只凭实际产物；复核结论由 `zongmi_review(record)` 记录，没记录不算复核。
+4. 每轮输出：结论先行 + 5 条延伸（前 3 条下一步 / 还能加什么 / 可能踩的坑，后 2 条用户下一步推演）。
+5. 文档不夸大：每项功能都能在代码里找到对应工具或规则。
+
+适配层（可替换 / 可改）：
+
+- 提示词：`ROLE_PROMPT`（index.js）、`PORTABLE.md`、`adapters/`
+- 配置：`plugin-entry.json` 的 `settings`（`authority` / `autoExtend` / `redline` / `reviewEverySteps` / `reviewer` / `warnTokens` / `instructions`）
+- 插件目录与调度：`lib/catalog.mjs`
+- 宿主存储：有 dshGo 桥时走 `go.storage`；没有时落 `~/.dsh/ciyuan-zongmi/`
+
+测试：`node --test test/*.mjs`；目前 `test/` 下是行为测试（agents 与 progress）。改了提示词话术后要人工回读 `ROLE_PROMPT` 与实现是否一致，测试断言不一定覆盖话术。
+
 ## 工具（20 个 zongmi_* + download_file；download_file 需宿主 jobs 服务）
 
 - 开工：`zongmi_brief`（自动补全理解/判断/拍板/任务/做完的标准/可能踩的坑/延伸）、`zongmi_status`、`zongmi`（自检）
