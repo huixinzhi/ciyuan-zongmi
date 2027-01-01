@@ -2,7 +2,7 @@
 
 解压安装包后，进入含 `package.json` 的目录。这里有 DSH 电脑端能用的总秘插件、安装脚本和其它 AI 软件的接入提示词。
 
-> DSH-Go 手机 App「从本地导入」请直接选择 `ciyuan-zongmi-7.7.0-ciyuan.4.tgz`（npm pack 打的包），无需解压。
+> DSH-Go 手机 App「从本地导入」请直接选择 `ciyuan-zongmi-7.8.0-ciyuan.1.tgz`（npm pack 打的包），无需解压。
 
 ## 最快：跑安装脚本
 
