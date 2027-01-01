@@ -89,3 +89,8 @@
 - `lib/clarify.mjs`：需求确认问题生成与回答归并；`zongmi_clarify` 维护会话状态并落盘。
 - `zongmi_brief` 自动采用已确认任务说明的 goal / acceptance / avoid；pre-step 对模糊需求提示走内嵌确认流程。
 - 目录新增 `dsh-help-me-to-ask` 与 `@nanmicoder/dsh-agent-teams`；复杂任务提示 `agent_teams_create(approval="required")` 先审后跑，任务验收仍走总秘。
+
+## pstack 集成
+
+- 上游 https://github.com/backnotprop/pstack（MIT，见 pstack/UPSTREAM.md）：pstack/skills 60 个技能原文 + pstack/agents。
+- lib/pstack.mjs：索引/搜索/读取（防目录穿越）/原则提示；zongmi_skill 工具（无参索引、query 搜索、name 取全文）；pre-step 每轮提醒注入 pstackHint。

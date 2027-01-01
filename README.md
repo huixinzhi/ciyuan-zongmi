@@ -2,7 +2,7 @@
 
 给 AI 会话加一套「像靠谱同事一样干活」的流程：先听懂，再判断，动手做完，交付前自己挑毛病，最后告诉你下一步。它不是另一个模型，而是提示词规则加工具，装进现有 AI 会话就能用。
 
-当前版本 `8.0.0-ciyuan.11` · MIT · 适用 Maple Code、DSH-Go App、DSH 桌面 / CLI；其他 AI 软件用 [PORTABLE.md](PORTABLE.md)。
+当前版本 `8.0.0-ciyuan.12` · MIT · 适用 Maple Code、DSH-Go App、DSH 桌面 / CLI；其他 AI 软件用 [PORTABLE.md](PORTABLE.md)。
 
 ## 立场
 
@@ -18,7 +18,7 @@
 
 **手机：Maple Code / DSH-Go App**
 
-1. 下载 [ciyuan-zongmi-8.0.0-ciyuan.11.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.0.0-ciyuan.11/ciyuan-zongmi-8.0.0-ciyuan.11.tgz)，或在仓库根执行 `npm pack`。
+1. 下载 [ciyuan-zongmi-8.0.0-ciyuan.12.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.0.0-ciyuan.12/ciyuan-zongmi-8.0.0-ciyuan.12.tgz)，或在仓库根执行 `npm pack`。
    - Maple Code：设置 → 插件 → 导入插件包。
    - DSH-Go App：设置 → 插件 → 已安装 → 从本地导入（只认 `.tgz`）。
 2. 重启宿主（DSH-Go 按提示重启本机引擎）。
@@ -38,8 +38,9 @@
 | 预判 | 记预测、事后对答案、推演下一步 | `zongmi_predict`、`zongmi_foresee` |
 | 延伸 | 每轮 5 条收尾；备忘、偏好、摘要 | `zongmi_context`、`zongmi_memory`、`zongmi_profile`、`zongmi_export` |
 | 调度 | 调度插件、按需派 AgentTeams、下载 | `zongmi_orchestrate`、`zongmi_agents`、`download_file` |
+| 工程技能 | pstack 60 个技能 + 24 条原则；常驻原则，查全文 | `zongmi_skill` |
 
-共 22 个工具；`zongmi_status`（状态总览）与 `zongmi`（自检）未列入上表。
+共 23 个工具；`zongmi_status`（状态总览）与 `zongmi`（自检）未列入上表。内置 pstack 60 个技能与 24 条原则（MIT，来源见 `pstack/UPSTREAM.md`），每轮提醒自动带常驻原则，全文用 `zongmi_skill` 取。
 
 ## 常用命令
 
@@ -101,9 +102,9 @@ npm pack
 
 ## 其他文件
 
-`DESIGN.md`（维护者：结构与设计原则）· `CONTRIBUTING.md`（贡献与 issue）· `PORTABLE.md`（通用提示词）· `adapters/`（各 AI 软件接入位置）· `install.sh` / `install-dsh.*` / `README-电脑端.md`（安装脚本与电脑端说明）· `index.js` / `lib/`（插件本体）· `test/`（自测用例）
+`DESIGN.md`（维护者：结构与设计原则）· `CONTRIBUTING.md`（贡献与 issue）· `PORTABLE.md`（通用提示词）· `adapters/`（各 AI 软件接入位置）· `install.sh` / `install-dsh.*` / `README-电脑端.md`（安装脚本与电脑端说明）· `index.js` / `lib/`（插件本体）· `pstack/`（pstack 60 个技能原文、agents、上游说明）· `test/`（自测用例）
 
-手动安装：运行 `install.sh` 拷贝文件后，把 `plugin-entry.json` 的条目合并进 `plugins.json`（完整步骤见 git 历史）。常见问题与版本记录见 git 历史。8.0.0-ciyuan.11 并入「枢」四器官（守枢/判枢/敛枢/校枢）与收敛复核；现共 51 项测试全过。
+手动安装：运行 `install.sh` 拷贝文件后，把 `plugin-entry.json` 的条目合并进 `plugins.json`（完整步骤见 git 历史）。常见问题与版本记录见 git 历史。8.0.0-ciyuan.11 并入「枢」四器官（守枢/判枢/敛枢/校枢）与收敛复核；现共 56 项测试全过。
 
 ---
 

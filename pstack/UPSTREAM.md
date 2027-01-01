@@ -1,0 +1,6 @@
+# pstack 上游说明
+
+来源：https://github.com/backnotprop/pstack
+上游提交：b5c32a3cc6cf2cefbaf1e5c35b933d614635ad5f
+并入时间：2026-01-02
+内容：skills/（60 个 Agent Skills）、agents/、LICENSE（MIT，Copyright (c) 2026 Lauren Tan）。

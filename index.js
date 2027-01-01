@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.11）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.12）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -25,6 +25,7 @@ import {
 import { createShuAccess } from './lib/shu-io.mjs'
 import { REVIEW_GATES, evidenceWeak, gateAcceptEvidence } from './lib/review-gates.mjs'
 import { gateTurnStep, stepCapNotice } from './lib/turn-steps.mjs'
+import { pstackIndex, pstackSearch, pstackRead, pstackHint } from './lib/pstack.mjs'
 
 export const name = 'ciyuan-zongmi'
 export const inject = ['tools', 'systemPrompt']
@@ -1035,6 +1036,7 @@ export function apply(ctx, config) {
           parts.push('本轮规矩：开头复述用户要什么 → 先给判断再动手 → 结尾 5 条延伸（前 3 条带「动作 / 预计耗时 / 依赖」+ 后 2 条推演）')
           try { const cal = xiaoShuText(readShu()); if (cal) parts.push(cal) } catch {}
           parts.push('步数节奏：每步合并多个小动作（读写/命令/测试并进少量调用）；上限 12 步，到上限后本回合共可加 5 个小步（跨步累计），别零碎消耗步数')
+          try { parts.push(pstackHint([s.lastUserText, s.decision?.text].filter(Boolean).join(' '))) } catch {}
           try {
             const fz = foreseeNext(foreseeTopic(s), 3, foreseeState(s))
             if (fz.length) parts.push('用户接下来可能：' + fz.map((x) => x.action).join('；'))
@@ -2248,6 +2250,39 @@ export function apply(ctx, config) {
         const { s } = await withSession(exec)
         const taskText = clip(args?.task, 300) || [s?.decision?.goal, s?.decision?.text, s?.lastUserText].filter(Boolean).join(' ')
         return formatOrchestration(taskText, matchCatalog(taskText), probePackages())
+      },
+  })
+
+  // ---------------------------------------------------------------- 工具 8b：zongmi_skill（pstack 技能库）
+  registerTool({
+      name: 'zongmi_skill',
+      description: 'pstack 工程技能库（60 个技能 + 24 条原则，随总秘内置）：无参列技能索引；query 关键词搜索；name 取技能或 playbook 全文（如 poteto-mode、tdd、principle-laziness-protocol、poteto-mode/playbooks/bug-fix）。任务型开工前先查相应技能，按原则行事。',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: '技能名或子文件，如 poteto-mode / principle-laziness-protocol / poteto-mode/playbooks/bug-fix' },
+          query: { type: 'string', description: '关键词搜索技能名与描述' },
+          max: { type: 'integer', description: '返回最大字符数（name 读取时有效，默认 12000，上限 40000）' },
+        },
+        additionalProperties: false,
+      },
+      output: TOOL_OUTPUT,
+      timeoutMs: 15000,
+      execute: async (args = {}) => {
+        const name = clip(args?.name, 200)
+        if (name) {
+          const r = pstackRead(name, args?.max)
+          if (!r) return `【总秘·pstack】没有找到技能「${name}」。先调 zongmi_skill() 看索引，或 zongmi_skill(query=…) 搜索。`
+          return `【总秘·pstack】${r.name} · ${r.path} · ${r.lines} 行${r.truncated ? `（已截断到前 ${r.text.length} 字符，可用 max 调大）` : ''}\n${r.text}`
+        }
+        const query = clip(args?.query, 200)
+        if (query) {
+          const hits = pstackSearch(query, 10)
+          if (!hits.length) return `【总秘·pstack】没有匹配「${query}」的技能。`
+          return `【总秘·pstack】匹配「${query}」${hits.length} 个：\n` + hits.map((s) => `- ${s.name}：${s.description || '（无描述）'}`).join('\n')
+        }
+        const list = pstackIndex()
+        return `【总秘·pstack】共 ${list.length} 个技能（原文在 pstack/skills/，用 zongmi_skill(name=…) 取全文；poteto-mode 是总入口）：\n` + list.map((s) => `- ${s.name}${s.hasPlaybooks ? '（含 playbooks）' : ''}`).join('\n')
       },
   })
 
