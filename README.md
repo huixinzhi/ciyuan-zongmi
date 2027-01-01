@@ -6,7 +6,7 @@
 
 同一份包可用于 **Maple Code（手机）**、**DSH-Go App（手机）**、**DSH 桌面 / CLI（电脑）**；其他 AI 软件可用 `PORTABLE.md` 的提示词。
 
-当前版本：`8.0.0-ciyuan.5` · 许可：MIT
+当前版本：`8.0.0-ciyuan.6` · 许可：MIT
 
 ---
 
@@ -47,7 +47,7 @@
 
 ### 手机：Maple Code / DSH-Go App
 
-1. 下载安装包 [ciyuan-zongmi-8.0.0-ciyuan.5.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.0.0-ciyuan.5/ciyuan-zongmi-8.0.0-ciyuan.5.tgz)，或在仓库根目录执行 `npm pack` 生成。
+1. 下载安装包 [ciyuan-zongmi-8.0.0-ciyuan.6.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.0.0-ciyuan.6/ciyuan-zongmi-8.0.0-ciyuan.6.tgz)，或在仓库根目录执行 `npm pack` 生成。
    - **Maple Code**：设置 → 插件 → **导入插件包** → 选它。
    - **DSH-Go App**：设置 → 插件 → 已安装 页顶部 **从本地导入** → 选它（只认 npm pack 生成的 `.tgz`，不要选 zip）。
 2. 重启（Maple Code 重启 App；DSH-Go 按提示重启本机引擎）。
@@ -61,7 +61,7 @@
 
 | 你在哪用 | 安装包 | 怎么装 |
 |---|---|---|
-| Maple Code（手机） | `ciyuan-zongmi-8.0.0-ciyuan.5.tgz` | 设置 → 插件 → 导入插件包 |
+| Maple Code（手机） | `ciyuan-zongmi-8.0.0-ciyuan.6.tgz` | 设置 → 插件 → 导入插件包 |
 | DSH-Go App（手机） | 同一个 `.tgz` | 设置 → 插件 → 已安装 → 从本地导入 |
 | DSH 桌面 / CLI（电脑） | 解压后的 `package/` | `install-dsh.sh` / `install-dsh.ps1` |
 
@@ -180,7 +180,7 @@
      "active": true,
      "local": true,
      "name": "ciyuan-zongmi",
-     "version": "8.0.0-ciyuan.5",
+     "version": "8.0.0-ciyuan.6",
      "settings": { "authority": "full" }
    }
    ```
@@ -231,6 +231,11 @@ A：能。把 `PORTABLE.md` 的通用提示词贴过去，或按 `adapters/` 里
 ---
 
 ## 版本记录
+
+### 8.0.0-ciyuan.6
+
+- Maple Code 宿主不再 inject / 探测缺失的 jobs、compaction、agents 服务（宿主会记「Unsupported injected services」告警）；DSH 宿主行为不变。
+- 其余同 8.0.0-ciyuan.5。
 
 ### 8.0.0-ciyuan.5
 

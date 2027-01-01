@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.5）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.6）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -345,7 +345,22 @@ export function apply(ctx, config) {
   const compactTries = new Map()
   const compactInflight = new Set()
   const recentAgents = new Map()
-  const optional = (host, key) => { try { return host?.get?.(key) } catch { return undefined } }
+  const isMapleHost = () => { try { return Boolean(typeof ctx.get === 'function' ? ctx.get('dshGo') : ctx.dshGo) } catch { return false } }
+  // Maple 宿主不提供 jobs / compaction / agents：对缺失服务的 inject / get 会被宿主记「Unsupported injected services / host service」告警，
+  // 所以在 Maple 宿主（有 dshGo 服务）上不 inject、不探测这几个服务；DSH 宿主照常 inject 等服务就绪。
+  const MAPLE_ABSENT_SERVICES = new Set(['jobs', 'compaction', 'agents'])
+  const injectIfSupported = (names, fn) => {
+    try {
+      if (isMapleHost() && names.some((n) => MAPLE_ABSENT_SERVICES.has(n))) return false
+    } catch {}
+    try { return ctx.inject(names, fn) } catch (e) { log(`inject(${names.join(',')}) 失败：${e?.message ?? e}`); return false }
+  }
+  const optional = (host, key) => {
+    try {
+      if (host === ctx && MAPLE_ABSENT_SERVICES.has(key) && isMapleHost()) return ctx[key] ?? undefined
+      return host?.get?.(key)
+    } catch { return undefined }
+  }
   function rememberAgent(agent) {
     const sid = agent?.session?.id
     if (!sid || typeof agent !== 'object') return
@@ -2595,7 +2610,7 @@ export function apply(ctx, config) {
           `session/event：${probe.sessionEventRegistered ? '已注册' : '未注册'}（收到 ${probe.sessionEvents}）`,
           `before-send：${probe.beforeSendRegistered ? '已注册' : '未注册'}（触发 ${probe.beforeSendFired}）`,
           `工具 ${probe.tools} 个 · 面板 ${probe.panel ? '✓' : '✗'} · 胶囊 ${probe.strip ? '✓' : '✗'} · 技能 ${probe.skill ? '✓' : '✗'}`,
-          `构建：${BUILD_TAG} · 实时任务 jobs ${jobsSvc || (typeof ctx.get === 'function' ? ctx.get('jobs') : null) ? '✓' : '待注入'} · 原生压缩 ${compactionSvc ? '✓' : '待注入'}`,
+          `构建：${BUILD_TAG} · 实时任务 jobs ${jobsSvc || optional(ctx, 'jobs') ? '✓' : '待注入'} · 原生压缩 ${compactionSvc ? '✓' : '待注入'}`,
           `宿主：${getDshGo() ? 'dshGo 桥（Maple Code / DSH-Go）' : 'DSH / 其他（无 dshGo 桥）'} · 存储：${getDshGo()?.storage ? 'dshGo 存储' : (fileStoreOf() ? '本地文件 ' + fileStoreOf().dir : '不可用（仅内存）')}`,
           `缓存会话 ${cache.size} · 主会话 ${mainSessions.size} · 动态目录 ${extra.length} 个额外包 · 自动开工 ${probe.autoBoots} 次`,
           `配置：复核每 ${cfg.reviewEverySteps} 轮 · 复核者 ${cfg.reviewer} · 自动延伸${cfg.autoExtend ? '开' : '关'} · 红线${cfg.redline ? '开' : '关'} · 决策权 ${cfg.autonomy} · 权限 ${cfg.authority} · 延伸提醒 ${fmtTokens(cfg.warnTokens)}`,
@@ -2883,7 +2898,7 @@ export function apply(ctx, config) {
   }
   function liveJobsOf(sid) {
     try {
-      const svc = (typeof ctx.get === 'function' ? ctx.get('jobs') : null) || ctx?.jobs || jobsSvc || null
+      const svc = optional(ctx, 'jobs') || ctx?.jobs || jobsSvc || null
       if (!svc || typeof svc.list !== 'function' || !sid) return []
       const list = svc.list(sid) || []
       return list.filter((j) => j && j.owner === sid && (j.status === 'running' || j.status === 'stopping'))
@@ -2974,20 +2989,20 @@ export function apply(ctx, config) {
     } catch { return [] }
   }
   try {
-    ctx.inject(['jobs'], (jobsCtx) => {
+    injectIfSupported(['jobs'], (jobsCtx) => {
       jobsSvc = jobsCtx.jobs || null
       try { notify() } catch {}
     })
   } catch (e) { log(`任务进度注入失败：${e?.message ?? e}`) }
 
   try {
-    ctx.inject(['jobs', 'tools', 'commands'], (dlCtx) => {
+    injectIfSupported(['jobs', 'tools', 'commands'], (dlCtx) => {
       try { const ok = registerDownload(dlCtx, { connections: 32 }); if (ok) probe.tools++ } catch (e) { log(`下载器注册失败：${e?.message ?? e}`) }
     })
   } catch (e) { log(`下载器注入失败：${e?.message ?? e}`) }
   try {
-    ctx.inject(['compaction'], cp => { compactionSvc = cp.compaction || null })
-    ctx.inject(['agents'], cp => { agentsSvc = cp.agents || null })
+    injectIfSupported(['compaction'], cp => { compactionSvc = cp.compaction || null })
+    injectIfSupported(['agents'], cp => { agentsSvc = cp.agents || null })
   } catch (e) { log(`原生压缩注入失败：${e?.message ?? e}`) }
 
   // ---------------------------------------------------------------- 原生面板「总秘」

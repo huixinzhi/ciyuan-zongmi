@@ -24,6 +24,11 @@
 
 ## 版本记录
 
+### 8.0.0-ciyuan.6：Maple 宿主不再 inject / 探测缺失服务（jobs / compaction / agents）
+
+- Maple 宿主（有 dshGo 服务）上跳过对 jobs、compaction、agents 的 inject 与 get，消除插件列表「Unsupported injected services」告警；DSH 宿主照常。
+- 其余同 8.0.0-ciyuan.5。
+
 ### 8.0.0-ciyuan.5：人数上限改 7 + 依赖编号修复 + 提问引导原生
 
 - `decideAgentCount` 上限 4 → 7：3-4 件 2 人，之后每 4 件 +1 人（`1 + ceil(n/4)`），≥21 件 7 人；复杂至少 3 人；用户明确要团队也按任务量派；`MAX_AGENTS = 7`。
