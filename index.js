@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；7.1.0-ciyuan.15）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；7.1.0-ciyuan.16）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -17,6 +17,7 @@ import { PLUGIN_CATALOG, matchCatalog, formatOrchestration } from './lib/catalog
 export const name = 'ciyuan-zongmi'
 export const inject = ['tools', 'systemPrompt']
 
+const PLUGIN_VERSION = (() => { try { return JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version || '' } catch { return '' } })()
 const NS = 'ciyuan-zongmi'
 const PANEL_ID = 'ciyuan-zongmi'
 const PACKAGES_DIR = '/root/.maple-plugins/packages'
@@ -1020,6 +1021,7 @@ export function apply(ctx, config) {
     if (s.lastUserText) out.push('用户最近原话：' + clip(s.lastUserText, 80))
     if (profile.prefs.length) out.push('用户偏好：' + profile.prefs.slice(-4).map((p) => p.text).join('；'))
     out.push(`轮次 ${s.turns} · 改判 ${s.amends} · 拦下计数 ${s.stats.guardDenied}`)
+    out.push(`版本 ${PLUGIN_VERSION || '?'} · 工具 ${probe.tools} 个 · 自检 ${probe.guardInstalled ? '✓' : '✗'}（详查 /zongmi doctor）`)
     return out.join('\n')
   }
 
