@@ -11,16 +11,84 @@
 - `lib/catalog.mjs`：插件调度目录
 - `PORTABLE.md` + `adapters/`：跨 Agent 软件接入
 
-## 工具（17 个）
+## 工具（19 个）
 
-- 开工：`zongmi_brief`（自动补全理解/判断/拍板/任务/做完的标准/可能踩的坑/延伸）、`zongmi_status`、`zongmi_doctor`
+- 开工：`zongmi_brief`（自动补全理解/判断/拍板/任务/做完的标准/可能踩的坑/延伸）、`zongmi_status`、`zongmi`（自检）
 - 决策：`zongmi_decide`、`zongmi_veto`（soft/hard + 内置红线 + guard）
 - 执行：`zongmi_task`（验收只凭实际产物）、`zongmi_review`（独立第二模型复核）
 - 预判：`zongmi_predict`、`zongmi_premortem`（事前验尸）
-- 能力件：`zongmi_tradeoff`（权衡打分）、`zongmi_reframe`（升维）、`zongmi_understand`（读懂用户）
+- 能力件：`zongmi_tradeoff`（权衡打分）、`zongmi_reframe`（升维）、`zongmi_understand`（读懂用户）、`zongmi_foresee`（用户下一步推演）、`zongmi_context`（上下文压缩/检索）
 - 其他：`zongmi_orchestrate`（插件调度）、`zongmi_memory`、`zongmi_profile`、`zongmi_export`、`zongmi_close`
 
 ## 版本记录
+
+### 7.5.0-ciyuan.1：7.2.0 复查 + 收紧
+
+- 复查所有权：LICENSE / package.json / index.js / lib / README / 安装脚本 / plugin-entry 全部是 huixinzhi，无第三方作者字段。第三方仅思路与写法参考、不含其源码：上下文分层思路借鉴 billion-context（MIT），中文思考规则参考 dsh-zh-think-expand（MIT，Luoyur0）后由本插件重写。
+- 版本号统一 7.5.0-ciyuan.1（package.json / plugin-entry / index.js 头注释 / README）
+- 修：`agent/pre-step` 与 `withSession` 把带 `header.parentSession` 或 `header.origin: 'subagent'` 的子会话当成主会话登记，导致「子代理继承主会话门禁/否决/权限」失效；改回：子会话不登记为主会话、不注入总秘提醒，只记父子关系，guard 沿血缘继承
+- 修：`zongmi_brief` 的延伸推演改用本次 goal，不再被旧 `lastUserText` 带偏
+- 修：plugin-entry 的 schema / publicConfig 缺 `autonomy`（配置页看不到）
+- 文档：README / PORTABLE / adapters 的「1-3 条延伸」统一为 5 条（3 延伸 + 2 推演）；README-电脑端工具数 17→19；`/zongmi` 命令说明补 foresee / context
+- 测试：test-host 全量更新到 19 工具与新行为（子代理血缘、上下文压缩、推演、语言提醒）
+
+### 7.2.0-ciyuan.1：上下文压缩（借鉴 billion-context）+ 子代理任意深度继承 + 胶囊/面板美化
+
+- **上下文压缩管理（借鉴 billion-context 的分层上下文思路）**：新增第 19 个工具 `zongmi_context`
+  - `status`：消息数 / 估算 tokens / 工具结果数 / 已存摘要 / 压缩建议
+  - `compact`：把方案、任务、用户原话、有效否决等压成 ≤900 字摘要存入会话（系统提示实时状态会带上）
+  - `search`：在摘要 / 记忆 / 任务 / 预测 / 动态 / 旧方案里做关键词检索；`recall` / `clear` 读回、清空
+  - `agent/pre-step` 每轮统计上下文占用写进会话状态；超过 40k tokens 或 60 条消息时在回合提醒里提示 `zongmi_context(compact)`；系统提示每轮带上下文占用行
+- **子代理/子会话也受否决、权限、开工门禁约束（任意深度）**：记录每个会话的 `session.header.parentSession` 血缘链，guard 沿链循环找到主会话状态（最多 16 层防环）；多层嵌套子代理同样继承；找不到主会话的孤儿会话只过全局红线后放行
+- **新增 `zongmi_foresee`（工具 18）**：根据用户原话、当前方案与会话上下文，推演用户接下来可能做的行为/操作、原因、苗头信号、提前准备；`adopt=true` 可落成预测；`/zongmi foresee [原话]` 命令可用；`zongmi_brief` 延伸与系统提示状态也带一行「用户接下来可能」
+- **面板卡片化美化**：总秘面板新增一张 v2 样式卡片「上下文管理」（tinted 青卡：消息/工具结果/已存摘要 + 占用进度条 0–100k tokens；彩色标题 spans）
+- **胶囊美化**：总秘胶囊改成状态短句 + 图标 + 色调（✦ 在线 / ✦ 在办 x/y / ⚠ 拦下 N 个操作 / ✓ 按方案推进），≤24 字
+- `zongmi_context` 同步进速查技能与 `/zongmi context` 命令；版本号保持 7.2.0-ciyuan.1 不升
+- **中文思考升级并入**：`ciyuan-zongmi:think-language` 独立 section（order 10300，排在提示末尾）注入强化版 7 条语言规则（从第一个字起简体中文、英文报错/日志/英文上下文不切换、工具调用前后中文、输出前自检、术语保持原文）；pre-step 回合提醒开头带语言铁律；role section 不再重复塞一份
+- **推演卡放回步骤条下方独立一块**（听需求→…→交付之后、上下文管理之前；不并排，手机窄屏不拥挤）；任务列表保持单列；推演卡精简为最多 3 条「可能会…」+ 一行苗头/准备、收紧 padding
+- **停用独立语言插件**：`dsh-zh-think-expand` 从 profile 的 bundles 移除（备份在 /root/workspace/backup/），中文思考提示由本插件接管
+- **上下文自动压缩**：pre-step 超过阈值（约 40k tokens 或 60 条消息）自动生成/更新 `contextBrief`（`autoContextBrief`），不用问用户、不用等模型调工具；提示改为「已自动压缩成要点摘要，无需询问用户」；接近阈值时也说明到阈值自动压缩
+- **延伸 5 条 + 推演 3 条**：回复和 brief 的「延伸」固定 5 条（前 3 条延伸 + 后 2 条推演内容，统一编号显示，不标「推演」字样）；推演默认 3 条（卡片/提醒/摘要/胶囊显示第一条）
+- **胶囊显示推演**：总秘胶囊显示推演第一条（`推演 · …`，≤24 字，tip 图标）；拦下操作/复核打回警告优先
+- **修：上下文占用统计来源错误**：pre-step 的 `decision.messages` 只是本轮 claim 进来的消息，不是整段上下文，导致阈值几乎永不触发、自动压缩形同虚设；改为在 `session/event` 里按 `user/message`、`assistant/message`、`tool/result` 事件累计（seq 去重、从已存 `ctxStats` 续算），超过阈值当场自动压缩并保存，pre-step 只负责读累计值并提醒；实测 70 条事件触发，`zongmi_context status` 显示 70 条消息、`recall` 读回摘要
+- **修：胶囊空会话不再硬塞通用推演**：只有已有用户原话/方案时才显示推演条，否则回退状态文案
+- **中文思考再加一层**：语言规则增第 8/9 条（思考里不写英文句子、英文工具输出只引用不照搬），`ciyuan-zongmi:think-language` section 的 order 提到 999999（排系统提示最后）；`tools/result` 检测英文结果后置 `langAlert`，下一步 pre-step（step>1）自动补一条简短语言提醒（只补一次，不刷屏）
+- **专有名词规则 + 英文检测阈值**：语言规则第 10 条（库名/产品名/函数名/缩写保持原文，首次可括注，解释推理仍用简体中文）；英文结果检测调灵敏（错误结果 latin≥20 且中文<latin/2；普通结果长度>40、latin≥40 且中文<latin/3）
+- **修：工具调用之间的步骤滑回英文**（截图里的英文思考）：语言铁律原来只在每轮 step 1 注入；step>1 只有在英文工具结果触发 langAlert 时才提醒，模型在连续工具调用中仍会滑回英文。改为 pre-step 对每个 step（含 step>1）都注入一条极短的语言铁律（紧贴思考前）；有英文工具结果时用强版提醒；并加一句“之前出现的英文思考也请忽略”，把会话里残留的英文思维链拉回中文
+- **推演按最新对话刷新**：拆 `foreseeTopic`（只取最新用户原话/本次目标）与 `foreseeState`（任务/复核/否决/预测/上下文状态另传）；推演卡显示「依据：<最近原话>」，`zongmi_brief`、回合提醒、胶囊、`zongmi_foresee`、状态摘要统一按最新原话计算，旧方案关键词不再一直占用推演结果
+- **推演出新内容**：`foreseeNext` 增加话题对象规则（推演、胶囊、面板/卡片、上下文/压缩、英文/语言等），按最新原话里点名的对象生成针对性的新推演（而不是固定模板）；「任务未完成」的状态推演带上具体任务标题（T1 …）；测试断言提到推演/胶囊/上下文/任务标题都有对应新推演
+- **修：推演一直不变**：状态规则（任务未完成/未闭环预测等）原来排在话题规则前面，总把推演挤成固定三条；改为话题规则优先、状态规则后置（话题满 3 条时不出现）；新增「问题/排查/根因」「办法/方案/更好」两类话题推演；删掉永远命中的「未闭环预测」弱状态；兜底第一条带最新原话片段，任何新话都会出不同推演
+- **省 token 的按需语言提醒**：取消 step>1 每步都注入语言提醒（会把 session 撑大）；改为只在检测到英文工具结果或英文思考（`assistant/message` 里 `reasoning`/`thinking` 块英文为主，拉丁字母≥40 且中文<拉丁/4）时，下一步前补一条强提醒，平时不注入；每轮第一步语言铁律与系统提示 10 条规则保留
+- 面板顺序：上下文管理卡片紧跟「交付」步骤下面；「下一步推演」卡片与任务列表同一行并排（row：左任务列表 / 任务全部完成提示，右 violet 推演卡）
+- 下一步推演可见化：面板加「下一步推演」v2 卡片（violet：可能会/苗头/提前准备）；pre-step 回合提醒带「用户接下来可能」；输出风格要求模型把最像的一条放进延伸
+- 推演升级为状态感知：`foreseeNext(text, max, extra)` 读会话状态线索（任务未完成/待验收、复核被打回、拦下操作、未闭环预测、上下文偏大、任务全部完成），强线索优先输出；各调用点统一经 `foreseeInput(s)` 传上下文
+- 面板布局二次调整：下一步推演卡与步骤条（听需求→交付）同一行放在右侧（row: steps + 推演卡），任务列表恢复独立块
+- 中文思考/回复并入（吸收 dsh-zh-think-expand 的语言规则并加强）：systemPrompt 开头+结尾双处注入语言铁律、每轮 pre-step 提醒带语言前缀；对英文报错/日志/上下文和代码术语边界做了明确说明
+- 面板布局再调：推演卡移到任务清单右侧（v2 `row` 并排，窄屏自动折行）；上下文管理卡紧跟交付步骤；标题行用 v2 title 加粗
+- 状态总览（`/zongmi` 默认与 `zongmi_status`）也带一行「用户接下来可能」；README 命令表补 `foresee` / `context`
+
+### 7.1.0-ciyuan.19：红线全局生效 + 偏好加载兜底
+
+- **内置硬红线改为全局生效**：不再只拦主会话工具；子代理会话、未登记会话的 bash/write/edit/apply_patch 等命中红线同样被拒（放行列表仍只认主会话单次放行）。之前子代理里跑危险命令可绕过红线，这是安全漏洞
+- **全局偏好加载兜底**：`ensureProfile()` 在存储尚未就绪时会被标记为可重试；`zongmi_profile` 工具、`/zongmi` 命令与 `zongmi` 自检工具都会再尝试加载一次，避免启动时序导致偏好永远不生效
+- 版本号 7.1.0-ciyuan.19
+
+### 7.1.0-ciyuan.18：自检工具改名 `zongmi`
+
+- 自检工具去掉 doctor 后缀，工具名就叫 `zongmi`；guard 跳过总秘工具的判断同步兼容这个名字
+- 系统提示、速查技能、README、插件目录入口里的工具名同步改成 `zongmi`
+- `/zongmi` 命令（默认自检 + 状态）和 `/zongmi doctor` 子命令不变
+
+### 7.1.0-ciyuan.17：`/zongmi` 就是自检；再修一批细节
+
+- **`/zongmi` 不带子命令 = 状态 + 自检一起出**（原 status + doctor 合体）；`/zongmi doctor` 保留，只来自检摘要；`/zongmi status` 不变；帮助与提示里的「详查 /zongmi doctor」统一改成「/zongmi」
+- **门禁第二次硬闯不再空转**：自动补开工单后本次直接放行（之前还会再拒一次、要第三次才放行）
+- **`/zongmi release redline:<id>` 校验红线条目**：不存在的 id 直接报错并列出可用红线，不再往 releasedRedlines 写垃圾
+- **`probePackages()` 能发现 DSH 已启用插件了**：扫 `profiles/*/package.json` 的 bundles，只列已启用的第三方包（跳过 `@deepseek-ai/*`、自己、旧 dsh-zongmi）；扫描结果缓存 60 秒，不再一次缓存到永远
+- **自检工具文案**：宿主改为 `dshGo 桥（Maple Code / DSH-Go）` / `DSH / 其他（无 dshGo 桥）`；末尾停用说明不再只写 Maple Code
+- **`zongmi_brief` 与 schema 对齐**：`tasks.items` 支持字符串或对象（anyOf）；goal 描述改为「可省，缺省用用户最近一条消息」；开工门禁说明补上 DSH 工具名（bash/pwsh/write/edit/apply_patch/web_fetch 等）
+- **`zongmi_review` 复核单**：去掉单独那行 `subagent_type`（DSH 没有这个参数），只在首行说明 Maple Code 才传它
+- 版本号 7.1.0-ciyuan.17；其余行为不变
 
 ### 7.1.0-ciyuan.16：`/zongmi` 一条就看清装没装好
 
@@ -121,7 +189,7 @@
 
 ## 设计原则
 
-1. **少而精**：从 32 个工具砍到 17 个，去掉多余的（契约/回测/质询/欠账/经验库/健康分/能力分/战报/盯梢/复盘等）与重复入口。
+1. **少而精**：从 32 个工具砍到 19 个，去掉多余的（契约/回测/质询/欠账/经验库/健康分/能力分/战报/盯梢/复盘等）与重复入口。
 2. **说人话**：提示词、面板、胶囊、返回文案全部大白话，不出现内部词。
 3. **能力优先**：先读懂（复述 + 可能意思）、先想坑（验尸）、多方案打分（权衡）、往上问一层（升维）。
 4. **权限可收可放**：默认执行权 + 操作权全授；用户随时可 `/zongmi revoke` 收回，收回后 guard 真拦；不依赖旧总管/旧顾问，它们开着也不冲突。

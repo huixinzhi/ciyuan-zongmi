@@ -2,7 +2,7 @@
 
 这个 `-pc.zip` 里是 DSH 电脑端能直接用的总秘插件（和 Maple Code 手机版同一份代码），外加安装脚本和其它 AI 软件的接入提示词。
 
-> 如果你是 DSH-Go 手机 App「从本地导入」选文件：那个入口只认 `ciyuan-zongmi-7.1.0-ciyuan.16.tgz`（npm pack 打的包），**不是这个 zip**。先回 release 页下载那个 `.tgz`。
+> 如果你是 DSH-Go 手机 App「从本地导入」选文件：那个入口只认 `ciyuan-zongmi-7.5.0-ciyuan.1.tgz`（npm pack 打的包），**不是这个 zip**。先回 release 页下载那个 `.tgz`。
 
 ## 最快：跑安装脚本
 
@@ -38,7 +38,7 @@
 
 | | Maple Code（手机） | DSH 桌面（电脑） |
 |---|---|---|
-| 17 个工具 | ✓ | ✓ |
+| 19 个工具 | ✓ | ✓ |
 | 开工门禁 / 否决 / 红线 / 权限 | ✓ | ✓ |
 | `/zongmi` 命令 | ✓ | ✓ |
 | 胶囊 + 指挥台面板 | ✓（dshGo 界面件） | —（DSH 没有这套界面件，其余全部可用） |
@@ -47,5 +47,5 @@
 ## 装不上时
 
 - 进 DSH 里看插件列表有没有 `ciyuan-zongmi`；没有的话把目录放到 `$DSH_HOME/plugins/ciyuan-zongmi` 并在配置里 `insert`。
-- 看 DSH 日志里有没有 `[ciyuan-zongmi] 已加载（工具 17 个…）` 这行。
-- 在会话里敲 `/zongmi doctor` 看自检。
+- 看 DSH 日志里有没有 `[ciyuan-zongmi] 已加载（工具 19 个…）` 这行。
+- 在会话里敲 `/zongmi` 直接看自检 + 状态总览（`/zongmi doctor` 只来自检摘要，也可用）。

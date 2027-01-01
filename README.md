@@ -10,7 +10,7 @@
 
 ## 30 秒上手（Maple Code / DSH-Go App）
 
-1. 下载 `ciyuan-zongmi-7.1.0-ciyuan.16.tgz`（npm pack 打的包，两种 App 都能导入）。
+1. 下载 `ciyuan-zongmi-7.5.0-ciyuan.1.tgz`（npm pack 打的包，两种 App 都能导入）。
    - Maple Code：设置 → 插件 → **导入插件包** → 选它。
    - DSH-Go App：设置 → 插件 → 已安装 页顶部 **从本地导入** → 选它（只认 npm pack 的 `.tgz`，别选 zip）。
 2. 重启（Maple Code 要重启；DSH-Go 本机引擎导入后按提示重启引擎）。
@@ -28,9 +28,9 @@
 
 | 你在哪用 | 下载哪个 | 怎么装 |
 |---|---|---|
-| Maple Code（手机） | `ciyuan-zongmi-7.1.0-ciyuan.16.tgz` | 设置 → 插件 → 导入插件包 |
+| Maple Code（手机） | `ciyuan-zongmi-7.5.0-ciyuan.1.tgz` | 设置 → 插件 → 导入插件包 |
 | DSH-Go App（手机） | 同一个 `.tgz` | 设置 → 插件 → 已安装 → 从本地导入（只认 npm pack 的 `.tgz`） |
-| DSH 桌面 / DSH CLI（电脑） | `ciyuan-zongmi-7.1.0-ciyuan.16-pc.zip` | 解压后看 `README-电脑端.md`：跑 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）；也可以手动拷到 `~/.dsh/plugins/ciyuan-zongmi` 再在 `cordis.yml` 加一条 `insert` |
+| DSH 桌面 / DSH CLI（电脑） | `ciyuan-zongmi-7.5.0-ciyuan.1-pc.zip` | 解压后看 `README-电脑端.md`：跑 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）；也可以手动拷到 `~/.dsh/plugins/ciyuan-zongmi` 再在 `cordis.yml` 加一条 `insert` |
 
 电脑端（DSH）没有 `dshGo` 时总秘会自动把状态存在 `~/.dsh/ciyuan-zongmi/` 下，重启不丢；门禁、否决、红线照常生效。胶囊和面板要宿主带 dshGo 桥（Maple Code 和 DSH-Go App 都有；纯 DSH 桌面 / CLI 没有）。
 
@@ -46,7 +46,7 @@
 | 有多个方案 | 自己按「见效快／成本低／风险小／可回退／长期值」打分，给推荐和改选条件 |
 | 事情可能黄 | 拍板前先倒推「最可能怎么失败」，给早期信号和对策 |
 | 大改动交付前 | 交第二个模型独立复核，不通过不交给你 |
-| 每轮结束 | 顺手给 1-3 条下一步建议 |
+| 每轮结束 | 顺手给 5 条「延伸」（前 3 条延伸 + 后 2 条推演） |
 | 模型忘了先开工 | 门禁拦一次提醒；它还硬闯就直接替你补一张最小开工单，不会卡死 |
 
 ### 权限：执行权 + 操作权
@@ -81,7 +81,7 @@
      "active": true,
      "local": true,
      "name": "ciyuan-zongmi",
-     "version": "7.1.0-ciyuan.16",
+     "version": "7.5.0-ciyuan.1",
      "settings": { "authority": "full" }
    }
    ```
@@ -109,20 +109,23 @@
 | `memory <文本>` | 记一条会话备忘 |
 | `profile add <文本>` | 记你的长期偏好（语气、格式、禁忌），跨会话生效 |
 | `understand [原话]` | 让它复述并拆解某句话的含义 |
+| `foresee [原话]` | 推演用户接下来可能的行为与操作（只作推测） |
+| `context [status\|compact\|search\|recall\|clear]` | 管理上下文：占用、摘要、检索 |
 | `tradeoff A\|B\|C` | 多个方案打分 |
 | `premortem [要干的事]` | 事前验尸：先想怎么黄 |
 | `reframe [要干的事]` | 升维：往上问一层 |
 | `close` | 收尾检查：能不能交付 |
 | `export` | 导出通用提示词，贴到别的 AI 软件用 |
 | `authority` / `grant` / `revoke` | 权限查看 / 授予 / 收回 |
-| `doctor` | 自检：各部件是否正常（含宿主与存储类型） |
+| （不带子命令） | **直接 `/zongmi`**：自检 + 状态总览（含版本、工具数、各部件是否正常） |
+| `doctor` | 只输出自检摘要（等同上面自检部分） |
 | `help` | 全部命令 |
 
 `/zongmi off` 无效——它在本会话里关不掉，只能在设置里禁用或卸载插件。
 
 ---
 
-## 工具一览（17 个，模型按需调用）
+## 工具一览（19 个，模型按需调用）
 
 | 工具 | 一句话 |
 |---|---|
@@ -137,11 +140,13 @@
 | `zongmi_tradeoff` | 多方案打分 |
 | `zongmi_reframe` | 升维 |
 | `zongmi_understand` | 读懂你的话 |
+| `zongmi_foresee` | 用户下一步推演：接下来可能怎么做、苗头信号、提前准备 |
+| `zongmi_context` | 上下文管理：看占用、压缩摘要、检索摘要/记忆/任务 |
 | `zongmi_orchestrate` | 调度其它插件 |
 | `zongmi_memory` / `zongmi_profile` | 会话备忘 / 长期偏好 |
 | `zongmi_close` | 结项检查 |
 | `zongmi_export` | 导出通用提示词 |
-| `zongmi_doctor` | 自检 |
+| `zongmi` | 自检（工具名不带 doctor 后缀） |
 
 ---
 
@@ -163,7 +168,7 @@ A：默认会动手（这是给它的权限）。但根级删除、格式化、�
 A：胶囊与面板要宿主带 dshGo 桥（Maple Code 和 DSH-Go App 都有，纯 DSH 桌面 / CLI 没有）。工具、门禁、否决、红线、命令（`/zongmi`）都正常；状态会存到 `~/.dsh/ciyuan-zongmi/`。
 
 **Q：在 DSH-Go App「从本地导入」里选文件，提示「请选择由 npm pack 生成的 .tgz 插件包」？**
-A：那个入口只认 npm pack 打的 `.tgz`（主包 `ciyuan-zongmi-7.1.0-ciyuan.16.tgz` 就是），不能选 `-pc.zip`，也不能选别的压缩包。7.1.0-ciyuan.16 起发布的主 tgz 就是 npm pack 产物，直接选它。
+A：那个入口只认 npm pack 打的 `.tgz`（主包 `ciyuan-zongmi-7.5.0-ciyuan.1.tgz` 就是），不能选 `-pc.zip`，也不能选别的压缩包。7.1.0-ciyuan.16 起发布的主 tgz 就是 npm pack 产物，直接选它。
 
 **Q：放在别的 AI 软件里能用吗？**
 A：能。`PORTABLE.md` 是通用版提示词，`adapters/` 里给了 Claude Code、Cursor、Codex、Gemini CLI、Cline、Windsurf 各自该放哪个文件。

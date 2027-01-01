@@ -11,3 +11,4 @@ plugin-entry.json
 
 smoke-coexist.mjs
 dist/
+*.zip

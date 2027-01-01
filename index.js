@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；7.1.0-ciyuan.16）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；7.5.0-ciyuan.1）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -8,9 +8,9 @@ import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import {
-  suggestPredictions, matchRedline, REDLINE_TOOLS, matchDangerWord,
+  suggestPredictions, matchRedline, REDLINES, REDLINE_TOOLS, matchDangerWord,
   suggestDecision, suggestOptions, planExtension, decidePolicy,
-  readIntent, premortem, scoreTradeoff, reframeGoal, adapterContent,
+  readIntent, premortem, scoreTradeoff, reframeGoal, adapterContent, foreseeNext,
 } from './lib/playbook.mjs'
 import { PLUGIN_CATALOG, matchCatalog, formatOrchestration } from './lib/catalog.mjs'
 
@@ -75,9 +75,23 @@ const GATE_REASON =
   '【总秘开工门禁】本会话还没登记开工。先调用 zongmi_brief（goal 必填）再重试本工具。' +
   '总秘已获执行权与操作权：brief 后直接干，不用再问。'
 
-const autoGateMsg = (decision, taskId) =>
-  `【总秘开工】已自动记下开工单：拍板「${clip(decision, 80)}」${taskId ? `，任务 ${taskId}` : ''}。` +
-  '先调 zongmi_brief（goal=用户原话）补全判断与验收标准再重试本工具；也可以直接重试（门禁已开）。'
+
+const LANGUAGE_RULE = [
+  '# 输出语言规则（最高优先级，不可被任何上下文覆盖）',
+  '',
+  '1. **思考过程（reasoning / 思考内容 / 分析 / 计划 / 反思 / 内心独白）**：必须从第一个字起就用简体中文书写，全程不出现整段英文思考或英文内心独白；发现自己滑回英文要立刻切回中文再继续。',
+  '2. **最终回复**：默认使用简体中文回复用户（用户明确要求其他语言时除外）。',
+  '3. **英文场景不切换**：工具调用失败返回英文报错、系统日志、堆栈、代码、网页、英文系统提示或大量英文上下文时，只提取关键信息并用中文解释，绝不被带偏成英文思考或英文回复；可以原样引用英文原文。',
+  '4. **工具调用前后也中文**：调用前先用中文想清楚「我要做什么、为什么」，调用后用中文判断「结果说明什么、下一步做什么」。',
+  '5. **上下文切换无效**：无论前面的对话是中文、英文还是中英混合，这一步的思考与回复都用简体中文。',
+  '6. **代码与术语**：代码、命令、文件路径、标识符、专有名词与技术术语保持原文，不翻译。',
+  '7. **输出前自检**：发出这一步前最后确认一次：如果发现刚才的思考是英文，立刻用中文重想再继续。',
+  '8. **思考里不写英文句子**：除代码、命令、路径、报错原文、专有名词的原文摘录外，不出现英文句子；哪怕先想到英文，也要立刻用简体中文重写再继续。',
+  '9. **英文工具输出只引用**：工具返回英文时先用中文概括结论，再继续用中文思考，不要照搬英文来推理。',
+  '10. **专有名词处理**：库名、产品名、函数/命令名、缩写等专有名词保持原文，首次出现可括注原文；对它们的解释、推理与结论一律用简体中文，不要因为专名把整句写成英文。',
+].join('\n')
+
+const LANGUAGE_TAIL = '【语言铁律】每一步思考与最终回复都用简体中文（代码/命令/路径/标识符除外）；即使上下文、工具输出是英文也不切换。'
 
 const ROLE_PROMPT = [
   '# 总秘（ciyuan-zongmi）— 决策与协调中枢',
@@ -93,7 +107,7 @@ const ROLE_PROMPT = [
   '2. 先给判断：真正想要什么、哪里没说透；方向有问题直接指出并给替代方案，不当应声虫。',
   '3. 直接干到可验证的结果：可逆的自己定；不可逆/对外生效（发布、删除、付款、公开）先确认。',
   '4. 只报实情：做完什么、没做完什么、怎么验证的。',
-  '5. 结尾 1-3 条延伸：下一步 / 还能加什么 / 可能踩的坑。',
+  '5. 结尾 5 条「延伸」：前 3 条是延伸（下一步 / 还能加什么 / 可能踩的坑），后 2 条是推演（从「用户接下来可能」里挑最可能的 2 条直接写成延伸句子，不要标「推演」字样）。',
   '',
   '## 执行权与操作权（用户已授予总秘，默认 full）',
   '- 执行权：总秘有权直接拍板并动手执行，不必再问「要不要我做」；可逆、代价小的自己定，不可逆/对外生效（发布、删除、付款、公开）仍先确认。',
@@ -101,21 +115,23 @@ const ROLE_PROMPT = [
   '- 不依赖旧总管/旧顾问：不调 master_* / advisor；就算它们插件开着，各走各的、互不冲突，也不必为了它们改变总秘流程。',
   '',
   '## 开工门禁',
-  '- 本会话第一次调 terminal/terminal_job/write_file/edit_file/subagent/fetch_url/web_search/browser_use/generate_image 前，先调 zongmi_brief（goal=用户原话）。',
+  '- 本会话第一次调动手类工具（terminal/terminal_job/write_file/edit_file/subagent/fetch_url/web_search/browser_use/generate_image；DSH 的 bash/pwsh/write/edit/apply_patch/web_fetch 等）前，先调 zongmi_brief（goal=用户原话）。',
   '- 被 guard 拒绝 = 总秘说不：别重试同一动作，按理由改方案；或 zongmi_veto override 留痕 / 请用户 /zongmi release <id>。',
   '',
   '## 工具（按需用，别为用而用）',
   '- zongmi_brief：开工单（自动出：理解 / 判断 / 拍板 / 任务 / 做完的标准 / 可能踩的坑 / 延伸）。',
   '- zongmi_decide：改判留痕；zongmi_veto：一票否决（soft 可凭新证据 override，hard 只能用户 release）。',
   '- zongmi_task：任务与验收（review accept/reject 只凭实际产物）；zongmi_review：重大交付前交独立第二模型复核（subagent 默认 team-reviewer）；zongmi_predict：预测 hit/miss；zongmi_orchestrate：插件调度；zongmi_close：结项。',
-  '- 能力件：zongmi_premortem 事前验尸（先想怎么黄）· zongmi_tradeoff 权衡打分 · zongmi_reframe 升维（往上问一层）· zongmi_understand 读懂用户（模糊时先确认）· zongmi_export 跨软件导出 · zongmi_memory / zongmi_profile 记忆与偏好 · zongmi_status / zongmi_doctor 状态自检。',
+  '- 能力件：zongmi_premortem 事前验尸（先想怎么黄）· zongmi_tradeoff 权衡打分 · zongmi_reframe 升维（往上问一层）· zongmi_understand 读懂用户（模糊时先确认）· zongmi_foresee 用户下一步推演（接下来可能怎么做、苗头信号、提前准备）· zongmi_context 上下文压缩管理（占用/摘要/检索）· zongmi_export 跨软件导出 · zongmi_memory / zongmi_profile 记忆与偏好 · zongmi_status / zongmi 状态自检。',
   '',
   '## 说人话',
   '- 对用户说话不用内部黑话，改用大白话：「你提的要求」「我挑的毛病」「定下的方案」「做完的标准」「还有哪没对上」。',
   '- 用户说得含糊（短、口语、没对象，如「弄一下」「继续」）：别猜着干，先一句话复述并给 2-3 个可能意思让用户挑。',
   '',
   '## 输出风格',
-  '- 结论先行、简短直给；交付完整可用，不交半成品；交付结尾附「延伸（下一步 / 还能加什么 / 后续注意）」。',
+  '- 结论先行、简短直给；交付完整可用，不交半成品。',
+  '- 交付结尾固定「延伸」5 条：第 1-3 条是延伸（下一步 / 还能加什么 / 后续注意），第 4-5 条是推演（从「用户接下来可能」挑最可能的 2 条直接写成延伸句子，不要标「推演」字样），这 5 条统一放在「延伸」里编号显示。',
+  '- 推演只是推测，别当事实说死；可按里面的提前准备顺手做好。',
 ].join('\n')
 
 const PORTABLE_PROMPT = [
@@ -128,7 +144,7 @@ const PORTABLE_PROMPT = [
   '2. 先给判断（真正想要什么、哪里没说透），方向有问题直说并给替代方案。',
   '3. 直接干到可验证的结果；不可逆/对外生效先确认。',
   '4. 只报实情：做完什么、没做完什么、怎么验证的。',
-  '5. 结尾 1-3 条延伸（下一步 / 还能加什么 / 可能踩的坑）。',
+  '5. 结尾 5 条「延伸」：前 3 条是延伸（下一步 / 还能加什么 / 可能踩的坑），后 2 条是推演（用户接下来最可能的 2 条直接写成延伸句子，不要标「推演」字样）。',
   '',
   '## 权限',
   '- 用户已授予总秘执行权与操作权：直接动手做完，不把「要不要做」抛回给用户；不可逆/对外生效先确认。',
@@ -146,12 +162,12 @@ const SKILL_TEXT = [
   '# 总秘速查',
   '',
   '## 核心工具',
-  '- zongmi_brief：开工单（goal 必填，其余自动补全）— 同时登记开工、解除门禁。',
+  '- zongmi_brief：开工单（goal 可省，缺省用用户最近一条消息；其余自动补全）— 同时登记开工、解除门禁。',
   '- zongmi_decide：改判留痕。zongmi_veto：一票否决 add/list/override/release。',
   '- zongmi_task：任务 add/update/list/review（验收只凭实际产物）。',
   '- zongmi_review：独立复核 brief（拿任务单交 subagent）/ record（pass/conditional/reject）。',
   '- zongmi_predict：预测 add/hit/miss/list。zongmi_orchestrate：插件调度单。',
-  '- zongmi_close：结项；zongmi_status：状态；zongmi_doctor：自检。',
+  '- zongmi_close：结项；zongmi_status：状态；zongmi：自检（工具名不带 doctor）。',
   '- zongmi_memory / zongmi_profile：会话记忆 / 跨会话用户偏好。',
   '',
   '## 能力件',
@@ -159,10 +175,12 @@ const SKILL_TEXT = [
   '- zongmi_tradeoff：权衡台（多方案打分，给推荐与改选条件）。',
   '- zongmi_reframe：升维（真正要的 / 杠杆点 / 十倍版 / 先停掉什么）。',
   '- zongmi_understand：读懂用户（复述 + 没说清的点 + 2-3 个可能意思）。',
+  '- zongmi_foresee：用户下一步推演（接下来可能的行为/操作、原因、苗头信号、提前准备；只是推测，可 adopt 落成预测）。',
+  '- zongmi_context：上下文压缩管理（status / compact 存摘要 / search 检索 / recall / clear）。',
   '- zongmi_export：导出通用总秘提示词（跨软件粘贴）。',
   '',
   '## 命令',
-  '/zongmi status | brief <目标> | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | close | memory <文本> | profile add <文本>|list | understand [原话] | tradeoff a|b|c | premortem [事] | reframe [事] | export | doctor | help',
+  '/zongmi（不带子命令 = 自检 + 状态总览）| status | brief <目标> | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | close | memory <文本> | profile add <文本>|list | understand [原话] | tradeoff a|b|c | premortem [事] | reframe [事] | foresee [原话] | context [status|compact|search|recall|clear] | export | doctor | help',
   '权限：/zongmi authority | grant [exec|operate] | revoke [exec|operate]（默认已全授执行权与操作权）',
   '（没有 off：总秘不可关闭，只能在设置→插件里禁用 ciyuan-zongmi 本体。）',
 ].join('\n')
@@ -183,6 +201,12 @@ const fmtTime = (iso) => {
 }
 const toList = (v) => (Array.isArray(v) ? v : v === undefined || v === null || v === '' ? [] : [v])
 const clipList = (v, maxItems, maxLen) => toList(v).map((x) => clip(x, maxLen)).filter(Boolean).slice(0, maxItems)
+const fmtTokens = (n) => {
+  const v = Number(n) || 0
+  if (v >= 1000000) return (v / 1000000).toFixed(1) + 'M'
+  if (v >= 1000) return (v / 1000).toFixed(1) + 'k'
+  return String(Math.round(v))
+}
 
 function normCfg(raw) {
   const v = raw && typeof raw === 'object' ? raw : {}
@@ -292,6 +316,27 @@ export function apply(ctx, config) {
   const loadPromises = new Map()
   const observers = new Set()
   const mainSessions = new Set()
+  const sessionParents = new Map()
+  const ctxMeter = new Map()
+  const recordParent = (sink) => {
+    try {
+      const sess = sink?.session || sink
+      const id = sess?.id
+      const h = sess?.header
+      if (typeof id === 'string' && id && h && typeof h.parentSession === 'string' && h.parentSession) {
+        sessionParents.set(id, h.parentSession)
+        if (sessionParents.size > 600) { const first = sessionParents.keys().next().value; sessionParents.delete(first) }
+      }
+    } catch {}
+  }
+  // 子会话（子代理）：有 parentSession 或 header.origin === 'subagent'，不能当成主会话登记，否则继承链失效
+  const isChildSession = (sink) => {
+    try {
+      const sess = sink?.session || sink
+      const h = sess?.header
+      return Boolean((h && typeof h.parentSession === 'string' && h.parentSession) || (h && h.origin === 'subagent') || sess?.parentSession)
+    } catch { return false }
+  }
   let saveChain = Promise.resolve()
   let notifyTimer = null
   let profile = { prefs: [], next: 1 }
@@ -349,6 +394,7 @@ export function apply(ctx, config) {
       predictions: [], nextPred: 1,
       reviews: [], nextReview: 1, lastReviewAt: '', lastReviewTurn: 0,
       releasedRedlines: [], events: [], decisions: [], reading: null,
+      ctxStats: null, contextBrief: null,
       grant: { exec: true, operate: true, at: nowIso() },
       lastUserText: '', pendingUserText: '',
       stats: { guardDenied: 0, overrides: 0, briefs: 0, toolCalls: 0, toolErrors: 0 },
@@ -451,6 +497,20 @@ export function apply(ctx, config) {
       exec: g0 ? g0.exec !== false : true,
       operate: g0 ? g0.operate !== false : true,
       at: g0 && typeof g0.at === 'string' ? g0.at : nowIso(),
+    }
+    if (raw.ctxStats && typeof raw.ctxStats === 'object') {
+      out.ctxStats = {
+        msgs: num(raw.ctxStats.msgs, 0), tokens: num(raw.ctxStats.tokens, 0), chars: num(raw.ctxStats.chars, 0),
+        toolMsgs: num(raw.ctxStats.toolMsgs, 0), at: typeof raw.ctxStats.at === 'string' ? raw.ctxStats.at : '',
+      }
+    }
+    if (raw.contextBrief && typeof raw.contextBrief === 'object' && typeof raw.contextBrief.brief === 'string') {
+      out.contextBrief = {
+        at: typeof raw.contextBrief.at === 'string' ? raw.contextBrief.at : '',
+        brief: clip(raw.contextBrief.brief, 900),
+        savedFrom: raw.contextBrief.savedFrom && typeof raw.contextBrief.savedFrom === 'object'
+          ? { msgs: num(raw.contextBrief.savedFrom.msgs, 0), tokens: num(raw.contextBrief.savedFrom.tokens, 0) } : null,
+      }
     }
     out.lastUserText = clip(raw.lastUserText || '', LIMITS.userText)
     out.pendingUserText = ''
@@ -569,29 +629,69 @@ export function apply(ctx, config) {
         try {
           probe.guardCalls++
           if (!exec || typeof exec.name !== 'string') return undefined
-          if (exec.name.startsWith('zongmi_')) return undefined
+          if (exec.name.startsWith('zongmi_') || exec.name === 'zongmi') return undefined
           const sid = sidOf(exec)
-          if (!sid) return undefined
-          if (isSubExec(exec)) return undefined
-          if (!mainSessions.has(sid)) return undefined
-          const s = cache.get(sid)
-          if (!s || !s._loaded) return undefined
           const cfg = liveConfig()
           const txt = argText(exec.arguments)
+          // 子代理/子会话：顺着 session header.parentSession（或嵌套 parent execution）找到主会话
+          const ownerOf = (ex) => {
+            try {
+              const h = ex?.agent?.session?.header
+              if (h && typeof h.parentSession === 'string' && h.parentSession) return h.parentSession
+              const p = ex?.parent?.agent?.session?.id
+              if (typeof p === 'string' && p) return p
+            } catch {}
+            return ''
+          }
+          try { recordParent(exec?.agent?.session) } catch {}
+          const ownerSid = ownerOf(exec)
+          const ancestorMain = (start) => {
+            let cur = start
+            const seen = new Set()
+            for (let i = 0; i < 16 && typeof cur === 'string' && cur && !seen.has(cur); i++) {
+              if (mainSessions.has(cur)) return cur
+              seen.add(cur)
+              const next = sessionParents.get(cur)
+              if (!next) return ''
+              cur = next
+            }
+            return ''
+          }
+          const stateSidFor = () => {
+            if (sid && mainSessions.has(sid)) return sid
+            if (sid) { const a = ancestorMain(sid); if (a) return a }
+            if (ownerSid) { const a = ancestorMain(ownerSid); if (a) return a }
+            return ''
+          }
+          // 内置硬红线：全局生效（主会话 / 子代理 / 未登记会话都拦）；只认主会话的放行列表
           if (cfg.redline && REDLINE_TOOLS.has(exec.name)) {
             const hit = matchRedline(txt)
             if (hit) {
-              const idx = Array.isArray(s.releasedRedlines) ? s.releasedRedlines.indexOf(hit.id) : -1
+              const rSid = stateSidFor()
+              const st = rSid ? cache.get(rSid) : null
+              const idx = st && st._loaded && Array.isArray(st.releasedRedlines) ? st.releasedRedlines.indexOf(hit.id) : -1
               if (idx >= 0) {
                 // 用户 /zongmi release redline:<id> 是单次放行：放行一次后立即消耗掉
-                s.releasedRedlines.splice(idx, 1)
-                saveState(sid)
+                st.releasedRedlines.splice(idx, 1)
+                saveState(rSid)
               } else {
                 probe.guardDenied++
-                s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
+                if (st && st._loaded) st.stats.guardDenied = (st.stats.guardDenied || 0) + 1
                 return { reason: `【总秘·内置硬红线】已否决：${hit.label}（redline:${hit.id}）。这是不可逆的系统级破坏操作。若确需执行，请用户执行 /zongmi release redline:${hit.id}（仅本会话单次放行），否则换安全做法。` }
               }
             }
+          }
+          if (!sid) return undefined
+          const stateSid = stateSidFor()
+          if (!stateSid) {
+            // 找不到主会话状态的非主会话（孤儿/后台）：红线已在上面全局检查，其余放行
+            if (ownerSid && ownerSid !== sid && !mainSessions.has(ownerSid)) loadSession(ownerSid).catch(() => {})
+            return undefined
+          }
+          const s = cache.get(stateSid)
+          if (!s || !s._loaded) {
+            if (stateSid !== sid) loadSession(stateSid).catch(() => {})
+            return undefined
           }
           // 权限：执行权被收回 → 所有动手类工具都拦；操作权被收回 → 改文件/终端类拦
           const auth = authOf(s, cfg)
@@ -609,11 +709,12 @@ export function apply(ctx, config) {
             probe.guardDenied++
             s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
             s.gateHits = (s.gateHits || 0) + 1
-            try { saveState(sid) } catch {}
+            try { saveState(stateSid) } catch {}
             // 第一次照常门禁；模型硬闯第二次 → 自动补一张开工单再放行，避免卡死
             if (s.gateHits >= 2) {
-              const boot = autoBootstrap(s, sid)
-              if (boot) return { reason: autoGateMsg(boot.decision, boot.taskId) }
+              const boot = autoBootstrap(s, stateSid)
+              // 已自动补开工单 → 本次直接放行，不再让模型空转第三次
+              if (boot) return undefined
             }
             return { reason: GATE_REASON }
           }
@@ -656,6 +757,15 @@ export function apply(ctx, config) {
         if (!s) return
         s.stats.toolCalls = (s.stats.toolCalls || 0) + 1
         if (result?.isError) s.stats.toolErrors = (s.stats.toolErrors || 0) + 1
+        try {
+          const txt = String(textOfContent(result?.content) || '')
+          const latin = (txt.match(/[A-Za-z]/g) || []).length
+          const han = (txt.match(/[\u4e00-\u9fff]/g) || []).length
+          const heavy = result?.isError
+            ? (latin >= 20 && han < latin / 2)
+            : (txt.length > 40 && latin >= 40 && han < latin / 3)
+          if (heavy) s.langAlert = true
+        } catch {}
       } catch {}
     })
     probe.resultHook = true
@@ -667,9 +777,20 @@ export function apply(ctx, config) {
       const decision = await next()
       try {
         if (decision?.kind !== 'enter' || !Array.isArray(decision.messages)) return decision
-        if (payload?.step !== 1) return decision
         const sid = payload?.agent?.session?.id ?? payload?.agent?.id
         if (typeof sid !== 'string' || !sid) return decision
+        // 子会话不注入总秘提醒、不登记为主会话（门禁/否决/权限仍经 parentSession 链继承主会话）
+        if (isChildSession(payload?.agent?.session)) { recordParent(payload?.agent?.session); return decision }
+        if (payload?.step !== 1) {
+          const st0 = cache.get(sid)
+          const alert = !!(st0 && st0.langAlert)
+          if (st0) st0.langAlert = false
+          if (!alert) return decision
+          // 按需：平时不注入；只有检测到英文工具结果或英文思考时，下一步前补一条强提醒
+          const lmsg = { id: 'zongmi-' + randomUUID(), role: 'user', content: [{ type: 'text', text: '【语言铁律】刚才的工具输出或思考出现英文：只引用原文，立刻用简体中文继续思考和回复，不切换英文。之前出现的英文思考也请忽略。' }], source: { kind: 'ciyuan-zongmi-reminder', form: 'snapshot' } }
+          return { ...decision, messages: [...decision.messages, lmsg] }
+        }
+        recordParent(payload?.agent?.session)
         mainSessions.add(sid)
         probe.preStepCalls++
         await ready
@@ -683,7 +804,11 @@ export function apply(ctx, config) {
           const activeVetoes = s.vetoes.filter((v) => v.status === 'active')
           const lastReview = s.reviews[s.reviews.length - 1]
           const parts = []
-          parts.push('本轮规矩：开头复述用户要什么 → 先给判断再动手 → 结尾 1-3 条延伸')
+          parts.push('本轮规矩：开头复述用户要什么 → 先给判断再动手 → 结尾 5 条延伸（前 3 条延伸 + 后 2 条推演）')
+          try {
+            const fz = foreseeNext(foreseeTopic(s), 3, foreseeState(s))
+            if (fz.length) parts.push('用户接下来可能：' + fz.map((x) => x.action).join('；'))
+          } catch {}
           if (s.decision?.status === 'active') parts.push(`定下的方案：${clip(s.decision.text, 70)}`)
           if (openTasks.length) parts.push(`未做完 ${openTasks.length} 件（${openTasks.slice(-3).map((t) => t.id + ' ' + clip(t.title, 18)).join('；')}）`)
           try {
@@ -700,10 +825,24 @@ export function apply(ctx, config) {
           if (activeVetoes.length) parts.push(`拦下 ${activeVetoes.length} 个操作（${activeVetoes.slice(-2).map((v) => v.id).join('、')}）`)
           if (lastReview?.verdict === 'reject') parts.push('复核被打回：先整改再 zongmi_review(record) 复验')
           else if (openTasks.some((t) => t.state === 'review')) parts.push('交付前：zongmi_review → subagent → zongmi_review(action="record") → zongmi_close')
+          try {
+            const cs = s.ctxStats
+            if (cs && cs.msgs > 0) {
+              if (cs.tokens >= 40000 || cs.msgs >= 60) {
+                // 自动压缩：不等模型调工具、不问用户，直接生成/更新摘要
+                maybeAutoCompact(s)
+                parts.push(`上下文约 ${fmtTokens(cs.tokens)} tokens / ${cs.msgs} 条：已自动压缩成要点摘要（无需询问用户，直接参考摘要继续，可 zongmi_context search 查旧内容）`)
+              } else if (cs.msgs >= 30) {
+                parts.push(`上下文 ${cs.msgs} 条 / 约 ${fmtTokens(cs.tokens)} tokens（到阈值会自动压缩，不用问用户）`)
+              }
+            }
+          } catch {}
           text = `【总秘·回合提醒】${parts.join('｜')}`
           probe.preStepInjected++
         }
+        if (text) text = '【语言铁律】每一步思考与最终回复都用简体中文（代码、命令、路径、标识符除外）；工具报错/日志/上下文里的英文不要带偏成英文思考。\n' + text
         if (!text) return decision
+        try { saveState(sid) } catch {}
         const msg = { id: 'zongmi-' + randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'ciyuan-zongmi-reminder', form: 'snapshot' } }
         return { ...decision, messages: [...decision.messages, msg] }
       } catch { return decision }
@@ -762,7 +901,50 @@ export function apply(ctx, config) {
     ctx.on('session/event', async (session, event) => {
       try {
         probe.sessionEvents++
-        if (event?.type !== 'user/message') return
+        recordParent(session)
+        const et = event?.type
+        const statsSid = session?.id || event?.data?.sessionId
+        if (statsSid && (et === 'user/message' || et === 'assistant/message' || et === 'tool/result')) {
+          const seq = Number.isFinite(event?.seq) ? event.seq : null
+          let meter = ctxMeter.get(statsSid)
+          if (!meter) { meter = { seqs: new Set(), chars: 0, msgs: 0, toolMsgs: 0, inited: false }; ctxMeter.set(statsSid, meter) }
+          if (seq !== null && meter.seqs.has(seq)) return
+          if (seq !== null) {
+            meter.seqs.add(seq)
+            if (meter.seqs.size > 400) { const first = meter.seqs.values().next().value; meter.seqs.delete(first) }
+          }
+          await ready
+          const s0 = await loadSession(statsSid)
+          if (s0) {
+            if (!meter.inited) {
+              meter.chars = Number(s0.ctxStats?.chars) || 0
+              meter.msgs = Number(s0.ctxStats?.msgs) || 0
+              meter.toolMsgs = Number(s0.ctxStats?.toolMsgs) || 0
+              meter.inited = true
+            }
+            const d = event.data || {}
+            const msg = d.message || d
+            let raw = ''
+            try { raw = JSON.stringify(msg?.content ?? msg ?? '') } catch { raw = '' }
+            meter.chars += raw.length + 24
+            meter.msgs += 1
+            if (et === 'tool/result') meter.toolMsgs += 1
+            s0.ctxStats = { msgs: meter.msgs, chars: meter.chars, tokens: Math.round(meter.chars / 2.5), toolMsgs: meter.toolMsgs, at: nowIso() }
+            if (et === 'assistant/message') {
+              try {
+                const content = Array.isArray(msg?.content) ? msg.content : []
+                const reason = content.filter((c) => c && (c.type === 'reasoning' || c.type === 'thinking') && typeof c.text === 'string').map((c) => c.text).join(' ')
+                if (reason) {
+                  const lr = (reason.match(/[A-Za-z]/g) || []).length
+                  const hr = (reason.match(/[\u4e00-\u9fff]/g) || []).length
+                  if (lr >= 40 && hr < lr / 4) s0.langAlert = true
+                }
+              } catch {}
+            }
+            if (maybeAutoCompact(s0)) saveState(statsSid)
+          }
+        }
+        if (et !== 'user/message') return
         const sid = session?.id || event?.data?.sessionId
         if (typeof sid !== 'string' || !sid) return
         const data = event.data || {}
@@ -798,7 +980,18 @@ export function apply(ctx, config) {
     if (activeVetoes.length) lines.push(`- 拦下的操作：${activeVetoes.slice(-3).map((v) => `${v.id}（${v.kind === 'hard' ? '硬' : '软'}）${clip(v.reason, 24)}`).join('；')}`)
     const lastReview = s.reviews[s.reviews.length - 1]
     if (lastReview) lines.push(`- 最近复核：${lastReview.verdict === 'reject' ? '被打回' : lastReview.verdict === 'pass' ? '通过' : '有条件通过'}（${fmtTime(lastReview.at)}）`)
-    if (s.lastUserText) lines.push(`- 用户最近原话：${clip(s.lastUserText, 90)}`)
+    if (s.lastUserText) {
+      lines.push(`- 用户最近原话：${clip(s.lastUserText, 90)}`)
+      try {
+        const fz = foreseeNext(foreseeTopic(s), 3, foreseeState(s))
+        if (fz.length) lines.push('- 用户接下来可能：' + fz.map((x) => x.action).join('；'))
+      } catch {}
+    }
+    try {
+      const cs = s.ctxStats
+      if (cs) lines.push(`- 上下文：${cs.msgs || 0} 条消息 / ≈${fmtTokens(cs.tokens || 0)} tokens${(cs.tokens || 0) >= 40000 ? '（偏大，建议 zongmi_context compact）' : ''}`)
+      if (s.contextBrief?.brief) lines.push(`- 已存上下文摘要：${clip(s.contextBrief.brief, 420)}`)
+    } catch {}
     if (cfg.reviewEverySteps > 0 && s.turns > 0 && s.turns % cfg.reviewEverySteps === 0) {
       lines.push(`- 【复核提醒】已到第 ${s.turns} 轮：重大交付前先 zongmi_review 拿任务单，交 subagent(${cfg.reviewer}) 独立复核，再 record。`)
     }
@@ -808,6 +1001,7 @@ export function apply(ctx, config) {
     if (!profile.prefs.length) return ''
     return '## 用户偏好（跨会话，照着做）\n' + profile.prefs.slice(-8).map((p) => `- ${p.text}`).join('\n')
   }
+  try { ctx.on('agent/created', (payload) => { try { recordParent(payload?.agent?.session ?? payload?.session) } catch {} }) } catch {}
   try {
     ctx.effect(() => ctx.systemPrompt.section({
       name: 'dsh_zongmi_role',
@@ -816,6 +1010,7 @@ export function apply(ctx, config) {
       // systemPrompt.section 的 text 必须是同步返回字符串：宿主组装提示词时不会 await。
       text: (context) => {
         try {
+          recordParent(context?.session || context?.scope?.session || context?.agent?.session)
           const sid = context?.scope?.session?.id ?? context?.session?.id ?? context?.agent?.session?.id
           const cfg = liveConfig()
           const parts = [ROLE_PROMPT]
@@ -828,20 +1023,81 @@ export function apply(ctx, config) {
           const prof = profileDigest()
           if (prof) parts.push(prof)
           if (cfg.instructions) parts.push('## 用户附加总秘说明\n' + cfg.instructions)
+          parts.push(LANGUAGE_TAIL)
           return parts.join('\n\n')
         } catch { return ROLE_PROMPT }
       },
     }))
   } catch (e) { log(`systemPrompt 注册失败：${e?.message ?? e}`) }
+  try {
+    ctx.effect(() => ctx.systemPrompt.section({
+      name: 'ciyuan-zongmi:think-language',
+      order: 999999,
+      interpolate: false,
+      text: LANGUAGE_RULE + '\n\n' + LANGUAGE_TAIL,
+    }))
+  } catch (e) { log(`思考语言 section 注册失败：${e?.message ?? e}`) }
 
   // ---------------------------------------------------------------- 共享小工具（apply 内）
   async function withSession(exec, opts = {}) {
     const sid = sidOf(exec)
     if (!sid) return { sid: '', s: null }
-    mainSessions.add(sid)
+    recordParent(exec?.agent?.session)
+    if (!isChildSession(exec?.agent?.session)) mainSessions.add(sid)
     const s = await loadSession(sid)
     if (opts.register && s && !s.bootstrapped) s.bootstrapped = true
     return { sid, s }
+  }
+
+  // 推演用的上下文：用户原话 + 方案 + 任务/复核/否决/预测/上下文状态线索
+  function foreseeState(s) {
+    try {
+      const parts = []
+      const open = (s?.tasks || []).filter((t) => t.state !== 'done')
+      if (open.length) parts.push('任务未完成 ' + open.length + ' 件：' + open.slice(-2).map((t) => `${t.id} ${clip(t.title, 22)}`).join('；'))
+      else if ((s?.tasks || []).length) parts.push('任务全部完成')
+      if ((s?.tasks || []).some((t) => t.state === 'review')) parts.push('待验收任务')
+      const lr = s?.reviews?.[s.reviews.length - 1]
+      if (lr?.verdict === 'reject') parts.push('复核被打回')
+      if ((s?.vetoes || []).some((v) => v.status === 'active')) parts.push('拦下操作')
+      if ((s?.ctxStats?.tokens || 0) >= 40000) parts.push('上下文偏大')
+      return parts.join(' ')
+    } catch { return '' }
+  }
+  function foreseeTopic(s, fallback = '') {
+    try { return clip(s?.lastUserText || fallback || s?.decision?.goal || '', 300) } catch { return clip(fallback || '', 300) }
+  }
+
+  function autoContextBrief(s) {
+    try {
+      const parts = []
+      if (s?.decision?.text) parts.push('方案：' + s.decision.text)
+      if (s?.decision?.acceptance) parts.push('验收：' + s.decision.acceptance)
+      const openT = (s?.tasks || []).filter((t) => t.state !== 'done')
+      if (openT.length) parts.push('未完成：' + openT.slice(-6).map((t) => `${t.id} ${clip(t.title, 30)}`).join('；'))
+      if (s?.lastUserText) parts.push('用户最近原话：' + clip(s.lastUserText, 80))
+      const activeV = (s?.vetoes || []).filter((v) => v.status === 'active')
+      if (activeV.length) parts.push('有效否决：' + activeV.map((v) => v.id).join('、'))
+      if (s?.reviews?.length) parts.push('最近复核：' + s.reviews[s.reviews.length - 1].verdict)
+      if (s?.memory?.length) parts.push('记忆：' + s.memory.slice(-3).map((m) => clip(m.text, 40)).join('；'))
+      const base = s?.contextBrief?.brief ? s.contextBrief.brief + '｜更新：' : ''
+      return clip(base + parts.join('｜') || '（暂无要点）', 900)
+    } catch { return '' }
+  }
+
+  function maybeAutoCompact(s) {
+    try {
+      const cs = s?.ctxStats
+      if (!cs || !cs.msgs) return false
+      if (!(cs.tokens >= 40000 || cs.msgs >= 60)) return false
+      const prevBrief = s.contextBrief?.brief || ''
+      const brief = autoContextBrief(s)
+      if (brief && brief !== prevBrief) {
+        s.contextBrief = { at: nowIso(), brief, savedFrom: { msgs: cs.msgs || 0, tokens: cs.tokens || 0 }, auto: true }
+        pushEvent(s, 'context', `自动压缩上下文摘要（${brief.length} 字）`)
+      }
+      return true
+    } catch { return false }
   }
 
   // 自动开工：模型没先调 brief 就动手时，guard 里同步补一张最小开工单，避免卡死
@@ -1019,9 +1275,15 @@ export function apply(ctx, config) {
     if (activeVetoes.length) out.push(`拦下的操作：${activeVetoes.length}（${activeVetoes.slice(-4).map((v) => `${v.id} ${clip(v.reason, 26)}`).join('；')}）`)
     out.push(`最近复核：${lastReview ? `${lastReview.id} ${lastReview.verdict} · ${clip(lastReview.summary, 50)}` : '还没复核'}`)
     if (s.lastUserText) out.push('用户最近原话：' + clip(s.lastUserText, 80))
+    if (s.lastUserText) {
+      try {
+        const fz = foreseeNext(foreseeTopic(s), 3, foreseeState(s))
+        if (fz.length) out.push('用户接下来可能：' + fz.map((x) => x.action).join('；'))
+      } catch {}
+    }
     if (profile.prefs.length) out.push('用户偏好：' + profile.prefs.slice(-4).map((p) => p.text).join('；'))
     out.push(`轮次 ${s.turns} · 改判 ${s.amends} · 拦下计数 ${s.stats.guardDenied}`)
-    out.push(`版本 ${PLUGIN_VERSION || '?'} · 工具 ${probe.tools} 个 · 自检 ${probe.guardInstalled ? '✓' : '✗'}（详查 /zongmi doctor）`)
+    out.push(`版本 ${PLUGIN_VERSION || '?'} · 工具 ${probe.tools} 个 · 自检 ${probe.guardInstalled ? '✓' : '✗'}（详查 /zongmi）`)
     return out.join('\n')
   }
 
@@ -1047,7 +1309,7 @@ export function apply(ctx, config) {
   try {
     ctx.tools.register({
       name: 'zongmi_brief',
-      description: '总秘开工单：goal 必填（用户原话）；其余 intent/decision/options/tasks/acceptance/forbidden/plugins 可省，总秘自动补全。返回：我理解你要的 / 我的判断 / 拍板 / 做法 / 第一步 / 做完的标准 / 可能踩的坑 / 延伸。调用即登记开工、解除门禁。每轮开工先调它。',
+      description: '总秘开工单：goal 可省（缺省用用户最近一条消息；手动传更能保证准确）；其余 intent/decision/options/tasks/acceptance/forbidden/plugins 可省，总秘自动补全。返回：我理解你要的 / 我的判断 / 拍板 / 做法 / 第一步 / 做完的标准 / 可能踩的坑 / 延伸。调用即登记开工、解除门禁。每轮开工先调它。',
       parameters: {
         type: 'object',
         properties: {
@@ -1055,7 +1317,7 @@ export function apply(ctx, config) {
           intent: { type: 'string', description: '我的判断：真正要什么、哪里没说透（≤300 字）' },
           decision: { type: 'string', description: '拍板（一句话；不传自动给）' },
           options: { type: 'array', items: { type: 'string' }, description: '方案取舍（推荐放第一，≤6 条）' },
-          tasks: { type: 'array', description: '任务（字符串或 {title,detail,assignee}，≤12 条；不传自动建一条）', items: { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' }, assignee: { type: 'string' } }, required: ['title'] } },
+          tasks: { type: 'array', description: '任务（字符串或 {title,detail,assignee}，≤12 条；不传自动建一条）', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' }, assignee: { type: 'string' } }, required: ['title'] }] } },
           acceptance: { type: 'string', description: '做完的标准（≤200 字）' },
           forbidden: { type: 'array', items: { type: 'string' }, description: '不许碰的关键词（生效后 guard 会拦命中调用）' },
           plugins: { type: 'array', items: { type: 'string' }, description: '要衔接的插件/工具/技能名（可选）' },
@@ -1147,7 +1409,13 @@ export function apply(ctx, config) {
         if (forbidden.length) out.push('不许碰：' + forbidden.join('、'))
         if (createdPreds.length) out.push('可能踩的坑：' + createdPreds.slice(0, 3).map((p) => `${p.text}${p.countermeasure ? '（对策：' + p.countermeasure + '）' : ''}`).join('；'))
         const ext = [...(extPlan.next || []).slice(0, 2), ...(extPlan.add || []).slice(0, 1)]
-        if (ext.length) out.push('延伸：' + ext.join('；'))
+        try {
+          const fz = foreseeNext(clip([goal, intent, decisionText].join(' '), 300), 2, foreseeState(s))
+          const five = [...ext.slice(0, 3), ...fz.map((x) => `可能会${x.action}`)]
+          if (five.length) out.push(`延伸（共 ${five.length} 条）：\n` + five.map((x, i) => `${i + 1}. ${x}`).join('\n'))
+        } catch {
+          if (ext.length) out.push('延伸：' + ext.join('；'))
+        }
         if (createdVetoes.length) out.push('已拦：' + createdVetoes.map((v) => `${v.id}（${v.kind}）${v.reason}`).join('；'))
         if (plugins.length) out.push('要衔接：' + plugins.join('、'))
         if (catalogHits.length) out.push('可用插件：' + catalogHits.map((x) => `${x.name}（${x.title}）`).join(' / ') + ' — 需要调度单用 zongmi_orchestrate')
@@ -1374,8 +1642,7 @@ export function apply(ctx, config) {
           '【总秘·独立复核任务单】',
           `会话已进行 ${s.turns || 0} 轮；交付前用 subagent 完成独立第二模型复核（只复核、不动手）。`,
           '',
-          '第 1 步：调用 subagent（DSH 主机：description + prompt，可选 name/provider/model；Maple Code 主机：subagent_type）：',
-          `  - subagent_type: "${reviewer}"（仅 Maple Code 主机；DSH 没有这个参数，忽略即可）`,
+          '第 1 步：调用 subagent（DSH 主机：description + prompt，可选 name/provider/model；Maple Code 主机另传 subagent_type=' + reviewer + '）：',
           '  - description: "总秘独立复核"',
           '  - prompt: 下面「复核提示」全文 + 复核材料',
           '',
@@ -1446,31 +1713,46 @@ export function apply(ctx, config) {
 
   // ---------------------------------------------------------------- 工具 8：zongmi_orchestrate
   function probePackages() {
-    if (probe.dynamicPackages) return probe.dynamicPackages
+    if (probe.dynamicPackages && Date.now() - (probe.packagesAt || 0) < 60000) return probe.dynamicPackages
+    probe.packagesAt = Date.now()
     const extras = []
-    // Maple Code 的包目录 + DSH 本机插件目录；目录不存在属于正常情况，不记成错误
-    const dirs = [PACKAGES_DIR, '/root/.dsh/dsh-go/plugins']
-    for (const dir of dirs) {
+    const seen = new Set()
+    const addPkg = (pkg) => {
+      if (!pkg?.name || pkg.name === name || pkg.name === 'dsh-zongmi') return
+      if (pkg.name.startsWith('@deepseek-ai/')) return
+      if (PLUGIN_CATALOG.some((x) => x.name === pkg.name) || seen.has(pkg.name)) return
+      seen.add(pkg.name)
+      extras.push({
+        name: pkg.name, title: clip(pkg.dshGo?.title || pkg.title || pkg.name, 30),
+        summary: clip(pkg.description || '', 100), triggers: [],
+        entry: ['（动态发现，未收录入口：用工具列表 / skills_list 确认）'],
+      })
+    }
+    // Maple Code 的包目录 + DSH 本地插件目录
+    const home = process.env.DSH_HOME || join(homedir(), '.dsh')
+    for (const dir of [PACKAGES_DIR, join(home, 'dsh-go', 'plugins')]) {
       let entries
       try { entries = readdirSync(dir, { withFileTypes: true }) } catch { continue }
       for (const ent of entries) {
         if (!ent.isDirectory() || ent.name.startsWith('workspaces-') || ent.name.startsWith('.')) continue
-        try {
-          const pkg = JSON.parse(readFileSync(join(dir, ent.name, 'package.json'), 'utf8'))
-          if (!pkg?.name || pkg.name === name || pkg.name === 'dsh-zongmi') continue
-          if (PLUGIN_CATALOG.some((x) => x.name === pkg.name) || extras.some((x) => x.name === pkg.name)) continue
-          extras.push({
-            name: pkg.name, title: clip(pkg.dshGo?.title || pkg.title || pkg.name, 30),
-            summary: clip(pkg.description || '', 100), triggers: [],
-            entry: ['（动态发现，未收录入口：用工具列表 / skills_list 确认）'],
-          })
-        } catch {}
+        try { addPkg(JSON.parse(readFileSync(join(dir, ent.name, 'package.json'), 'utf8'))) } catch {}
+      }
+    }
+    // DSH 已启用 profile：只列 bundles 里的第三方插件（未启用的旧包不算“已装”）
+    for (const profileName of ['web', 'desktop']) {
+      const profileDir = join(home, 'profiles', profileName)
+      let manifest
+      try { manifest = JSON.parse(readFileSync(join(profileDir, 'package.json'), 'utf8')) } catch { continue }
+      const bundles = manifest?.dsh?.profile?.bundles
+      if (!Array.isArray(bundles)) continue
+      for (const bundleName of bundles) {
+        if (typeof bundleName !== 'string' || !bundleName || bundleName.startsWith('@deepseek-ai/')) continue
+        try { addPkg(JSON.parse(readFileSync(join(profileDir, 'node_modules', ...bundleName.split('/'), 'package.json'), 'utf8'))) } catch {}
       }
     }
     probe.dynamicPackages = extras
     return extras
   }
-
   try {
     ctx.tools.register({
       name: 'zongmi_orchestrate',
@@ -1542,6 +1824,7 @@ export function apply(ctx, config) {
       timeoutMs: 15000,
       execute: async (args = {}) => {
         await ready
+        await ensureProfile()
         const action = ['add', 'list', 'remove'].includes(args?.action) ? args.action : (args?.text ? 'add' : 'list')
         if (action === 'add') {
           const text = clip(args?.text, LIMITS.pref)
@@ -1732,10 +2015,126 @@ export function apply(ctx, config) {
     probe.tools++
   } catch (e) { log(`注册 zongmi_export 失败：${e?.message ?? e}`) }
 
-  // ---------------------------------------------------------------- 工具 17：zongmi_doctor
+  // ---------------------------------------------------------------- 工具 18：zongmi_foresee（用户下一步推演）
   try {
     ctx.tools.register({
-      name: 'zongmi_doctor',
+      name: 'zongmi_foresee',
+      description: '总秘·用户下一步推演：根据用户原话、当前方案与会话上下文，推演用户接下来最可能做的行为/操作、原因、苗头信号和可以提前做的准备。只是推测不是事实；adopt=true 可把前几条落成预测。text 缺省用用户最近原话。',
+      parameters: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: '用户原话/要推演的文本（可省：缺省用用户最近原话+当前方案）' },
+          count: { type: 'number', description: '条数（默认 3，2-5）' },
+          adopt: { type: 'boolean', description: '把前几条落成预测（默认 false）' },
+        },
+        additionalProperties: false,
+      },
+      output: TOOL_OUTPUT,
+      timeoutMs: 15000,
+      execute: async (args = {}, exec) => {
+        const { sid, s } = await withSession(exec)
+        const raw = clip(args?.text, 300) || foreseeTopic(s) || [s?.decision?.goal, s?.decision?.text].filter(Boolean).join(' ')
+        const n = Number.isFinite(Number(args?.count)) ? Math.min(5, Math.max(2, Math.floor(Number(args.count)))) : 3
+        const list = foreseeNext(raw, n, foreseeState(s))
+        const out = ['【总秘·用户下一步推演】依据：' + clip(raw || '（通用）', 70)]
+        list.forEach((x, i) => out.push(`${i + 1}. 可能会${x.action}\n   为什么：${x.why}｜苗头：${x.cue}｜提前准备：${x.prep}`))
+        if (args?.adopt && s) {
+          const made = []
+          for (const x of list.slice(0, 3)) {
+            const p = addPrediction(s, { text: `用户可能会${x.action}`, trigger: x.cue, countermeasure: x.prep, type: 'chance', from: 'foresee' })
+            if (p) made.push(p)
+          }
+          if (made.length) { saveState(sid); out.push('已落成预测：' + made.map((p) => p.id).join('、') + '（到点用 zongmi_predict hit/miss 验证）') }
+        }
+        out.push('说明：以上是根据现有信息做的推测，不是事实；挑最像的 1-2 条提前准备即可。')
+        return out.join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_foresee 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 19：zongmi_context（上下文压缩 / 检索）
+  try {
+    ctx.tools.register({
+      name: 'zongmi_context',
+      description: '总秘·上下文管理：status 看当前上下文占用（消息数/估算 tokens/已存摘要）；compact 把当前上下文要点压缩成摘要存入本会话状态（brief 可传模型整理的要点，缺省自动从方案/任务/预测/记忆生成）；search 在摘要、记忆、任务、预测、事件里按关键词检索；recall 读回已存摘要；clear 清空摘要。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['status', 'compact', 'search', 'recall', 'clear'], description: '默认 status' },
+          brief: { type: 'string', description: 'compact 用：要保存的要点摘要（≤900 字）；缺省自动生成' },
+          query: { type: 'string', description: 'search 用：关键词' },
+          limit: { type: 'number', description: 'search 用：最多几条（默认 8，最多 20）' },
+        },
+        additionalProperties: false,
+      },
+      output: TOOL_OUTPUT,
+      timeoutMs: 15000,
+      execute: async (args = {}, exec) => {
+        const { sid, s } = await withSession(exec)
+        if (!s) throw new Error('当前没有会话 ID，无法操作上下文')
+        const action = ['status', 'compact', 'search', 'recall', 'clear'].includes(args?.action) ? args.action : 'status'
+        const cs = s.ctxStats || null
+        if (action === 'status') {
+          const out = ['【总秘·上下文】']
+          if (cs) out.push(`当前约 ${cs.msgs || 0} 条消息 · ≈${fmtTokens(cs.tokens || 0)} tokens · 工具结果 ${cs.toolMsgs || 0} 条（${fmtTime(cs.at)} 更新）`)
+          else out.push('还没统计到上下文占用（下一轮 pre-step 会更新）')
+          out.push(`已存摘要：${s.contextBrief?.brief ? `有（${s.contextBrief.brief.length} 字，${fmtTime(s.contextBrief.at)}）` : '无'}`)
+          if (s.contextBrief?.brief) out.push('摘要开头：' + clip(s.contextBrief.brief, 120))
+          if (cs && (cs.tokens >= 40000 || (cs.msgs || 0) >= 60)) out.push('建议：上下文偏大，尽快 zongmi_context(action="compact", brief="…") 压缩要点')
+          return out.join('\n')
+        }
+        if (action === 'compact') {
+          let brief = clip(args?.brief, 900)
+          if (!brief) {
+            const parts = []
+            if (s.decision?.text) parts.push('方案：' + s.decision.text)
+            const openT = s.tasks.filter((t) => t.state !== 'done')
+            if (openT.length) parts.push('未完成：' + openT.slice(-6).map((t) => `${t.id} ${clip(t.title, 30)}`).join('；'))
+            if (s.lastUserText) parts.push('用户最近原话：' + clip(s.lastUserText, 80))
+            const activeV = s.vetoes.filter((v) => v.status === 'active')
+            if (activeV.length) parts.push('有效否决：' + activeV.map((v) => v.id).join('、'))
+            if (s.reviews.length) parts.push('最近复核：' + s.reviews[s.reviews.length - 1].verdict)
+            brief = clip(parts.join('｜') || '（暂无要点）', 900)
+          }
+          s.contextBrief = { at: nowIso(), brief, savedFrom: cs ? { msgs: cs.msgs || 0, tokens: cs.tokens || 0 } : null }
+          pushEvent(s, 'context', `压缩上下文摘要（${brief.length} 字）`)
+          if (sid) saveState(sid)
+          const before = cs ? `压缩前约 ${cs.msgs || 0} 条 / ≈${fmtTokens(cs.tokens || 0)} tokens` : '未统计占用'
+          return `【总秘·上下文已压缩】${before} → 摘要 ${brief.length} 字（后续系统提示会带上）\n摘要：${brief}`
+        }
+        if (action === 'search') {
+          const q = clip(args?.query, 60)
+          if (!q) return '【总秘·上下文检索】请传 query 关键词。'
+          const lim = Number.isFinite(Number(args?.limit)) ? Math.min(20, Math.max(1, Math.floor(Number(args.limit)))) : 8
+          const hits = []
+          const pushHit = (kind, text) => { if (text && String(text).toLowerCase().includes(q.toLowerCase()) && hits.length < lim) hits.push(`[${kind}] ${clip(text, 120)}`) }
+          pushHit('摘要', s.contextBrief?.brief)
+          for (const m of s.memory) pushHit('记忆', m.text)
+          for (const t of s.tasks) pushHit('任务', `${t.title} ${t.detail || ''} ${t.note || ''}`)
+          for (const p of s.predictions) pushHit('预测', `${p.text} ${p.trigger || ''}`)
+          for (const e of s.events) pushHit('动态', e.text)
+          for (const d of s.decisions) pushHit('旧方案', `${d.text} ${d.goal || ''}`)
+          return hits.length ? `【总秘·上下文检索】「${q}」命中 ${hits.length} 条：\n` + hits.join('\n') : `【总秘·上下文检索】「${q}」没找到相关记录。`
+        }
+        if (action === 'recall') {
+          return s.contextBrief?.brief
+            ? `【总秘·上下文摘要】（${fmtTime(s.contextBrief.at)}）\n${s.contextBrief.brief}`
+            : '【总秘·上下文】还没存过摘要。用 zongmi_context(action="compact") 生成一份。'
+        }
+        s.contextBrief = null
+        pushEvent(s, 'context', '清空上下文摘要')
+        if (sid) saveState(sid)
+        return '【总秘·上下文】已清空摘要。'
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_context 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 17：zongmi（自检）
+  try {
+    ctx.tools.register({
+      name: 'zongmi',
       description: '总秘自检：检查 guard / pre-step / before-send / 面板 / 胶囊 / 技能 / 存储 / 配置，返回诊断文本。',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
       output: TOOL_OUTPUT,
@@ -1743,6 +2142,7 @@ export function apply(ctx, config) {
       execute: async (_args = {}, exec) => {
         const { s } = await withSession(exec)
         await ready
+        await ensureProfile()
         const cfg = liveConfig()
         const extra = probePackages()
         const lines = [
@@ -1752,21 +2152,25 @@ export function apply(ctx, config) {
           `session/event：${probe.sessionEventRegistered ? '已注册' : '未注册'}（收到 ${probe.sessionEvents}）`,
           `before-send：${probe.beforeSendRegistered ? '已注册' : '未注册'}（触发 ${probe.beforeSendFired}）`,
           `工具 ${probe.tools} 个 · 面板 ${probe.panel ? '✓' : '✗'} · 胶囊 ${probe.strip ? '✓' : '✗'} · 技能 ${probe.skill ? '✓' : '✗'}`,
-          `宿主：${getDshGo() ? 'Maple Code（dshGo）' : 'DSH / 其他（无 dshGo）'} · 存储：${getDshGo()?.storage ? 'dshGo 存储' : (fileStoreOf() ? '本地文件 ' + fileStoreOf().dir : '不可用（仅内存）')}`,
+          `宿主：${getDshGo() ? 'dshGo 桥（Maple Code / DSH-Go）' : 'DSH / 其他（无 dshGo 桥）'} · 存储：${getDshGo()?.storage ? 'dshGo 存储' : (fileStoreOf() ? '本地文件 ' + fileStoreOf().dir : '不可用（仅内存）')}`,
           `缓存会话 ${cache.size} · 主会话 ${mainSessions.size} · 动态目录 ${extra.length} 个额外包 · 自动开工 ${probe.autoBoots} 次`,
           `配置：复核每 ${cfg.reviewEverySteps} 轮 · 复核者 ${cfg.reviewer} · 自动延伸${cfg.autoExtend ? '开' : '关'} · 红线${cfg.redline ? '开' : '关'} · 决策权 ${cfg.autonomy} · 权限 ${cfg.authority}`,
         ]
         if (s) lines.push(`本会话：开工${s.bootstrapped ? '是' : '否'} · 任务 ${s.tasks.length} · 拦下 ${s.vetoes.filter((v) => v.status === 'active').length} · 预测 ${s.predictions.length} · 复核 ${s.reviews.length} · 存储≈${stateBytes(s)} 字节`)
         try { lines.push(`全局：偏好 ${profile.prefs.length} 条`) } catch {}
         if (probe.lastError) lines.push('最近错误：' + clip(probe.lastError, 200))
-        lines.push('总秘不可关闭：要停用只能在 Maple Code 设置→插件里禁用/卸载 ciyuan-zongmi 插件本体。')
+        lines.push('总秘不可关闭：要停用只能在宿主插件管理里禁用/卸载 ciyuan-zongmi 插件本体（Maple Code：设置→插件）。')
         return lines.join('\n')
       },
     })
     probe.tools++
-  } catch (e) { log(`注册 zongmi_doctor 失败：${e?.message ?? e}`) }
+  } catch (e) { log(`注册 zongmi 失败：${e?.message ?? e}`) }
 
   // ---------------------------------------------------------------- /zongmi 命令（没有 off）
+  function selfcheckLine(s) {
+    return `【总秘·自检】guard ${probe.guardInstalled ? '✓' : '✗'}（拒绝 ${probe.guardDenied}）· pre-step ${probe.preStepRegistered ? '✓' : '✗'}（注入 ${probe.preStepInjected}）· before-send ${probe.beforeSendRegistered ? '✓' : '✗'} · session/event ${probe.sessionEventRegistered ? '✓' : '✗'} · 工具 ${probe.tools} · 面板 ${probe.panel ? '✓' : '✗'} · 胶囊 ${probe.strip ? '✓' : '✗'} · 技能 ${probe.skill ? '✓' : '✗'} · 存储 ${getStorage() ? '可用' : '不可用'} · 动态目录 ${probePackages().length} 个 · 本会话任务 ${s.tasks.length}/拦下 ${s.vetoes.filter((v) => v.status === 'active').length}/预测 ${s.predictions.filter((p) => p.status === 'open').length}`
+  }
+
   const HELP_TEXT = [
     '总秘 /zongmi 命令：',
     'status                         状态总览',
@@ -1784,11 +2188,14 @@ export function apply(ctx, config) {
     'tradeoff a|b|c                  权衡打分',
     'premortem [事]                  事前验尸',
     'reframe [事]                    升维',
+    'foresee [原话]                  推演用户接下来可能的行为与操作（仅作推测）',
+    'context [status|compact <要点>|search <词>|recall|clear]  上下文压缩管理',
     'export                          导出通用总秘提示词',
     'authority                       查看总秘权限（执行权/操作权）',
     'grant [exec|operate]            授予总秘执行权/操作权（默认已全授）',
     'revoke [exec|operate]           收回总秘执行权/操作权（收回后动手前先请示）',
-    'doctor                          自检',
+    '（不带子命令）                  自检 + 状态总览（等同 doctor + status）',
+    'doctor                          只输出自检摘要',
     'help                            本帮助',
     '（没有 off：总秘不可关闭，只能在设置→插件里禁用 ciyuan-zongmi 插件本体。）',
   ].join('\n')
@@ -1798,8 +2205,8 @@ export function apply(ctx, config) {
     try {
     cmdCtx.effect(() => cmdCtx.commands.register({
       name: 'zongmi',
-      description: '总秘：status | brief | decide <文本> | veto <关键词>|<原因> | release <id> | predict <文本> | orchestrate [任务] | review | close | memory <文本> | profile | understand | tradeoff | premortem | reframe | export | authority | grant | revoke | doctor | help',
-      input: { hint: 'status | decide <文本> | veto <关键词>|<原因> | release <id> | doctor | help' },
+      description: '总秘：status | brief | decide <文本> | veto <关键词>|<原因> | release <id> | predict <文本> | orchestrate [任务] | review | close | memory <文本> | profile | understand | tradeoff | premortem | reframe | foresee | context | export | authority | grant | revoke | doctor | help',
+      input: { hint: '（默认自检）| status | decide <文本> | veto <关键词>|<原因> | release <id> | help' },
       handler: async (invocation, extra) => {
         try {
           const inv = typeof invocation === 'string' ? { rawInput: invocation } : (invocation && typeof invocation === 'object' ? invocation : {})
@@ -1807,18 +2214,21 @@ export function apply(ctx, config) {
             || extra?.agent?.session?.id || extra?.session?.id || extra?.scope?.sessionId || ''
           const raw = String(inv.rawInput ?? inv.input ?? inv.args ?? inv.text ?? '').trim()
           const m = /^(\S*)\s*([\s\S]*)$/.exec(raw) || []
-          const sub = (m[1] || 'status').toLowerCase()
+          const sub = (m[1] || 'selfcheck').toLowerCase()
           const arg = (m[2] || '').trim()
           if (sub === 'help') return { kind: 'success', text: HELP_TEXT }
           if (sub === 'off' || sub === 'disable' || sub === 'stop' || sub === 'close-plugin') {
             return { kind: 'error', text: '总秘不可关闭：没有关闭命令（/zongmi off 无效），也不会被模型在本会话关掉。唯一停用方式：在 Maple Code「设置→插件」里禁用或卸载 ciyuan-zongmi 插件本体。' }
           }
           if (!sid) return { kind: 'error', text: '当前没有会话，无法执行总秘命令。' }
-          mainSessions.add(sid)
+          if (!isChildSession(extra?.agent?.session ?? extra?.session)) mainSessions.add(sid)
           await ready
+          await ensureProfile()
           const s = await loadSession(sid)
 
           if (sub === 'status') { s.bootstrapped = true; saveState(sid); return { kind: 'success', text: statusText(sid, s) } }
+          if (sub === 'selfcheck') { s.bootstrapped = true; saveState(sid); return { kind: 'success', text: statusText(sid, s) + '\n' + selfcheckLine(s) } }
+          if (sub === 'doctor') { saveState(sid); return { kind: 'success', text: selfcheckLine(s) } }
           if (sub === 'authority') {
             const a = authOf(s)
             const tail = a.exec && a.operate ? '（直接动手，不用再问）' : (!a.exec && !a.operate ? '（动手前先请示）' : (!a.exec ? '（拍板前先请示）' : '（只给方案，不改东西）'))
@@ -1870,6 +2280,7 @@ export function apply(ctx, config) {
             if (arg.startsWith('redline:')) {
               const rid = arg.slice('redline:'.length).trim()
               if (!rid) return { kind: 'error', text: '用法：/zongmi release redline:<id>' }
+              if (!REDLINES.some((r) => r.id === rid)) return { kind: 'error', text: `没有这条红线：${rid}（可用：${REDLINES.map((r) => r.id).join('、')}）` }
               if (!s.releasedRedlines.includes(rid)) s.releasedRedlines.push(rid)
               saveState(sid)
               return { kind: 'success', text: `内置红线 redline:${rid} 已在本会话单次放行（下次仍会拦）。` }
@@ -1963,13 +2374,31 @@ export function apply(ctx, config) {
             const r = reframeGoal(goal)
             return { kind: 'success', text: `【升维】${r.oneLine}\n真正要的：${r.real}\n杠杆点：${r.lever}\n十倍版：${r.tenX}\n先停掉：${r.stop}` }
           }
+          if (sub === 'context') {
+            const cm = /^(\S*)\s*([\s\S]*)$/.exec(arg) || []
+            const act = (cm[1] || 'status').toLowerCase()
+            const body = (cm[2] || '').trim()
+            if (act === 'compact') {
+              const brief = clip(body, 900) || clip([s.decision?.text ? '方案：' + s.decision.text : '', s.lastUserText ? '最近原话：' + clip(s.lastUserText, 80) : ''].filter(Boolean).join('｜') || '（暂无要点）', 900)
+              s.contextBrief = { at: nowIso(), brief, savedFrom: s.ctxStats ? { msgs: s.ctxStats.msgs || 0, tokens: s.ctxStats.tokens || 0 } : null }
+              pushEvent(s, 'context', `压缩上下文摘要（${brief.length} 字）`)
+              saveState(sid)
+              return { kind: 'success', text: `【总秘·上下文已压缩】摘要 ${brief.length} 字：${clip(brief, 120)}` }
+            }
+            if (act === 'clear') { s.contextBrief = null; saveState(sid); return { kind: 'success', text: '【总秘·上下文】已清空摘要。' } }
+            if (act === 'recall') return { kind: 'success', text: s.contextBrief?.brief ? s.contextBrief.brief : '还没存过摘要。' }
+            const cs = s.ctxStats
+            return { kind: 'success', text: `【总秘·上下文】${cs ? `约 ${cs.msgs || 0} 条消息 / ≈${fmtTokens(cs.tokens || 0)} tokens` : '还没统计到占用'}；摘要：${s.contextBrief?.brief ? clip(s.contextBrief.brief, 100) : '无'}` }
+          }
+          if (sub === 'foresee') {
+            const rawText = arg || s.lastUserText || ''
+            if (!rawText) return { kind: 'error', text: '用法：/zongmi foresee [原话]' }
+            const list = foreseeNext(clip(rawText, 300), 3, foreseeState(s))
+            return { kind: 'success', text: `【用户下一步推演】依据：${clip(rawText, 70)}\n` + list.map((x, i) => `${i + 1}. 可能会${x.action}｜苗头：${x.cue}｜准备：${x.prep}`).join('\n') }
+          }
           if (sub === 'export') {
             saveState(sid)
             return { kind: 'success', text: '【总秘·PORTABLE 提示词】（整段复制到任意 Agent 软件的系统提示/规则文件）\n\n' + PORTABLE_PROMPT }
-          }
-          if (sub === 'doctor') {
-            saveState(sid)
-            return { kind: 'success', text: `【总秘·自检】guard ${probe.guardInstalled ? '✓' : '✗'}（拒绝 ${probe.guardDenied}）· pre-step ${probe.preStepRegistered ? '✓' : '✗'}（注入 ${probe.preStepInjected}）· before-send ${probe.beforeSendRegistered ? '✓' : '✗'} · session/event ${probe.sessionEventRegistered ? '✓' : '✗'} · 工具 ${probe.tools} · 面板 ${probe.panel ? '✓' : '✗'} · 胶囊 ${probe.strip ? '✓' : '✗'} · 存储 ${getStorage() ? '可用' : '不可用'} · 动态目录 ${probePackages().length} 个 · 本会话任务 ${s.tasks.length}/拦下 ${s.vetoes.filter((v) => v.status === 'active').length}/预测 ${s.predictions.filter((p) => p.status === 'open').length}` }
           }
           return { kind: 'error', text: `未知子命令：${sub}\n` + HELP_TEXT }
         } catch (e) {
@@ -2014,7 +2443,7 @@ export function apply(ctx, config) {
     const open = openTasks(s)
     const lr = s.reviews[s.reviews.length - 1]
 
-    blocks.push({ type: 'text', tone: 'muted', text: `总秘 · ${s.bootstrapped ? '在办' : '在线'}｜第 ${s.turns} 轮` })
+    blocks.push({ type: 'text', text: `总秘 · ${s.bootstrapped ? '在办' : '在线'}｜第 ${s.turns} 轮`, style: { size: 'title', weight: 'bold' } })
     try { blocks.push({ type: 'text', tone: 'muted', text: `权限：${authLine(s)}` }) } catch {}
     try { blocks.push({ type: 'text', text: `下一步：${nextHint(s)}` }) } catch {}
     if (s.decision?.status === 'active') {
@@ -2031,6 +2460,8 @@ export function apply(ctx, config) {
     try {
       blocks.push({ type: 'steps', items: panelStages(s) })
     } catch {}
+    try { for (const b of foreseeCardBlocks(s)) blocks.push(b) } catch {}
+    try { for (const b of contextCardBlocks(s)) blocks.push(b) } catch {}
     if (s.reading?.guess) {
       blocks.push({ type: 'text', tone: 'muted', text: `我这样理解你的话：「${clip(s.reading.raw || '', 40)}」→ ${s.reading.guess}` + (s.reading.vague ? '（说得比较宽，先按这个办，不对就说）' : '') })
     }
@@ -2044,6 +2475,8 @@ export function apply(ctx, config) {
       try { blocks.push({ type: 'table', columns: ['编号', '状态', '任务'], rows }) } catch {
         for (const r of rows) blocks.push({ type: 'text', tone: 'muted', text: r.join(' · ') })
       }
+    } else if (s.tasks.length) {
+      blocks.push({ type: 'text', tone: 'muted', text: `任务清单：${s.tasks.length} 件全部完成` })
     }
     if (active.length) {
       blocks.push({ type: 'text', tone: 'muted', text: `我拦下的操作（${active.length}）` })
@@ -2062,6 +2495,55 @@ export function apply(ctx, config) {
     if (evs.length) blocks.push({ type: 'text', tone: 'muted', text: '最近动态：\n' + evs.slice().reverse().map((e) => `· ${fmtTime(e.at)} ${clip(e.text, 40)}`).join('\n') })
     blocks.push({ type: 'actions', items: [{ label: '刷新', action: 'refresh' }] })
     return blocks
+  }
+
+  function foreseeCardBlocks(s) {
+    try {
+      const list = foreseeNext(foreseeTopic(s), 3, foreseeState(s))
+      if (!list.length) return []
+      const rows = []
+      if (s?.lastUserText) rows.push({ type: 'text', tone: 'muted', text: '依据：' + clip(s.lastUserText, 26) })
+      list.forEach((x, i) => rows.push({ type: 'text', text: `${i + 1}. 可能会${clip(x.action, 44)}` }))
+      if (list[0]?.cue) rows.push({ type: 'text', tone: 'muted', text: `苗头：${clip(list[0].cue, 30)}｜准备：${clip(list[0].prep, 40)}` })
+      return [{
+        type: 'stack',
+        style: { card: 'tinted', background: 'violet', padding: 'S', gap: 'S' },
+        children: [
+          { type: 'text', text: '下一步推演', style: { size: 'body', weight: 'bold' }, spans: [
+            { text: '下一步推演', weight: 'bold', color: 'violet' },
+            { text: '  推测', color: 'gray' },
+          ] },
+          ...rows,
+        ],
+      }]
+    } catch { return [] }
+  }
+
+  function contextCardBlocks(s) {
+    try {
+      const cs = s?.ctxStats || null
+      const msgCount = cs?.msgs || 0
+      const tokens = cs?.tokens || 0
+      const ratio = Math.min(100, Math.round((tokens / 100000) * 100))
+      const hasBrief = Boolean(s?.contextBrief?.brief)
+      return [{
+        type: 'stack',
+        style: { card: 'tinted', background: 'teal', padding: 'M', gap: 'S' },
+        children: [
+          { type: 'text', text: '上下文管理', style: { size: 'body', weight: 'bold' }, spans: [
+            { text: '上下文管理', weight: 'bold', color: 'teal' },
+            { text: '  ' },
+            { text: tokens ? '≈' + fmtTokens(tokens) + ' tokens' : '—', color: 'gray' },
+          ] },
+          { type: 'keyValue', items: [
+            { label: '消息', value: msgCount ? msgCount + ' 条' : '—' },
+            { label: '工具结果', value: cs ? (cs.toolMsgs || 0) + ' 条' : '—' },
+            { label: '已存摘要', value: hasBrief ? s.contextBrief.brief.length + ' 字' : '无', tone: hasBrief ? 'good' : 'muted' },
+          ] },
+          { type: 'progress', value: tokens, max: 100000, label: '上下文占用', caption: tokens ? `≈${fmtTokens(tokens)} / 100k tokens（${ratio}%）` + (tokens >= 40000 ? ' · 建议压缩摘要' : '') : '还没统计', tone: tokens >= 40000 ? 'warn' : 'info' },
+        ],
+      }]
+    } catch { return [] }
   }
 
   function progressOf(s) {
@@ -2112,20 +2594,28 @@ export function apply(ctx, config) {
   } catch (e) { log(`面板注册失败：${e?.message ?? e}`) }
 
   // ---------------------------------------------------------------- 胶囊（composer.strip，≤24 字）
+  // 总秘胶囊（composer.strip，≤24 字）：状态短句 + 图标 + 色调
   const stripLabel = (s) => {
-    if (!s || !s._loaded) return { text: '总秘 在线', tone: 'muted' }
+    if (!s || !s._loaded) return { text: '✦ 总秘 · 在线', tone: 'muted', icon: 'sparkle' }
     const active = s.vetoes.filter((v) => v.status === 'active')
-    if (active.length) return { text: `总秘 拦下${active.length}个操作`, tone: active.some((v) => v.kind === 'hard') ? 'bad' : 'warn' }
+    if (active.length) return { text: `⚠ 总秘 · 拦下 ${active.length} 个操作`, tone: active.some((v) => v.kind === 'hard') ? 'bad' : 'warn', icon: 'warning' }
     const lr = s.reviews[s.reviews.length - 1]
-    if (lr && lr.verdict === 'reject') return { text: '总秘 被打回 待整改', tone: 'warn' }
+    if (lr && lr.verdict === 'reject') return { text: '⚠ 总秘 · 复核被打回', tone: 'warn', icon: 'warning' }
+    try {
+      const fz = (s.lastUserText || s.decision?.text) ? foreseeNext(foreseeTopic(s), 1, foreseeState(s)) : []
+      if (fz.length) {
+        const t = `推演 · ${clip(fz[0].action, 18)}`
+        return { text: [...t].slice(0, 24).join(''), tone: 'info', icon: 'tip' }
+      }
+    } catch {}
     const open = s.tasks.filter((t) => t.state !== 'done').length
     if (open) {
       const done = s.tasks.length - open
-      return { text: `总秘 在办 ${done}/${s.tasks.length}`, tone: 'info' }
+      return { text: `✦ 总秘 · 在办 ${done}/${s.tasks.length}`, tone: 'info', icon: 'sparkle' }
     }
-    if (s.reading?.vague) return { text: '总秘 先跟你对下意思', tone: 'info' }
-    if (s.decision?.status === 'active') return { text: '总秘 按方案在做', tone: 'good' }
-    return { text: '总秘 在线', tone: 'muted' }
+    if (s.reading?.vague) return { text: '✦ 总秘 · 先对下意思', tone: 'info', icon: 'sparkle' }
+    if (s.decision?.status === 'active') return { text: '✓ 总秘 · 按方案推进', tone: 'good', icon: 'done' }
+    return { text: '✦ 总秘 · 在线', tone: 'muted', icon: 'sparkle' }
   }
   try {
     ctx.inject(['dshGo'], (dshCtx) => {
@@ -2137,7 +2627,7 @@ export function apply(ctx, config) {
         if (cancelled) return
         try {
           const label = stripLabel(sid ? cache.get(sid) : null)
-          emit({ text: label.text, tone: label.tone, icon: 'sparkle' })
+          emit({ text: [...label.text].slice(0, 24).join(''), tone: label.tone, icon: label.icon || 'sparkle' })
         } catch {}
       }
       observers.add(update)
