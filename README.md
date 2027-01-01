@@ -6,7 +6,7 @@
 
 同一份包，四个地方能用：**Maple Code（手机）**、**DSH-Go App（手机）**、**DSH 桌面 / CLI（电脑）**，以及任何别的 AI 软件（用 `PORTABLE.md` 提示词）。
 
-当前版本：`8.0.0-ciyuan.2` · 许可：MIT
+当前版本：`8.0.0-ciyuan.3` · 许可：MIT
 
 ---
 
@@ -14,7 +14,7 @@
 
 ### 手机：Maple Code / DSH-Go App
 
-1. 下载安装包 [ciyuan-zongmi-8.0.0-ciyuan.2.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.0.0-ciyuan.2/ciyuan-zongmi-8.0.0-ciyuan.2.tgz)，或在仓库根目录执行 `npm pack` 生成。
+1. 下载安装包 [ciyuan-zongmi-8.0.0-ciyuan.3.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.0.0-ciyuan.3/ciyuan-zongmi-8.0.0-ciyuan.3.tgz)，或在仓库根目录执行 `npm pack` 生成。
    - **Maple Code**：设置 → 插件 → **导入插件包** → 选它。
    - **DSH-Go App**：设置 → 插件 → 已安装 页顶部 **从本地导入** → 选它（只认 npm pack 生成的 `.tgz`，不要选 zip）。
 2. 重启（Maple Code 重启 App；DSH-Go 按提示重启本机引擎）。
@@ -28,7 +28,7 @@
 
 | 你在哪用 | 安装包 | 怎么装 |
 |---|---|---|
-| Maple Code（手机） | `ciyuan-zongmi-8.0.0-ciyuan.2.tgz` | 设置 → 插件 → 导入插件包 |
+| Maple Code（手机） | `ciyuan-zongmi-8.0.0-ciyuan.3.tgz` | 设置 → 插件 → 导入插件包 |
 | DSH-Go App（手机） | 同一个 `.tgz` | 设置 → 插件 → 已安装 → 从本地导入 |
 | DSH 桌面 / CLI（电脑） | 解压后的 `package/` | `install-dsh.sh` / `install-dsh.ps1` |
 
@@ -187,7 +187,7 @@
      "active": true,
      "local": true,
      "name": "ciyuan-zongmi",
-     "version": "8.0.0-ciyuan.2",
+     "version": "8.0.0-ciyuan.3",
      "settings": { "authority": "full" }
    }
    ```
@@ -239,6 +239,11 @@ A：能。把 `PORTABLE.md` 的通用提示词贴过去，或按 `adapters/` 里
 
 ## 版本记录
 
+### 8.0.0-ciyuan.3
+
+- 自动压缩阈值从 40k tokens / 60 条改为按 70k tokens 触发（`needsCompaction` 去掉 60 条消息条件），压缩后仍以实际保留量为基准。
+- 上下文提醒阈值保持 300k（`warnTokens`）：达到 300k 才额外提醒 `/compact`。
+
 ### 8.0.0-ciyuan.2
 
 - 上下文压缩提醒阈值 `warnTokens` 默认从 `100000` 改为 `300000`：上下文占用达到 300k 才在「延伸」里额外提醒用 `/compact`，300k 以下不催压缩。
@@ -265,7 +270,7 @@ A：能。把 `PORTABLE.md` 的通用提示词贴过去，或按 `adapters/` 里
 - 新增内嵌提问引导工具 `zongmi_clarify`（`ask` / `answer` / `show` / `skip`），确认后的任务说明自动进入 `zongmi_brief`。
 - 衔接 AgentTeams：`zongmi_orchestrate` 收录 `@nanmicoder/dsh-agent-teams` 与 `dsh-help-me-to-ask`；复杂任务提示先审后跑，安装检测后自动提示。
 - 面板「压缩上下文（/compact）」按钮直接走宿主 `/compact`，开始后防重复点击，完成后重新测量占用。
-- 上下文达到 300k tokens（`warnTokens`）时，在每轮「延伸」外额外提醒用 `/compact`。
+- 上下文达到 300k tokens（`warnTokens`）时，在每轮「延伸」外额外提醒用 `/compact`；自动压缩按 70k tokens 触发。
 - 测试：`node --test test/*.mjs` 7/7 通过。
 
 ### 7.7.0-ciyuan.2
