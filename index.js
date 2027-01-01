@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；7.8.0-ciyuan.1）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.1）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -16,6 +16,7 @@ import { PLUGIN_CATALOG, matchCatalog, formatOrchestration } from './lib/catalog
 import { registerDownload } from './lib/dl/register.mjs'
 import { measureContext, compactFeedback, needsCompaction, compactFault } from './lib/context.mjs'
 import { buildClarify, applyClarify, clarifySummary } from './lib/clarify.mjs'
+import { AGENT_TOOLS, shouldDispatch, buildAgentPlan, formatAgentPlan, formatAgentList, formatCapability, CAPABILITY_TAG } from './lib/agents.mjs'
 
 export const name = 'ciyuan-zongmi'
 export const inject = ['tools', 'systemPrompt']
@@ -184,6 +185,7 @@ const SKILL_TEXT = [
   '- zongmi_reframe：升维（真正要的 / 杠杆点 / 十倍版 / 先停掉什么）。',
   '- zongmi_understand：读懂用户（复述 + 没说清的点 + 2-3 个可能意思）。',
   '- zongmi_clarify：内嵌提问引导（action=ask 生成目标/交付物/范围/验收/注意问题与任务说明草稿；action=answer 写入回答并确认；show/skip）；确认后 zongmi_brief 自动采用任务说明。',
+  '- zongmi_agents：AgentTeams 派遣（list 看可用情况与已学能力；plan 生成可执行的 agent_teams_create 派遣单，内置「简单任务别派」纪律，避免白耗 tokens；learn 把 agent 产出/做法写进总秘记忆）。',
   '- zongmi_foresee：用户下一步推演（接下来可能的行为/操作、原因、苗头信号、提前准备；只是推测，可 adopt 落成预测）。',
   '- zongmi_context：上下文压缩管理（status / compact 存摘要 / search 检索 / recall / clear）。',
   '- zongmi_export：导出通用总秘提示词（跨软件粘贴）。',
@@ -956,7 +958,7 @@ export function apply(ctx, config) {
             if (s.clarify?.confirmed) parts.push('已确认任务说明：' + clip(clarifySummary(s.clarify), 120))
             if (pluginInstalled('@nanmicoder/dsh-agent-teams')) {
               const wantTeam = /team|agent.?teams|多代理|多智能体|并行|分队|分工|团队/i.test(s.lastUserText || '')
-              if (openTasks.length >= 3 || wantTeam) parts.push('复杂任务可用 AgentTeams：调用 agent_teams_create({goal, plan:{members,tasks}, approval:"required"}) 把 zongmi 任务清单映射成成员+依赖 DAG；本轮只出计划并结束等用户批准，不能同轮 approve；批准后成员执行，最后 zongmi_task/zongmi_review 验收')
+              if (openTasks.length >= 3 || wantTeam) parts.push('复杂任务可用 zongmi_agents(action="plan") 生成 AgentTeams 派遣单（agent_teams_create approval="required"：只出计划并结束等用户批准，不能同轮 approve）；简单/少量任务总秘直接做，别派团队白耗 tokens；批准后成员执行，最后 zongmi_task/zongmi_review 验收；有用的产出/诀窍用 zongmi_agents(action="learn") 记进总秘记忆')
             }
             if (pluginInstalled('dsh-help-me-to-ask')) parts.push('外部「提问引导」已装：若它已让用户确认任务说明，直接写进 zongmi_brief 的 goal/acceptance/intent，别重复问；未确认时优先走内嵌 zongmi_clarify')
           } catch {}
@@ -1718,8 +1720,10 @@ export function apply(ctx, config) {
         if (createdVetoes.length) out.push('已拦：' + createdVetoes.map((v) => `${v.id}（${v.kind}）${v.reason}`).join('；'))
         if (plugins.length) out.push('要衔接：' + plugins.join('、'))
         try {
+          const caps = (s.memory || []).filter((m) => (m.tags || []).includes(CAPABILITY_TAG)).slice(-3)
+          if (caps.length) out.push('已学能力：' + caps.map((m) => clip(m.text, 48)).join('；'))
           if (pluginInstalled('@nanmicoder/dsh-agent-teams') && createdTasks.length >= 2) {
-            out.push(`团队协作：${createdTasks.length} 件任务可调用 agent_teams_create（approval="required"）排成成员 + 依赖 DAG（${createdTasks.map((t) => t.id).join('、')}），先给用户审核，批准后再执行`)
+            out.push(`团队协作：${createdTasks.length} 件任务可用 zongmi_agents(action="plan") 出派遣单（先给用户审核，批准后再执行；简单任务别派，避免白耗 tokens）`)
           }
           if (pluginInstalled('dsh-help-me-to-ask')) out.push('提问引导：已内嵌 zongmi_clarify；外部插件若已确认任务说明，直接采用，避免重复问')
         } catch {}
@@ -2376,6 +2380,65 @@ export function apply(ctx, config) {
     })
     probe.tools++
   } catch (e) { log(`注册 zongmi_clarify 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 15c：zongmi_agents（AgentTeams 派遣）
+  try {
+    ctx.tools.register({
+      name: 'zongmi_agents',
+      description: '总秘·agents 派遣：action=list 看 AgentTeams 可用情况与已学能力；action=plan 按当前任务生成 agent_teams_create(approval="required") 可执行派遣单（内置纪律：简单/少量任务不建议派，任务≥3件、复杂或用户明确要求并行才派，避免白耗 tokens）；action=learn 把 agent 产出/做法写进总秘记忆（text 必填）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['list', 'plan', 'learn'], description: '默认：有 text 用 learn，有 tasks 用 plan，否则 list' },
+          goal: { type: 'string', description: 'plan 用：任务目标（可省，用当前方案/用户原话）' },
+          tasks: { type: 'array', description: 'plan 用：任务数组（字符串或 {title,detail,dependsOn}；缺省用当前未完成任务）', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' }, dependsOn: { type: 'array', items: { type: 'string' } } }, required: ['title'] }] } },
+          name: { type: 'string', description: 'plan 用：团队名（可省）' },
+          description: { type: 'string', description: 'plan 用：团队目的（可省）' },
+          complex: { type: 'boolean', description: 'plan 用：任务复杂但件数少时也可强制派' },
+          text: { type: 'string', description: 'learn 用：agent 产出/做法摘要' },
+        },
+        additionalProperties: false,
+      },
+      output: TOOL_OUTPUT,
+      timeoutMs: 12000,
+      execute: async (args = {}, exec) => {
+        const { sid, s } = await withSession(exec, { register: true })
+        if (!s) throw new Error('当前没有会话 ID，无法操作 agents')
+        const caps = () => (s.memory || []).filter((m) => (m.tags || []).includes(CAPABILITY_TAG))
+        const action = ['list', 'plan', 'learn'].includes(args?.action) ? args.action : (args?.text ? 'learn' : (args?.tasks ? 'plan' : 'list'))
+        if (action === 'list') {
+          let version = ''
+          try {
+            const home = process.env.DSH_HOME || join(homedir(), '.dsh')
+            for (const pn of ['web', 'desktop']) {
+              const pkg = JSON.parse(readFileSync(join(home, 'profiles', pn, 'node_modules', '@nanmicoder', 'dsh-agent-teams', 'package.json'), 'utf8'))
+              if (pkg?.version) { version = pkg.version; break }
+            }
+          } catch {}
+          return formatAgentList({ installed: pluginInstalled('@nanmicoder/dsh-agent-teams'), version, caps: caps() })
+        }
+        if (action === 'learn') {
+          const text = clip(args?.text, 500)
+          if (!text) throw new Error('text 不能为空：把 agent 的产出/做法摘要传进来')
+          const m = addMemory(s, formatCapability(text), ['agent-teams', CAPABILITY_TAG])
+          pushEvent(s, 'memory', `学到 ${m.id}：${clip(m.text, 36)}`)
+          await saveState(sid)
+          return `【总秘·已学】${m.text}`
+        }
+        const goal = clip(args?.goal, 200) || clip(s.decision?.goal || s.lastUserText || '', 200)
+        const rawTasks = Array.isArray(args?.tasks) && args.tasks.length
+          ? args.tasks
+          : openTasks(s).map((t) => ({ title: t.title, detail: t.detail }))
+        const list = rawTasks.length ? rawTasks : (goal ? [{ title: goal }] : [])
+        if (!list.length) throw new Error('没有可派遣的任务：先 zongmi_brief 开工或传 tasks')
+        const decision = shouldDispatch({ goal, taskCount: list.length, complex: args?.complex === true })
+        const plan = buildAgentPlan({ goal, tasks: list, name: args?.name, description: args?.description })
+        if (decision.use) pushEvent(s, 'agents', `派遣单：${clip(goal, 40)}`)
+        return formatAgentPlan({ plan, decision, goal, tasks: list })
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_agents 失败：${e?.message ?? e}`) }
 
   // ---------------------------------------------------------------- 工具 16：zongmi_export
   try {

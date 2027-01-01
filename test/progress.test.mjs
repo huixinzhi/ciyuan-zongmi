@@ -248,7 +248,7 @@ test('内嵌提问引导与 AgentTeams 衔接', async t => {
 
   const brief = await h.call('zongmi_brief', { tasks: ['任务甲', '任务乙'] })
   assert.match(brief, /已确认任务说明/)
-  assert.match(brief, /agent_teams_create/)
+  assert.match(brief, /zongmi_agents\(action="plan"\)/)
   await tick(20)
   const st = storage.get('isolated-teststate')
   assert.match(st.decision.goal, /帮我弄一下/)
