@@ -20,7 +20,12 @@
   "author": "huixinzhi",
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:static": "node scripts/test-static.mjs",
+    "test:core": "node --test test/core.test.mjs",
+    "test:mock": "node --test test/mock-runtime.test.mjs",
+    "test:api": "node --test test/api-integration.test.mjs",
+    "test:all": "node scripts/test-all.mjs",
     "verify:pstack": "node scripts/verify-pstack.mjs",
     "check": "node --check index.js && node --check lib/*.mjs"
   },
@@ -46,6 +51,8 @@
     "lib",
     "pstack",
     "scripts",
+    "test",
+    "TESTING.md",
     "plugin-entry.json"
   ],
   "dsh": {
