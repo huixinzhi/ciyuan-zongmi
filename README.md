@@ -1,10 +1,10 @@
 # 总秘 · ciyuan-zongmi
 
-给 AI 会话配一个**能拍板、能动手、会挑毛病**的中枢。
+一个给 AI 会话加流程约束的插件，提供六种能力：判断、拍板、否决、预判、延伸、调度。
 
-它把「先听懂你 → 给判断和方案 → 直接干完 → 交前复核 → 给下一步」固化为一套可重复的工作方式。
+它用提示词规则加一组工具，把「先听懂你 → 给判断和方案 → 动手做完 → 交付前复核 → 给下一步」固化为一套可重复的工作方式。
 
-同一份包，四个地方能用：**Maple Code（手机）**、**DSH-Go App（手机）**、**DSH 桌面 / CLI（电脑）**，以及任何别的 AI 软件（用 `PORTABLE.md` 提示词）。
+同一份包可用于 **Maple Code（手机）**、**DSH-Go App（手机）**、**DSH 桌面 / CLI（电脑）**；其他 AI 软件可用 `PORTABLE.md` 的提示词。
 
 当前版本：`8.0.0-ciyuan.5` · 许可：MIT
 
@@ -36,57 +36,53 @@
 
 ---
 
-## 核心功能
+## 六种能力
 
-### 1. 先听懂再动手：内嵌提问引导
+能力名对应插件里的提示词规则和工具；做不到或只做到一部分的地方，也写在这里。
 
-- `zongmi_clarify`：`ask` 生成最多 5 个问题（目标、交付物、范围限制、验收标准、注意事项），每个带推断选项与任务说明草稿；`answer` 写入你的回答并确认任务说明；`show` / `skip` 查看或跳过。
-- 需求模糊时，回合提醒会先走提问确认（`ask_user_question` / 卡片），确认后再用 `zongmi_brief` 开工。
-- 确认后的任务说明自动进入 `zongmi_brief` 的目标、验收标准和范围限制。
-- 提问引导已原生内嵌在插件里（不依赖外部插件）；若同时装了外部 `dsh-help-me-to-ask`，它已确认的任务说明直接采用、不重复问。
+### 判断：先弄清你要什么
 
-### 2. 开工单：一句话目标，得到完整方案
+- `zongmi_clarify`：需求模糊时生成最多 5 个带推断选项的问题（目标、交付物、范围限制、验收标准、注意事项）与任务说明草稿；`answer` 写入回答并确认任务说明，`show` / `skip` 查看或跳过。确认后的任务说明会自动进入 `zongmi_brief`。
+- `zongmi_brief`：开工单，输出「我理解你要的 / 我的判断 / 拍板 / 做法 / 第一步 / 做完的标准 / 可能踩的坑 / 延伸」。
+- `zongmi_understand`：复述并拆解一句话的含义，标出没说清的地方，给 2-3 个可能意思供选择。
+- `zongmi_tradeoff`：按「见效快 / 成本低 / 风险小 / 可回退 / 长期值」给多个方案打分，给推荐与改选条件。
+- `zongmi_premortem`：动手前倒推最可能的失败原因、早期信号与对策。
+- 边界：以上都是基于文本规则的参考输出，不保证判断正确；拿不准时会直接说拿不准。
 
-| 场景 | 总秘的反应 |
-|---|---|
-| 你说「弄一下」（含糊） | 先复述「你要的是…，对吗？」，再给 2-3 个可能意思让你挑 |
-| 你给明确任务 | 说清怎么干、为什么，然后直接干，不来回问「要不要做」 |
-| 事情可能黄 | 拍板前先倒推「最可能怎么失败」，给早期信号和对策 |
-| 有多个方案 | 按「见效快 / 成本低 / 风险小 / 可回退 / 长期值」打分，给推荐与改选条件 |
+### 拍板：定方案、做任务、留痕
 
-`zongmi_brief` 输出：我理解你要的 / 我的判断 / 拍板 / 做法 / 第一步 / 做完的标准 / 可能踩的坑 / 延伸。配套工具有 `zongmi_decide`（改判留痕）、`zongmi_premortem`、`zongmi_tradeoff`、`zongmi_reframe`、`zongmi_foresee`、`zongmi_predict`。
+- `zongmi_decide`：写入新方案（可带原因与否决关键词）；`zongmi_brief` 自动给默认拍板。
+- `zongmi_task`：任务清单与验收；状态有 todo / doing / review / done / blocked，验收记录只凭实际产物。
+- `zongmi_review`：`brief` 生成复核任务单，按单用 subagent 交独立模型复核，再用 `record` 记录结论（pass / conditional / reject）；只出任务单不记录不算完成复核。
+- `zongmi_close`：结项，汇总做完多少、复核结论、拦下的操作，判断能否交付。
+- 权限：插件默认执行权 + 操作权 full（提示词层面的约定）：可逆、代价小的直接做；不可逆或对外生效（发布、删除、付款、公开）先确认。可随时 `/zongmi authority` 查看、`/zongmi revoke` 收回。
 
-### 3. 守护与验收
+### 否决：该拦就拦
 
-- **操作否决**：`zongmi_veto` 拦下含关键词的工具调用；根级删除、格式化、刷机分区等硬红线直接拦下，并说明原因和替代做法。`/zongmi release <id>` 解除某条否决或单次放行红线。
-- **任务清单**：`zongmi_task` 记录任务与验收（只凭实际产物）。本批完成后再提新要求，从 0/1 重新开始；执行中用「再加…」「另外…」可追加要求；「继续」不新建任务；历史任务可 `list` 查询。
-- **独立复核**：`zongmi_review` 交给独立第二模型复核，不通过不交付。
-- **结项检查**：`zongmi_close` 汇总做完多少、复核结论、拦下的操作，判断能不能交付。
+- `zongmi_veto`：按工具名和参数关键词登记否决（soft 可凭新证据 override，hard 只能用户 release）；命中时宿主 guard 拦截对应工具调用。
+- 内置硬红线：根级删除、格式化、刷机分区等不可逆命令直接拦下，并说明原因；`/zongmi release <id>` 由用户单次放行。
+- 边界：靠工具名和关键词匹配，不是完整安全扫描，关键词没命中的操作拦不住。
 
-### 4. 上下文与记忆
+### 预判：提前想坑与下一步
 
+- `zongmi_predict`：记一条预测（风险 / 机会、触发条件、对策），事后用 `hit` / `miss` 对答案；结项时看命中情况。
+- `zongmi_foresee`：根据你的原话、当前方案与会话上下文，推演你接下来可能做的操作、苗头信号与提前准备；只是推测，不当作事实。
+- 上下文阈值：自动压缩按 70k tokens 触发；上下文达到 300k（`warnTokens`，可配置）时，每轮结尾额外提醒 `/compact`。
+
+### 延伸：收尾与持续完善
+
+- 每轮固定 5 条「延伸」：前 3 条是下一步 / 还能加什么 / 可能踩的坑；后 2 条是用户下一步推演（推测，不写成事实）。
 - `zongmi_context`：看占用（`status`）、保存摘要（`compact`，≤450 字）、检索摘要 / 记忆 / 任务（`search`）、读回（`recall`）、清空（`clear`）。
-- 上下文占用达到 300k tokens（`warnTokens` 可配置）时，每轮结尾的「延伸」会额外提醒用 `/compact` 压缩。
-- 压缩入口：会话空闲时点面板的「压缩上下文（/compact）」按钮直接走宿主 `/compact` 指令；开始后自动防重复点击，完成后重新测量占用，显示「上一占用 → 新占用」与「第 N 次」。
-- `/zongmi context compact` 只保存本地摘要，不缩短历史；要真正缩减上下文，用宿主 `/compact`。
-- `zongmi_memory` 记会话备忘；`zongmi_profile` 记长期偏好（跨会话生效）；`zongmi_export` 导出通用提示词。
+- `zongmi_memory`：会话备忘；`zongmi_profile`：长期偏好（跨会话，单条上限 140 字）。
+- `zongmi_export`：导出可贴到其他 AI 软件的通用总秘提示词。
+- 压缩入口：会话空闲时点面板的「压缩上下文（/compact）」按钮直接走宿主 `/compact` 指令；`/zongmi context compact` 只保存本地摘要，不缩短历史。
 
-### 5. 团队与插件调度
+### 调度：把人和插件用起来
 
-- `zongmi_orchestrate`：按任务关键词给出插件调度单（推荐插件、入口、顺序、冲突提醒）。
-- **AgentTeams 衔接**：已安装 `@nanmicoder/dsh-agent-teams` 且任务较复杂（≥3 个待办，或原话含团队 / 并行 / 分工等）时，总秘会提示用 `agent_teams_create`：先排成员与任务依赖图（`approval="required"`），本轮只出计划等批准，批准后由成员执行，最后用 `zongmi_task` / `zongmi_review` 验收。不能同轮批准。
-- **提问引导**：已原生内嵌 `zongmi_clarify`（规则见「先听懂再动手」），不依赖外部插件；`dsh-help-me-to-ask` 仅作可选搭配。
-- 不调用旧总管（`dsh-master`）和顾问（`dsh-advisor`），互不干扰。
-
-### 6. 下载与实时任务
-
-- `download_file`（内置下载器，移植自 dsh-live-task-progress，MIT）：后台下载 HTTP(S)、并行分段（默认 32 连接，1-256）、断点续传（`.part` / `.resume.json`）、SHA-256 校验、覆盖保护。
-- 进度写入宿主 jobs，实时任务卡最多展示 5 条当前会话任务。
-- `/tp-download pause|resume <job-id>` 暂停 / 继续单个下载；`pause-all` / `resume-all` 控制全部。
-
-### 7. 每轮收尾
-
-- 结尾固定 5 条「延伸」：前 3 条是下一步、还能加什么、可能踩的坑；后 2 条是用户下一步推演（只作推测）。
+- `zongmi_orchestrate`：按任务关键词匹配已装插件，给推荐插件、入口、顺序与冲突提醒；基于目录匹配，不保证覆盖全部插件。
+- `zongmi_agents`：AgentTeams 派遣。`list` 看可用情况与已学能力；`plan` 生成可执行的 `agent_teams_create(approval="required")` 派遣单；`learn` 把产出 / 做法写进记忆。人数按任务量：3-4 件 2 人、之后每 4 件 +1 人、≥21 件 7 人（含 lead，封顶 7）；复杂任务至少 3 人；用户明确要团队也按任务量派，不硬凑；≤2 件且不复杂不派。`plan` 只出计划，要下一轮批准才能 approve；没装 AgentTeams 插件时只能出计划不能执行。
+- 不调用旧总管 `dsh-master` 和 `dsh-advisor`，互不干扰。
+- `download_file`：内置下载器（移植自 dsh-live-task-progress，MIT）：后台 HTTP(S) 下载、并行分段（默认 32 连接，1-256）、断点续传（`.part` / `.resume.json`）、SHA-256 校验、覆盖保护；进度写入宿主 jobs，实时任务卡最多展示 5 条；`/tp-download pause|resume <job-id>` 与 `pause-all` / `resume-all` 控制下载；需宿主 jobs 服务才注册。
 
 ---
 
@@ -126,7 +122,7 @@
 
 ---
 
-## 工具一览（21 个）
+## 工具一览（22 个）
 
 | 工具 | 一句话 |
 |---|---|
@@ -146,6 +142,7 @@
 | `zongmi_context` | 上下文：占用、摘要、检索 |
 | `zongmi_memory` | 会话备忘 |
 | `zongmi_profile` | 长期偏好（跨会话） |
+| `zongmi_agents` | AgentTeams 派遣：list / plan 生成先审后跑的派遣单 / learn 沉淀能力 |
 | `zongmi_orchestrate` | 调度其它插件 |
 | `zongmi_close` | 结项检查 |
 | `zongmi_export` | 导出通用提示词 |
