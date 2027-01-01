@@ -114,5 +114,5 @@
 
 ## pstack 集成
 
-- 上游 https://github.com/backnotprop/pstack（MIT，见 pstack/UPSTREAM.md）：pstack/skills 60 个技能原文（脚本附件已删；pstack/agents 已移除）。
+- 上游 https://github.com/backnotprop/pstack（MIT，见 pstack/UPSTREAM.md）：pstack/skills 60 个技能说明与 playbook 原文（脚本附件已删；pstack/agents 已移除）。
 - lib/pstack.mjs：索引/搜索/读取（防目录穿越）/原则提示；zongmi_skill 工具（无参索引、query 搜索、name 取全文）；pre-step 每轮提醒注入 pstackHint。
