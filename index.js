@@ -124,6 +124,7 @@ const ROLE_PROMPT = [
   '## 协作与提问',
   '- AgentTeams：任务 ≥3 件、并行收益明显或用户明确要求时，调 zongmi_agents(action="plan") 出派遣单（agent_teams_create approval="required"：先给用户看计划、等下一轮批准，不能同轮 approve）；人数按任务量：3-4 件 2 人、5-12 件 3-4 人、≥13 件 5-7 人（含 lead，封顶 7），复杂任务至少 3 人，一般按需调用不硬凑；简单/少量任务总秘直接做，别派团队白耗 tokens。',
   '- 提问引导：用户说得简短含糊时，先 zongmi_clarify(action="ask") 生成带推断选项的问题问用户，确认后再开工；已确认的任务说明直接写进 zongmi_brief，不重复问。',
+  '- 意图否决：用户说「别搞这么复杂」「别动那儿」「这样太慢」这类话，是对方案/风格的否决；结构化为「否决对象 + 约束 + 替代偏好」，写进 zongmi_decide(forbidden) 或 zongmi_veto，后续每轮先核对当前方案是否违反。',
   '',
   '## 执行权与操作权（用户已授予总秘，默认 full）',
   '- 执行权：总秘有权直接拍板并动手执行，不必再问「要不要我做」；可逆、代价小的自己定，不可逆/对外生效（发布、删除、付款、公开）仍先确认。',
@@ -1998,14 +1999,14 @@ export function apply(ctx, config) {
           '第 2 步：复核提示（原样转交）：',
           '--- 复核提示 ---',
           '你是总秘请来的独立复核者（第二模型），只复核、不动手、不改文件、不执行命令。只回答三件事：',
-          '一、已经有什么：现有证据/产物/日志里的事实是什么，有没有被忽略的关键行或缺口。',
-          '二、该往哪看：方向对不对，下一步最该看哪里，有没有更简单可靠的做法。',
+          '一、约束有没有守住：已登记的 veto / 意图否决 / forbidden / 用户明说的约束，逐条核对当前方案与产物有没有违反。',
+          '二、验收证据够不够：每个 zongmi_task 的验收项是否都有实际产物证据（文件路径 / 命令输出 / diff），缺证据的列出来。',
           '三、还差哪一点：对照用户原始要求逐条核对，交付前必须补什么、有哪些风险/回归/兼容问题。',
           '没有发现问题就只回一行：无异议。',
           focus ? `重点聚焦：${focus}` : '',
           '--- 复核提示结束 ---',
           '',
-          '第 3 步：在 subagent 的 prompt 里附上复核材料：用户原话要求（逐条）、定下的方案与做完的标准、已做步骤/文件路径/命令输出、还差什么。',
+          '第 3 步：在 subagent 的 prompt 里附上复核材料：用户原话要求（逐条）、已登记 veto / 意图否决 / forbidden、任务验收证据、定下的方案与做完的标准、已做步骤/文件路径/命令输出、还差什么。',
           `拿到结果后调用 zongmi_review(action="record", verdict="pass"|"conditional"|"reject", summary="…", reviewer="${reviewer}")。`,
           '可跳过：能（不调 subagent），但 zongmi_close 会提示「还没独立复核」；复核超时按 verdict="reject" 记录并在摘要注明超时。',
           '结论 reject：先整改再复验，不硬交付。',
@@ -2238,6 +2239,12 @@ export function apply(ctx, config) {
         const out = ['【总秘·结项】']
         out.push(`任务：做完 ${done} / 共 ${total}` + (open.length ? `｜没做完 ${open.length}` : '｜全部做完'))
         out.push(`复核：${lastReview ? `${lastReview.id} ${lastReview.verdict} · ${clip(lastReview.summary, 100)}` : '还没复核'}`)
+        if (total > 0) {
+          const withEv = s.tasks.filter((t) => t.evidence).length
+          const noEv = s.tasks.filter((t) => t.state === 'done' && !t.evidence)
+          out.push(`验收证据：${withEv}/${s.tasks.length} 件任务挂了证据` + (noEv.length ? '；已完成但缺证据：' + noEv.slice(0, 6).map((t) => t.id).join('、') : ''))
+        }
+        if (s.decisions?.length) out.push('决策时间线：' + s.decisions.slice(-5).map((d) => `${fmtTime(d.at)} ${d.by || ''} ${clip(d.text, 60)}`).join(' → '))
         if (activeVetoes.length) out.push('拦下的操作：' + activeVetoes.map((v) => `${v.id}(${v.kind})`).join('、'))
         if (args?.note) out.push('备注：' + clip(args.note, 200))
         out.push('结论：' + (gaps.length ? '还不能交付——先补齐：\n- ' + gaps.join('\n- ') : '可以交付（交付前对照用户原话逐条核对）'))
@@ -2572,11 +2579,12 @@ export function apply(ctx, config) {
           return out.join('\n')
         }
         if (action === 'compact') {
+          const prevLen = s.contextBrief?.brief?.length || 0
           const brief = clip(args?.brief, 450) || autoContextBrief(s)
           setBrief(s, brief)
           pushEvent(s, 'context', `生成本地摘要（${brief.length} 字）`)
           const saved = await saveState(sid)
-          return `【总秘·本地摘要】${saved ? '已保存' : '仅在内存中'} ${brief.length} 字，未压缩历史。\n摘要：${brief}`
+          return `【总秘·本地摘要】${saved ? '已保存' : '仅在内存中'}（未压缩历史）\n对照：摘要 ${prevLen} 字 → ${brief.length} 字\n保留：方案 / 未完成任务 / 验收 / 复核 / 预测 / 摘要要点\n丢了：对话历史不删，只存本地要点摘要\n取回：zongmi_context(action="recall")（${brief.length} 字）\n要真正缩上下文：面板「压缩上下文（/compact）」按钮或 /compact\n摘要：${brief}`
         }
         if (action === 'search') {
           const q = clip(args?.query, 60)
