@@ -21,12 +21,12 @@ export const inject = ['tools', 'systemPrompt']
 
 const PLUGIN_VERSION = (() => { try { return JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version || '' } catch { return '' } })()
 const NS = 'ciyuan-zongmi'
-const BUILD_TAG = 'cap-c6'
+const BUILD_TAG = 'cap-c7'
 const TURN_STEP_CAP = 8
 const PANEL_ID = 'ciyuan-zongmi'
 const PACKAGES_DIR = '/root/.maple-plugins/packages'
-const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto', authority: 'full' }
-const CONFIG_KEYS = ['reviewEverySteps', 'reviewer', 'instructions', 'autoExtend', 'redline', 'autonomy', 'authority']
+const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto', authority: 'full', warnTokens: 100000 }
+const CONFIG_KEYS = ['reviewEverySteps', 'reviewer', 'instructions', 'autoExtend', 'redline', 'autonomy', 'authority', 'warnTokens']
 
 // 不依赖 @deepseek-ai/schemastery：本地链接安装的插件解析不到宿主的 node_modules，
 // 顶层 import 会让整个插件加载失败。这里用标准 Schema 协议给 Cordis 校验配置。
@@ -218,6 +218,7 @@ const fmtTokens = (n) => {
 function normCfg(raw) {
   const v = raw && typeof raw === 'object' ? raw : {}
   const steps = Number(v.reviewEverySteps)
+  const warnTokens = Number(v.warnTokens)
   const aut = ['auto', 'balanced', 'ask'].includes(String(v.autonomy || '')) ? String(v.autonomy) : DEFAULTS.autonomy
   const auth = ['full', 'ask'].includes(String(v.authority || '')) ? String(v.authority) : DEFAULTS.authority
   return {
@@ -228,6 +229,7 @@ function normCfg(raw) {
     redline: v.redline === undefined ? DEFAULTS.redline : v.redline !== false,
     autonomy: aut,
     authority: auth,
+    warnTokens: Number.isFinite(warnTokens) && warnTokens >= 1000 && warnTokens <= 2000000 ? Math.floor(warnTokens) : DEFAULTS.warnTokens,
   }
 }
 
@@ -530,7 +532,8 @@ export function apply(ctx, config) {
     if (raw.compactResult?.at && typeof raw.compactResult.text === 'string') {
       out.compactResult = { at: clip(raw.compactResult.at, 32), text: clip(raw.compactResult.text, 160),
         kind: clip(raw.compactResult.kind, 20), pendingMeasure: raw.compactResult.pendingMeasure === true,
-        msgs: num(raw.compactResult.msgs, 0), tokens: num(raw.compactResult.tokens, 0) }
+        msgs: num(raw.compactResult.msgs, 0), tokens: num(raw.compactResult.tokens, 0),
+        count: num(raw.compactResult.count, 0) }
     }
     if (raw.contextBrief && typeof raw.contextBrief === 'object' && typeof raw.contextBrief.brief === 'string') {
       out.contextBrief = {
@@ -932,6 +935,8 @@ export function apply(ctx, config) {
           try {
             const cs = s.ctxStats
             if (cs && cs.msgs > 0) {
+              const warnTokens = liveConfig().warnTokens
+              if (cs.tokens >= warnTokens) parts.push(`上下文约 ${fmtTokens(cs.tokens)} tokens，达到 ${fmtTokens(warnTokens)}：在结尾「延伸」5 条之外额外提醒一条，建议用户用 /compact 压缩上下文`)
               if (needsCompaction(s)) {
                 maybeAutoCompact(s)
                 if (s.contextBrief?.brief) parts.push(`已生成本地摘要（${s.contextBrief.brief.length} 字），不等于已压缩历史`)
@@ -993,15 +998,46 @@ export function apply(ctx, config) {
         recordParent(session)
         const et = event?.type
         const statsSid = session?.id || event?.data?.sessionId
+        if (statsSid && et === 'compaction/start') {
+          await ready
+          const st0 = await loadSession(statsSid)
+          if (st0) { st0.compactBusy = true; saveState(statsSid); notify() }
+          return
+        }
         if (statsSid && et === 'compaction/end') {
           const own = compactInflight.has(statsSid)
           const st = await loadSession(statsSid)
+          if (!st) return
+          const before = st.ctxStats && !st.ctxStats.stale ? st.ctxStats.tokens : null
           const measured = refreshContext(statsSid, st, session)
+          st.compactBusy = false
           // 由本插件发起时，必须等 compactNow 完成持久化才能报告结果。
           if (!own && !compactInflight.has(statsSid)) {
             if (!measured) st.ctxStats = { ...st.ctxStats, stale: true }
             const failed = !!event.data?.error
-            setCompactResult(st, failed ? 'failed' : 'success', failed ? '宿主压缩失败，请检查会话' : '宿主已压缩历史')
+            const after = measured ? st.ctxStats.tokens : null
+            const counts = !failed && measured && before !== null ? `，约 ${fmtTokens(before)} → ${fmtTokens(after)} tokens` : ''
+            setCompactResult(st, failed ? 'failed' : 'success', failed ? '宿主压缩失败，请检查会话' : `宿主 /compact 已压缩历史${counts}`)
+            await saveState(statsSid)
+            notify()
+            // /compact 由宿主执行，事件到达时 surface 可能刚替换完；稍后再测一次，确保占用与面板实时更新。
+            const timer = setTimeout(async () => {
+              try {
+                const s1 = await loadSession(statsSid)
+                if (!s1) return
+                if (refreshContext(statsSid, s1, session)) {
+                  if (s1.compactResult && ['success', 'empty'].includes(s1.compactResult.kind)) {
+                    s1.compactResult.msgs = s1.ctxStats.msgs
+                    s1.compactResult.tokens = s1.ctxStats.tokens
+                    s1.compactResult.pendingMeasure = false
+                  }
+                  saveState(statsSid)
+                  notify()
+                }
+              } catch {}
+            }, 250)
+            timer.unref?.()
+          } else {
             await saveState(statsSid)
           }
           return
@@ -1235,7 +1271,8 @@ export function apply(ctx, config) {
   }
 
   function refreshContext(sid, s, session, agent) {
-    if (!s || session?.id !== sid) return false
+    if (!s || !session) return false
+    if (session.id && session.id !== sid) return false
     const scoped = agent || compactTarget(sid).agent
     const stats = measureContext(session, optional(scoped?.ctx, 'tokenMeter') || optional(ctx, 'tokenMeter'))
     if (!stats) return false
@@ -1248,7 +1285,8 @@ export function apply(ctx, config) {
   }
   function setCompactResult(s, kind, text) {
     const stats = s.ctxStats?.stale ? null : s.ctxStats
-    s.compactResult = { at: nowIso(), kind, text, pendingMeasure: !stats && kind === 'success', msgs: stats?.msgs || 0, tokens: stats?.tokens || 0 }
+    s.compactResult = { at: nowIso(), kind, text, pendingMeasure: !stats && kind === 'success', msgs: stats?.msgs || 0, tokens: stats?.tokens || 0,
+      count: (Number(s.compactResult?.count) || 0) + 1 }
     pushEvent(s, 'context', text)
   }
   function setBrief(s, brief) {
@@ -2372,7 +2410,7 @@ export function apply(ctx, config) {
           `构建：${BUILD_TAG} · 实时任务 jobs ${jobsSvc || (typeof ctx.get === 'function' ? ctx.get('jobs') : null) ? '✓' : '待注入'} · 原生压缩 ${compactionSvc ? '✓' : '待注入'}`,
           `宿主：${getDshGo() ? 'dshGo 桥（Maple Code / DSH-Go）' : 'DSH / 其他（无 dshGo 桥）'} · 存储：${getDshGo()?.storage ? 'dshGo 存储' : (fileStoreOf() ? '本地文件 ' + fileStoreOf().dir : '不可用（仅内存）')}`,
           `缓存会话 ${cache.size} · 主会话 ${mainSessions.size} · 动态目录 ${extra.length} 个额外包 · 自动开工 ${probe.autoBoots} 次`,
-          `配置：复核每 ${cfg.reviewEverySteps} 轮 · 复核者 ${cfg.reviewer} · 自动延伸${cfg.autoExtend ? '开' : '关'} · 红线${cfg.redline ? '开' : '关'} · 决策权 ${cfg.autonomy} · 权限 ${cfg.authority}`,
+          `配置：复核每 ${cfg.reviewEverySteps} 轮 · 复核者 ${cfg.reviewer} · 自动延伸${cfg.autoExtend ? '开' : '关'} · 红线${cfg.redline ? '开' : '关'} · 决策权 ${cfg.autonomy} · 权限 ${cfg.authority} · 延伸提醒 ${fmtTokens(cfg.warnTokens)}`,
         ]
         if (s) lines.push(`本会话：开工${s.bootstrapped ? '是' : '否'} · 任务 ${s.tasks.length} · 拦下 ${s.vetoes.filter((v) => v.status === 'active').length} · 预测 ${s.predictions.length} · 复核 ${s.reviews.length} · 存储≈${stateBytes(s)} 字节`)
         try { lines.push(`全局：偏好 ${profile.prefs.length} 条`) } catch {}
@@ -2903,7 +2941,7 @@ export function apply(ctx, config) {
           ...(hasBrief ? [{ type: 'text', tone: 'muted', text: '摘要：' + clip(s.contextBrief.brief, 140) }] : []),
           ...(window ? [{ type: 'progress', value: Math.min(tokens, window), max: window, label: '估算占用', caption: `≈${fmtTokens(tokens)} / ${fmtTokens(window)} tokens`, tone: tokens >= window * 0.85 ? 'warn' : 'info' }] : []),
           { type: 'text', text: compactFeedback(s) },
-          { type: 'actions', items: [{ label: s.compactBusy ? '正在压缩' : '压缩上下文', action: 'compactContext', icon: 'archive' }, { label: '原生 /compact', action: 'hostCompact' }] },
+          { type: 'actions', items: [{ label: s.compactBusy ? '正在压缩' : '压缩上下文（/compact）', action: 'compactContext', icon: 'archive' }] },
         ],
       }]
     } catch { return [] }
@@ -2919,20 +2957,12 @@ export function apply(ctx, config) {
   const panelActions = {
     refresh: () => { notify(); return { refresh: true } },
     hostCompact: scope => !scope?.sessionId ? { toast: '请在会话内操作' }
-      : compactInflight.has(scope.sessionId) ? { toast: '正在压缩，请勿重复点击' } : { command: 'compact' },
+      : compactInflight.has(scope.sessionId) || cache.get(scope.sessionId)?.compactBusy ? { toast: '正在压缩，请勿重复点击' } : { command: 'compact' },
     compactContext: scope => {
       const sid = scope?.sessionId
       if (!sid) return { toast: '请在会话内操作' }
-      if (compactInflight.has(sid)) return { toast: '正在压缩，请勿重复点击' }
-      return {
-        pending: { label: '正在压缩上下文', timeoutMs: 60000 },
-        result: async signal => {
-          await ready
-          const st = await loadSession(sid)
-          const text = await maybeNativeCompact(sid, st, { force: true, signal })
-          return { toast: clip(text, 40) }
-        },
-      }
+      if (compactInflight.has(sid) || cache.get(sid)?.compactBusy) return { toast: '正在压缩，请勿重复点击' }
+      return { command: 'compact' }
     },
     releaseVeto: (scope, event) => {
       try {

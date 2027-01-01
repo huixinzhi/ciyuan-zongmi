@@ -52,6 +52,7 @@ function host(t, storage = new Map(), services = {}) {
       const messages = text ? [{ id, role: 'user', source: { kind: source }, content: [{ type: 'text', text }] }] : []
       const decision = await events.get('agent/pre-step')({ agent, step, messages }, async () => ({ kind: 'enter', messages }))
       for (const msg of decision.messages) await event('user/message', msg)
+      return decision
     },
     result: (name, isError) => events.get('tools/result')({ agent, name }, { isError, content: [] }),
     async check(done, total, step, titles) {
@@ -148,104 +149,68 @@ test('三字指令、跨轮追加、重载后倒序拆分、显式建单都正�
   assert.match((await other.command('close')).text, /还没复核/)
 })
 
-test('点按后原生替换，保留量非零，重复点击不会重复压缩', async t => {
-  let release, calls = 0, tokens = 82500
+test('按钮走 /compact，压缩开始后防抖，外部压缩多次刷新占用', async t => {
+  let tokens = 82500
   const storage = new Map()
-  const h = host(t, storage, { tokenMeter: { measure: () => ({totalTokens: tokens}) } })
-  h.session.surface = { nodes: [1,2,3] }
-  h.session.eventAt = seq => ({ seq, data: { role: 'user', content: '测试' } })
+  const h = host(t, storage, { tokenMeter: { measure: () => ({ totalTokens: tokens }) } })
+  h.session.deriveMessages = () => [{ role: 'user', content: '保留的检查点' }]
   h.session.requestContext = () => ({ contextWindow: 196000 })
-  h.agent.ctx = { get: k => k === 'compaction' ? { compactNow: async (agent, signal) => {
-    assert.equal(agent, h.agent)
-    assert.equal(signal.aborted, false)
-    calls++
-    await new Promise(resolve => { release = resolve })
-    tokens = 42100
-    h.session.surface.nodes = [4,3]
-    await h.event('compaction/end', { compactionId: 'native' })
-    return { shadowedSeqs: [1,2], shadowedTokenCount: 60000 }
-  } } : undefined }
   await h.step(1, '压缩这段会话', 'request')
-  const p = h.button().result(new AbortController().signal)
-  await tick(1)
-  assert.match(h.button().toast, /请勿重复/)
+  assert.deepEqual(h.button(), { command: 'compact' })
+  assert.deepEqual(h.actions.hostCompact({ sessionId: 'isolated-test' }), { command: 'compact' })
+  assert.match(h.actions.compactContext({}, { value: { sessionId: 'isolated-test' } }).toast, /会话内/)
+  await h.event('compaction/start', { compactionId: 'c1' })
+  assert.match(h.actions.compactContext({ sessionId: 'isolated-test' }).toast, /请勿重复/)
   assert.match(await h.card(), /正在压缩/)
-  release()
-  assert.match((await p).toast, /已压缩历史 2 条/)
-  assert.equal(calls, 1)
-  const card = await h.card()
-  assert.match(card, /82\.5k → 42\.1k/)
-  assert.match(card, /"value":42100,"max":196000/)
-  assert.doesNotMatch(card, /建议压缩|约省|尽快/)
-  assert.match((await h.command('context status')).text, /已压缩历史 2 条/)
-  assert.match(await h.call('zongmi_context'), /2 条消息/)
-  const resumed = host(t, storage)
-  assert.match(await resumed.card(), /已压缩历史 2 条/)
-  assert.match(await resumed.call('zongmi_context'), /42\.1k/)
+  tokens = 42100
+  await h.event('compaction/end', { compactionId: 'c1' })
+  let card = await h.card()
+  assert.match(card, /宿主 \/compact 已压缩历史，约 82\.6k → 42\.1k tokens/)
+  assert.match(card, /"value":42100/)
+  assert.equal(storage.get('isolated-teststate').compactResult.count, 1)
+  assert.match(await h.call('zongmi_context'), /42\.1k/)
+
+  await h.event('compaction/start', { compactionId: 'c2' })
+  tokens = 18000
+  await h.event('compaction/end', { compactionId: 'c2' })
+  card = await h.card()
+  assert.match(card, /第 2 次/)
+  assert.match(card, /约 42\.1k → 18\.0k tokens/)
+  assert.match(card, /"value":18000/)
+  assert.match(await h.call('zongmi_context'), /18\.0k/)
+  assert.doesNotMatch(card, /建议压缩|尽快/)
 })
 
-for (const [mode, pattern] of [['busy', /会话忙/], ['empty', /暂无可压缩/], ['summary', /未生成有效摘要/], ['missing', /仅保留本地摘要/], ['unknown', /结果未确认/], ['cancelled', /已取消/]]) {
-  test(`压缩反馈 ${mode}：不假报成功，不清零，提示与面板一致`, async t => {
-    const h = host(t, new Map(), mode === 'missing' ? {} : { compaction: { compactNow() {
-      if (mode === 'empty') return null
-      throw Object.assign(new Error('PRIVATE_ERROR'), { code: mode })
-    } } })
-    await h.step(1, '请测试手动压缩', 'check')
-    await h.event('tool/result', { message: { role: 'tool', content: '字'.repeat(115000) } })
-    assert.deepEqual(h.actions.hostCompact({sessionId:'isolated-test'}), {command:'compact'})
-    assert.match(h.actions.compactContext({}, { value: {sessionId:'isolated-test'} }).toast, /会话内/)
-    const out = await h.button().result()
-    assert.match(out.toast, pattern)
-    for (const text of [await h.card(), (await h.command('context status')).text, await h.call('zongmi_context')]) {
-      assert.match(text, pattern)
-      assert.match(text, /4[56]\.\dk/)
-      assert.doesNotMatch(text, /已压缩历史|建议压缩|尽快|PRIVATE_ERROR/)
-    }
-  })
-}
-
-test('原生 /compact 外部完成会重算，摘要工具不冒充压缩', async t => {
+test('外部 /compact 完成会重算，摘要工具不冒充压缩', async t => {
   const h = host(t)
   await h.event('tool/result', {message:{role:'tool',content:'x'.repeat(110000)}})
   h.session.deriveMessages = () => [{ role: 'user', content: '仍保留的历史' }]
   await h.event('compaction/end', {compactionId:'by-host'})
-  assert.match(await h.card(), /宿主已压缩历史/)
+  assert.match(await h.card(), /宿主 \/compact 已压缩历史/)
   assert.match(await h.call('zongmi_context'), /1 条消息/)
   assert.match(await h.call('zongmi_context', {action:'compact',brief:'要'.repeat(500)}), /450 字，未压缩历史/)
   assert.match((await h.command('context compact 自定义摘要')).text, /未压缩历史/)
 })
 
-for (const mode of ['success', 'persistence', 'commit']) {
-  test(`替换后暂时不可测（${mode}）：不复用原占用，恢复后重新定基线`, async t => {
-    let readable = true, tokens = 81000
-    const store = new Map()
-    const h = host(t, store, {
-      tokenMeter: { measure: () => ({totalTokens: tokens}) },
-      compaction: { compactNow() {
-        readable = false
-        if (mode !== 'success') throw Object.assign(new Error('写入异常'), {code: mode})
-        return { shadowedSeqs: [1,2], shadowedTokenCount: 40000 }
-      } },
-    })
-    h.session.deriveMessages = () => {
-      if (!readable) throw new Error('暂不可测')
-      return [{role:'user', content:'保留的检查点'}]
-    }
-    await h.step(1, '测压缩结果', 'a')
-    const result = await h.button().result()
-    assert.match(result.toast, /占用待重测/)
-    if (mode === 'persistence') assert.match(result.toast, /保存失败/)
-    for (const text of [await h.card(), (await h.command('context status')).text, await h.call('zongmi_context')]) {
-      assert.match(text, /占用待重测/)
-      assert.doesNotMatch(text, /81\.0k|建议压缩/)
-    }
-    assert.equal(store.get('isolated-teststate').compactResult.tokens, 0)
-    readable = true
-    tokens = 41500
-    await h.end(1)
-    const card = await h.card()
-    assert.match(card, /41\.5k/)
-    assert.doesNotMatch(card, /待重测|81\.0k|建议压缩/)
-    if (mode === 'success') assert.equal(store.get('isolated-teststate').compactResult.tokens, 41500)
+test('100k 阈值在延伸处额外提醒，阈值可配置', async t => {
+  let tokens = 105000
+  const h = host(t, new Map(), { tokenMeter: { measure: () => ({ totalTokens: tokens }) } })
+  h.session.deriveMessages = () => [{ role: 'user', content: '保留' }]
+  await h.call('zongmi_brief', { goal: '测试提醒' })
+  const d = await h.step(1, '继续', 'b')
+  const tip = d.messages.find(m => m.source?.kind === 'ciyuan-zongmi-reminder')?.content?.[0]?.text || ''
+  assert.match(tip, /100\.0k/)
+  assert.match(tip, /\/compact/)
+  assert.match(tip, /延伸/)
+
+  const quiet = host(t, new Map(), {
+    tokenMeter: { measure: () => ({ totalTokens: 105000 }) },
+    settings: { get: () => ({ warnTokens: 120000 }) },
   })
-}
+  quiet.session.deriveMessages = () => [{ role: 'user', content: '保留' }]
+  await quiet.call('zongmi_brief', { goal: '测试可配置阈值' })
+  const d2 = await quiet.step(1, '继续', 'b')
+  const tip2 = d2.messages.find(m => m.source?.kind === 'ciyuan-zongmi-reminder')?.content?.[0]?.text || ''
+  assert.doesNotMatch(tip2, /达到 120\.0k|100\.0k/)
+  tokens = 105000
+})

@@ -243,3 +243,10 @@
 ## 存储
 
 按会话 state（≤64KB 自动裁剪）+ 全局 profile；全 try/catch。
+
+
+### 7.7.0-ciyuan.2 · cap-c7：/compact 指令入口与 100k 延伸提醒
+
+- 压缩按钮统一返回 `/compact` 指令；压缩开始/结束事件驱动忙状态，防止重复点击。
+- `/compact` 完成后按「第 N 次」记录并重新测量占用；事件后 250ms 再测一次，覆盖 surface 尚未替换完的时序。
+- `warnTokens`（默认 100000）达到时，pre-step 要求在结尾延伸中额外提醒 `/compact`。

@@ -10,7 +10,7 @@
 
 ## 30 秒上手（Maple Code / DSH-Go App）
 
-1. 下载 `ciyuan-zongmi-7.7.0-ciyuan.1.tgz`，或在仓库根目录执行 `npm pack` 生成安装包（两种 App 都能导入）。
+1. 下载 `ciyuan-zongmi-7.7.0-ciyuan.2.tgz`，或在仓库根目录执行 `npm pack` 生成安装包（两种 App 都能导入）。
    - Maple Code：设置 → 插件 → **导入插件包** → 选它。
    - DSH-Go App：设置 → 插件 → 已安装 页顶部 **从本地导入** → 选它（只认 npm pack 的 `.tgz`，别选 zip）。
 2. 重启（Maple Code 要重启；DSH-Go 本机引擎导入后按提示重启引擎）。
@@ -28,9 +28,9 @@
 
 | 你在哪用 | 下载哪个 | 怎么装 |
 |---|---|---|
-| Maple Code（手机） | `ciyuan-zongmi-7.7.0-ciyuan.1.tgz` | 设置 → 插件 → 导入插件包 |
+| Maple Code（手机） | `ciyuan-zongmi-7.7.0-ciyuan.2.tgz` | 设置 → 插件 → 导入插件包 |
 | DSH-Go App（手机） | 同一个 `.tgz` | 设置 → 插件 → 已安装 → 从本地导入（只认 npm pack 的 `.tgz`） |
-| DSH 桌面 / DSH CLI（电脑） | `ciyuan-zongmi-7.7.0-ciyuan.1.tgz` 解压后的 `package/` | 看 `README-电脑端.md`：跑 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows） |
+| DSH 桌面 / DSH CLI（电脑） | `ciyuan-zongmi-7.7.0-ciyuan.2.tgz` 解压后的 `package/` | 看 `README-电脑端.md`：跑 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows） |
 
 电脑端（DSH）没有 `dshGo` 时总秘会自动把状态存在 `~/.dsh/ciyuan-zongmi/` 下，重启不丢；门禁、否决、红线照常生效。胶囊和面板要宿主带 dshGo 桥（Maple Code 和 DSH-Go App 都有；纯 DSH 桌面 / CLI 没有）。
 
@@ -85,7 +85,7 @@
      "active": true,
      "local": true,
      "name": "ciyuan-zongmi",
-     "version": "7.7.0-ciyuan.1",
+     "version": "7.7.0-ciyuan.2",
      "settings": { "authority": "full" }
    }
    ```
@@ -173,7 +173,7 @@ A：默认会动手（这是给它的权限）。但根级删除、格式化、�
 A：胶囊与面板要宿主带 dshGo 桥（Maple Code 和 DSH-Go App 都有，纯 DSH 桌面 / CLI 没有）。工具、门禁、否决、红线、命令（`/zongmi`）都正常；状态会存到 `~/.dsh/ciyuan-zongmi/`。
 
 **Q：在 DSH-Go App「从本地导入」里选文件，提示「请选择由 npm pack 生成的 .tgz 插件包」？**
-A：那个入口只认 npm pack 打的 `.tgz`（主包 `ciyuan-zongmi-7.7.0-ciyuan.1.tgz` 就是），不能选 `-pc.zip`，也不能选别的压缩包。
+A：那个入口只认 npm pack 打的 `.tgz`（主包 `ciyuan-zongmi-7.7.0-ciyuan.2.tgz` 就是），不能选 `-pc.zip`，也不能选别的压缩包。
 
 **Q：放在别的 AI 软件里能用吗？**
 A：能。`PORTABLE.md` 是通用版提示词，`adapters/` 里给了 Claude Code、Cursor、Codex、Gemini CLI、Cline、Windsurf 各自该放哪个文件。
@@ -197,3 +197,10 @@ A：能。`PORTABLE.md` 是通用版提示词，`adapters/` 里给了 Claude Cod
 ## 许可与署名
 
 MIT License。Copyright (c) 2026 **huixinzhi** — 作者与版权人：<https://github.com/huixinzhi>
+
+
+## 7.7.0-ciyuan.2
+
+- 面板里的「压缩上下文（/compact）」按钮现在直接走宿主 `/compact` 指令，不再绕过斜杠命令。
+- 压缩开始后按钮自动防重复点击；每次 `/compact` 完成都会重新测量上下文占用，并显示「上一占用 → 新占用 tokens」和「第 N 次」。
+- 上下文占用达到 100k tokens（`warnTokens` 可配置）时，会在每轮结尾的「延伸」里额外提醒用 `/compact` 压缩。
