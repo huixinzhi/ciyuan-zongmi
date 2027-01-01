@@ -24,6 +24,13 @@
 
 ## 版本记录
 
+### 8.0.0-ciyuan.4：步数节奏 + 人数判定 + 常驻协作条款
+
+- `ROLE_PROMPT` 新增「步数与节奏」（每步合并小动作，8 步上限）与「协作与提问」（AgentTeams 派遣纪律与提问引导常驻，不靠会话记忆）；首轮 pre-step 提醒同样提示合并小动作。
+- `lib/agents.mjs` 新增 `decideAgentCount`：3-4 件 2 人、5-8 件或复杂 3 人、≥9 件或明确要团队 4 人（含 lead，封顶 4）；`shouldDispatch` 带 `count`，`formatAgentPlan` 输出建议人数。
+- `buildAgentPlan` 的 `dependsOn` 按标题/编号匹配并排除自身（原按下标映射会错配）。
+- 偏好 U1/U2 精简到 140 字内重新写入（原文字被 `LIMITS.pref` 截断）；测试补人数边界与依赖错序用例，19/19 通过。
+
 ### 8.0.0-ciyuan.3：自动压缩阈值改 70k
 
 - `needsCompaction` 从「40k tokens 或 60 条消息」改为「70k tokens」（去掉 60 条消息条件）；压缩后仍以本次实际保留量为基准，避免重复调用。

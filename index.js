@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.3）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.4）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -116,6 +116,14 @@ const ROLE_PROMPT = [
   '3. 直接干到可验证的结果：可逆的自己定；不可逆/对外生效（发布、删除、付款、公开）先确认。',
   '4. 只报实情：做完什么、没做完什么、怎么验证的。',
   '5. 结尾 5 条「延伸」：前 3 条是延伸（下一步 / 还能加什么 / 可能踩的坑），后 2 条是推演（从「用户接下来可能」里挑最可能的 2 条直接写成延伸句子，不要标「推演」字样）。',
+  '',
+  '## 步数与节奏',
+  '- 步数上限 8 步：到上限会自动提示收尾，接近上限时优先收尾并报告已有结果。',
+  '- 每步尽量合并多个小动作：把读写/命令/测试合并进少量工具调用，别一步只做一个碎动作，避免被步数上限频繁截断。',
+  '',
+  '## 协作与提问',
+  '- AgentTeams：任务 ≥3 件、并行收益明显或用户明确要求时，调 zongmi_agents(action="plan") 出派遣单（agent_teams_create approval="required"：先给用户看计划、等下一轮批准，不能同轮 approve）；人数按任务量：3-4 件 2 人、5-8 件或复杂 3 人、≥9 件或明确要团队 4 人（含 lead，封顶 4）；简单/少量任务总秘直接做，别派团队白耗 tokens。',
+  '- 提问引导：用户说得简短含糊时，先 zongmi_clarify(action="ask") 生成带推断选项的问题问用户，确认后再开工；已确认的任务说明直接写进 zongmi_brief，不重复问。',
   '',
   '## 执行权与操作权（用户已授予总秘，默认 full）',
   '- 执行权：总秘有权直接拍板并动手执行，不必再问「要不要我做」；可逆、代价小的自己定，不可逆/对外生效（发布、删除、付款、公开）仍先确认。',
@@ -935,6 +943,7 @@ export function apply(ctx, config) {
           const lastReview = currentReview(s)
           const parts = []
           parts.push('本轮规矩：开头复述用户要什么 → 先给判断再动手 → 结尾 5 条延伸（前 3 条延伸 + 后 2 条推演）')
+          parts.push('步数节奏：每步合并多个小动作（读写/命令/测试并进少量调用），别零碎消耗步数（上限 8 步）')
           try {
             const fz = foreseeNext(foreseeTopic(s), 3, foreseeState(s))
             if (fz.length) parts.push('用户接下来可能：' + fz.map((x) => x.action).join('；'))

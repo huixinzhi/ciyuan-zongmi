@@ -6,7 +6,7 @@
 
 同一份包，四个地方能用：**Maple Code（手机）**、**DSH-Go App（手机）**、**DSH 桌面 / CLI（电脑）**，以及任何别的 AI 软件（用 `PORTABLE.md` 提示词）。
 
-当前版本：`8.0.0-ciyuan.3` · 许可：MIT
+当前版本：`8.0.0-ciyuan.4` · 许可：MIT
 
 ---
 
@@ -14,7 +14,7 @@
 
 ### 手机：Maple Code / DSH-Go App
 
-1. 下载安装包 [ciyuan-zongmi-8.0.0-ciyuan.3.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.0.0-ciyuan.3/ciyuan-zongmi-8.0.0-ciyuan.3.tgz)，或在仓库根目录执行 `npm pack` 生成。
+1. 下载安装包 [ciyuan-zongmi-8.0.0-ciyuan.4.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.0.0-ciyuan.4/ciyuan-zongmi-8.0.0-ciyuan.4.tgz)，或在仓库根目录执行 `npm pack` 生成。
    - **Maple Code**：设置 → 插件 → **导入插件包** → 选它。
    - **DSH-Go App**：设置 → 插件 → 已安装 页顶部 **从本地导入** → 选它（只认 npm pack 生成的 `.tgz`，不要选 zip）。
 2. 重启（Maple Code 重启 App；DSH-Go 按提示重启本机引擎）。
@@ -28,7 +28,7 @@
 
 | 你在哪用 | 安装包 | 怎么装 |
 |---|---|---|
-| Maple Code（手机） | `ciyuan-zongmi-8.0.0-ciyuan.3.tgz` | 设置 → 插件 → 导入插件包 |
+| Maple Code（手机） | `ciyuan-zongmi-8.0.0-ciyuan.4.tgz` | 设置 → 插件 → 导入插件包 |
 | DSH-Go App（手机） | 同一个 `.tgz` | 设置 → 插件 → 已安装 → 从本地导入 |
 | DSH 桌面 / CLI（电脑） | 解压后的 `package/` | `install-dsh.sh` / `install-dsh.ps1` |
 
@@ -187,7 +187,7 @@
      "active": true,
      "local": true,
      "name": "ciyuan-zongmi",
-     "version": "8.0.0-ciyuan.3",
+     "version": "8.0.0-ciyuan.4",
      "settings": { "authority": "full" }
    }
    ```
@@ -238,6 +238,13 @@ A：能。把 `PORTABLE.md` 的通用提示词贴过去，或按 `adapters/` 里
 ---
 
 ## 版本记录
+
+### 8.0.0-ciyuan.4
+
+- 步数节奏：`ROLE_PROMPT` 与首轮 pre-step 提醒新增「每步合并多个小动作」条款，8 步上限内减少被截断。
+- AgentTeams 人数判定：新增 `decideAgentCount`（3-4 件 2 人、5-8 件或复杂 3 人、≥9 件或用户明确要团队 4 人，含 lead 封顶 4）；`shouldDispatch` 返回 `count`，`formatAgentPlan` 输出「本次建议派 N 个（含 lead）」。
+- `ROLE_PROMPT` 常驻「协作与提问」条款：AgentTeams 派遣纪律与提问引导用法不依赖会话记忆；profile 偏好精简到 140 字内避免截断。
+- `buildAgentPlan` 的 `dependsOn` 改为按标题/编号匹配（不再按下标），排除依赖自己；测试补人数边界与依赖错序用例，`node --test test/*.mjs` 19/19 通过。
 
 ### 8.0.0-ciyuan.3
 

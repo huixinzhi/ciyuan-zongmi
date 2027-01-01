@@ -16,7 +16,7 @@ process.env.DSH_HOME = fakeDshHome
 process.on('exit', () => { try { rmSync(fakeDshHome, { recursive: true, force: true }) } catch {} })
 
 import {
-  AGENT_TOOLS, shouldDispatch, buildAgentPlan, formatAgentPlan, formatAgentList, formatCapability, CAPABILITY_TAG,
+  AGENT_TOOLS, decideAgentCount, shouldDispatch, buildAgentPlan, formatAgentPlan, formatAgentList, formatCapability, CAPABILITY_TAG,
 } from '../lib/agents.mjs'
 
 test('工具清单与角色表齐全', () => {
@@ -33,6 +33,22 @@ test('派遣纪律：小任务不派，复杂/并行/明确要求才派', () => 
   assert.equal(shouldDispatch({ goal: '整理文档', taskCount: 1, userAsked: true }).use, true)
   assert.equal(shouldDispatch({ goal: '用团队并行整理三份文档', taskCount: 1 }).use, true)
   assert.match(shouldDispatch({ goal: '改个错别字', taskCount: 1 }).reason, /tokens|更快/)
+})
+
+test('decideAgentCount：按任务量定人数，含 lead 封顶 4', () => {
+  assert.equal(decideAgentCount({ taskCount: 0 }), 0)
+  assert.equal(decideAgentCount({ taskCount: 2 }), 0)
+  assert.equal(decideAgentCount({ taskCount: 3 }), 2)
+  assert.equal(decideAgentCount({ taskCount: 4 }), 2)
+  assert.equal(decideAgentCount({ taskCount: 5 }), 3)
+  assert.equal(decideAgentCount({ taskCount: 8 }), 3)
+  assert.equal(decideAgentCount({ taskCount: 9 }), 4)
+  assert.equal(decideAgentCount({ taskCount: 20 }), 4)
+  assert.equal(decideAgentCount({ taskCount: 1, complex: true }), 3)
+  assert.equal(decideAgentCount({ taskCount: 1, userAsked: true }), 4)
+  assert.equal(shouldDispatch({ goal: '整理三份文档', taskCount: 3 }).count, 2)
+  assert.equal(shouldDispatch({ goal: '整理文档', taskCount: 1, complex: true }).count, 3)
+  assert.equal(shouldDispatch({ goal: '改错别字', taskCount: 1 }).count, 0)
 })
 
 test('buildAgentPlan 产出符合 agent_teams_create 的派遣参数', () => {
@@ -63,6 +79,19 @@ test('任务依赖按 dependsOn 映射', () => {
   assert.deepEqual(plan.plan.tasks[1].dependencies, ['t1'])
 })
 
+test('dependsOn 按标题/编号匹配，不按下标对齐，且不依赖自己', () => {
+  const plan = buildAgentPlan({
+    goal: '并行整理',
+    tasks: [
+      { title: '写索引', dependsOn: ['调研', 't1'] },
+      { title: '调研' },
+    ],
+  })
+  assert.deepEqual(plan.plan.tasks[0].dependencies, ['t2'])
+  const numbered = buildAgentPlan({ goal: '并行整理', tasks: ['调研', { title: '复核', dependsOn: [1] }, '写索引'] })
+  assert.deepEqual(numbered.plan.tasks[1].dependencies, ['t1'])
+})
+
 test('formatAgentPlan：不建议派时不给调用单；建议派时给可执行 JSON 和先审后跑提醒', () => {
   const no = formatAgentPlan({ goal: '改错别字', tasks: ['改错别字'], decision: shouldDispatch({ goal: '改错别字', taskCount: 1 }), plan: buildAgentPlan({ goal: '改错别字', tasks: ['改错别字'] }) })
   assert.match(no, /不建议派/)
@@ -74,6 +103,7 @@ test('formatAgentPlan：不建议派时不给调用单；建议派时给可执�
   assert.match(yes, /"approval": "required"/)
   assert.match(yes, /下一轮批准/)
   assert.match(yes, /zongmi_agents\(action="learn"/)
+  assert.match(yes, /建议派 \d+ 个（含 lead/)
 })
 
 test('formatCapability / formatAgentList：能力沉淀与已学列表', () => {
