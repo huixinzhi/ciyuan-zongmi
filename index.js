@@ -4,7 +4,7 @@
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
 
 import { randomUUID } from 'node:crypto'
-import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync, mkdirSync, appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import {
@@ -26,6 +26,7 @@ import { createShuAccess } from './lib/shu-io.mjs'
 import { REVIEW_GATES, evidenceWeak, gateAcceptEvidence } from './lib/review-gates.mjs'
 import { gateTurnStep, stepCapNotice } from './lib/turn-steps.mjs'
 import { pstackIndex, pstackSearch, pstackRead, pstackHint } from './lib/pstack.mjs'
+import { guardErrorFallback } from './lib/security.mjs'
 
 export const name = 'ciyuan-zongmi'
 export const inject = ['tools', 'systemPrompt']
@@ -273,7 +274,15 @@ const sidOf = (exec) => {
   } catch { return '' }
 }
 const isSubExec = (exec) => { try { return Boolean(exec?.parent || exec?.agent?.parent) } catch { return false } }
-const argText = (args) => { try { return JSON.stringify(args ?? {}).slice(0, 8000) } catch { return '' } }
+const argText = (args) => { try { const s = JSON.stringify(args ?? {}); return typeof s === 'string' ? s : '' } catch { return '' } }
+
+function auditSecurity(entry) {
+  try {
+    const dir = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'ciyuan-zongmi')
+    mkdirSync(dir, { recursive: true })
+    appendFileSync(join(dir, 'security.log'), JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n')
+  } catch {}
+}
 
 function matchAny(list, hay) {
   if (!Array.isArray(list) || !list.length) return ''
@@ -884,7 +893,14 @@ export function apply(ctx, config) {
             }
           }
           return undefined
-        } catch { return undefined }
+        } catch (e) {
+          try {
+            const fb = guardErrorFallback(exec)
+            auditSecurity({ event: 'guard-error', tool: String(exec?.name || '?'), sid: sidOf(exec), error: String(e?.message || e).slice(0, 300), denied: !fb.allow })
+            if (!fb.allow) { probe.guardDenied++; return { reason: fb.reason } }
+          } catch {}
+          return undefined
+        }
       })
       probe.guardInstalled = true
     }
