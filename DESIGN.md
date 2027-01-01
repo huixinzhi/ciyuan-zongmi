@@ -43,6 +43,10 @@
 
 ## 版本记录
 
+### 8.0.0-ciyuan.7：摘要文案修复与版本同步
+
+- 本地摘要返回首行改为「已保存 N 字，未压缩历史」，对齐全量测试断言。
+
 ### 8.0.0-ciyuan.6：Maple 宿主不再 inject / 探测缺失服务（jobs / compaction / agents）
 
 - Maple 宿主（有 dshGo 服务）上跳过对 jobs、compaction、agents 的 inject 与 get，消除插件列表「Unsupported injected services」告警；DSH 宿主照常。

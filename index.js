@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.6）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.7）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -2584,7 +2584,7 @@ export function apply(ctx, config) {
           setBrief(s, brief)
           pushEvent(s, 'context', `生成本地摘要（${brief.length} 字）`)
           const saved = await saveState(sid)
-          return `【总秘·本地摘要】${saved ? '已保存' : '仅在内存中'}（未压缩历史）\n对照：摘要 ${prevLen} 字 → ${brief.length} 字\n保留：方案 / 未完成任务 / 验收 / 复核 / 预测 / 摘要要点\n丢了：对话历史不删，只存本地要点摘要\n取回：zongmi_context(action="recall")（${brief.length} 字）\n要真正缩上下文：面板「压缩上下文（/compact）」按钮或 /compact\n摘要：${brief}`
+          return `【总秘·本地摘要】${saved ? '已保存' : '仅在内存中'} ${brief.length} 字，未压缩历史\n对照：摘要 ${prevLen} 字 → ${brief.length} 字\n保留：方案 / 未完成任务 / 验收 / 复核 / 预测 / 摘要要点\n丢了：对话历史不删，只存本地要点摘要\n取回：zongmi_context(action="recall")（${brief.length} 字）\n要真正缩上下文：面板「压缩上下文（/compact）」按钮或 /compact\n摘要：${brief}`
         }
         if (action === 'search') {
           const q = clip(args?.query, 60)
