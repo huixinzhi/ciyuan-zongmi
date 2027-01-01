@@ -5,7 +5,7 @@ plugins.new.json
 plugins.orig.json
 *.tgz
 *.log
-test-host.mjs
+/test-host.mjs
 smoke-real-host.mjs
 plugin-entry.json
 

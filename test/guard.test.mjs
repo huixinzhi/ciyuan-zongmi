@@ -1,0 +1,73 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { apply } from '../index.js'
+import { makeStorage, makeHost } from '../scripts/test-host.mjs'
+
+function boot(sid) {
+  const dir = mkdtempSync(join(tmpdir(), 'zongmi-guard-'))
+  process.env.DSH_HOME = dir
+  const file = join(dir, 'store.json')
+  const storage = makeStorage(file)
+  storage.raw()[`s_${sid}__state`] = { bootstrapped: true, tasks: [], vetoes: [], predictions: [], reviews: [], memory: [], grant: { exec: true, operate: true } }
+  writeFileSync(file, JSON.stringify(storage.raw()))
+  const h = makeHost(storage)
+  apply(h.ctx, {})
+  if (!h.guards.length) throw new Error('guard 未注册')
+  return h
+}
+const exec = (sid, name, args = {}) => ({ name, arguments: args, agent: { session: { id: sid } } })
+
+test('危险命令拦截：普通命令放行，破坏性命令被 guard 拒绝', () => {
+  const h = boot('guard-1')
+  const ok = h.guard(exec('guard-1', 'bash', { command: 'echo hello' }))
+  assert.ok(!ok || !ok.reason, '正常命令应放行')
+  const bad = h.guard(exec('guard-1', 'bash', { command: ['rm', '-rf', '/'].join(' ') }))
+  assert.ok(bad && bad.reason, '破坏性命令应被拒')
+  assert.match(bad.reason, /红线|内置|拒绝|不允许/)
+})
+
+test('执行权撤回：/zongmi revoke exec 后 guard 拒绝动手，grant 恢复', async () => {
+  const h = boot('guard-2')
+  const rev = await h.callCommand('zongmi', 'revoke exec', 'guard-2')
+  assert.match(rev.text, /收回.*执行权|执行权.*✗/)
+  let r = h.guard(exec('guard-2', 'bash', { command: 'echo hi' }))
+  assert.ok(r && r.reason, '撤回执行权后应拒绝')
+  assert.match(r.reason, /执行权已收回|执行权/)
+  const gr = await h.callCommand('zongmi', 'grant exec', 'guard-2')
+  assert.match(gr.text, /授予.*执行权|执行权.*✓/)
+  r = h.guard(exec('guard-2', 'bash', { command: 'echo hi' }))
+  assert.ok(!r || !r.reason, '恢复后应放行')
+})
+
+test('操作权撤回：改文件/跑命令类工具被拒，grant 恢复', async () => {
+  const h = boot('guard-3')
+  await h.callCommand('zongmi', 'revoke operate', 'guard-3')
+  const w = h.guard(exec('guard-3', 'write', { path: '/tmp/x', content: 'x' }))
+  assert.ok(w && w.reason, '撤回操作权后写文件应被拒')
+  assert.match(w.reason, /操作权已收回|操作权/)
+  await h.callCommand('zongmi', 'grant operate', 'guard-3')
+  const w2 = h.guard(exec('guard-3', 'write', { path: '/tmp/x', content: 'x' }))
+  assert.ok(!w2 || !w2.reason, '恢复后应放行')
+})
+
+test('用户硬否决：命中关键词的调用被拒，无关调用放行', async () => {
+  const h = boot('guard-4')
+  const v = await h.callCommand('zongmi', 'veto danger|测试否决', 'guard-4')
+  assert.match(v.text, /否决/)
+  const hit = h.guard(exec('guard-4', 'bash', { command: 'echo danger' }))
+  assert.ok(hit && hit.reason)
+  assert.match(hit.reason, /一票否决|否决/)
+  const safe = h.guard(exec('guard-4', 'bash', { command: 'echo hello' }))
+  assert.ok(!safe || !safe.reason)
+})
+
+test('正常连续调用不误拦：同一 guard 多次放行', () => {
+  const h = boot('guard-5')
+  for (let i = 0; i < 3; i++) {
+    const r = h.guard(exec('guard-5', 'bash', { command: 'echo ok' }))
+    assert.ok(!r || !r.reason, `第 ${i + 1} 次应放行`)
+  }
+})
