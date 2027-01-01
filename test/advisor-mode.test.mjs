@@ -38,3 +38,15 @@ test('S5：默认（executor）行为不变，仍会建任务并开工', async (
   assert.ok((st.tasks || []).length >= 1)
   assert.ok(st.decision && st.decision.text)
 })
+
+const ex = (sid, name, args = {}) => ({ name, arguments: args, agent: { session: { id: sid } } })
+
+test('S5：顾问模式不解除同进程开工门禁', async () => {
+  const h = boot('adv-3')
+  await h.callTool('zongmi_task', { action: 'list' }, 'adv-3')
+  const before = h.guard(ex('adv-3', 'bash', { command: 'echo hi' }))
+  assert.ok(before && before.reason, '开工前 bash 应被门禁拒绝')
+  await h.callTool('zongmi_brief', { goal: '先给建议', mode: 'advisor' }, 'adv-3')
+  const after = h.guard(ex('adv-3', 'bash', { command: 'echo hi' }))
+  assert.ok(after && after.reason, '顾问模式后仍应被开工门禁拒绝')
+})

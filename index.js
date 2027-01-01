@@ -537,6 +537,7 @@ export function apply(ctx, config) {
         placeholder: t.placeholder === true,
         assignee: clip(t.assignee || '', LIMITS.assignee), state: STATES.includes(t.state) ? t.state : 'todo',
         note: clip(t.note || '', LIMITS.note), evidence: clip(t.evidence || '', 300), createdAt: t.createdAt || nowIso(), updatedAt: t.updatedAt || nowIso(),
+        phase: clip(t.phase || '', 20), dependsOn: Array.isArray(t.dependsOn) ? t.dependsOn.slice(0, 8).map(String) : [], acceptance: clip(t.acceptance || '', 120), input: clip(t.input || '', 120), output: clip(t.output || '', 120),
       }
     }).filter(Boolean).slice(-MAX_TASKS)
     out.nextTask = Math.max(num(raw.nextTask, 1), out.tasks.reduce((n, t) => Math.max(n, parseInt(String(t.id).replace(/^\D+/, ''), 10) || 0), 0) + 1)
@@ -1773,7 +1774,7 @@ export function apply(ctx, config) {
       output: TOOL_OUTPUT,
       timeoutMs: 25000,
       execute: async (args = {}, exec) => {
-        const { sid, s } = await withSession(exec, { register: true })
+        const { sid, s } = await withSession(exec)
         if (!s) throw new Error('当前没有会话 ID，无法登记开工')
         const cl = s.clarify?.confirmed ? s.clarify.brief : null
         const goal = clip(args?.goal, LIMITS.goal) || clip(cl?.goal || s.lastUserText || '', LIMITS.goal)
@@ -1788,6 +1789,7 @@ export function apply(ctx, config) {
           const rr = routeTask([goal, intent, decisionText].join(' '))
           return ['【总秘·顾问建议】', `目标：${clip(goal, 120)}`, `判断：${intent}`, `任务类型：${rr.label}（${rr.type}）`, '可选路线：' + (opts.length ? opts.slice(0, 3).map((o, i) => `${String.fromCharCode(65 + i)}. ${o}`).join('  ') : '（暂无）'), '风险：' + (pm.length ? pm.map((x) => x.failure + (x.fix ? '（对策：' + x.fix + '）' : '')).join('；') : '（暂无）'), '需要你拍板：选哪条路线？确认后我再按总管模式拆任务（zongmi_brief(mode="executor")）。', '（顾问模式只给建议：不建任务、不改方案、不解除开工门禁）'].join('\n')
         }
+        if (!s.bootstrapped) s.bootstrapped = true
         { const shuCheck = shouShuPlanCheck(s, decisionText, intentVetoList()); if (!shuCheck.passed) return '【总秘·守枢拦截】' + shuCheck.text }
         const acceptance = clip(args?.acceptance, LIMITS.acceptance) || clip(cl?.acceptance, LIMITS.acceptance) || '对照用户原话逐条核对，实测/回读通过，交付物能直接用（验收只认 diff / 原始命令输出，结论标 证实/未证实/存疑）'
         const optionsList = Array.isArray(args?.options) && args.options.length ? args.options : (() => { try { return suggestOptions(goal) } catch { return [] } })()
@@ -2082,6 +2084,7 @@ export function apply(ctx, config) {
             t.state = 'done'
             t.note = clip('验收通过' + (note ? '：' + note : ''), LIMITS.note)
           } else {
+            if (t.state === 'done') throw new Error('已完成的任务不能打回')
             t.state = 'todo'
             t.note = clip('打回' + (note ? '：' + note : ''), LIMITS.note)
           }
@@ -2675,7 +2678,7 @@ export function apply(ctx, config) {
         properties: {
           action: { type: 'string', enum: ['list', 'plan', 'learn'], description: '默认：有 text 用 learn，有 tasks 用 plan，否则 list' },
           goal: { type: 'string', description: 'plan 用：任务目标（可省，用当前方案/用户原话）' },
-          tasks: { type: 'array', description: 'plan 用：任务数组（字符串或 {title,detail,dependsOn}；缺省用当前未完成任务）', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' }, dependsOn: { type: 'array', items: { type: 'string' } } }, required: ['title'] }] } },
+          tasks: { type: 'array', description: 'plan 用：任务数组（字符串或 {title,detail,dependsOn}；缺省用当前未完成任务）', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' }, input: { type: 'string' }, output: { type: 'string' }, acceptance: { type: 'string' }, dependsOn: { type: 'array', items: { type: 'string' } } }, required: ['title'] }] } },
           name: { type: 'string', description: 'plan 用：团队名（可省）' },
           description: { type: 'string', description: 'plan 用：团队目的（可省）' },
           complex: { type: 'boolean', description: 'plan 用：任务复杂但件数少时也可强制派' },
@@ -2712,7 +2715,7 @@ export function apply(ctx, config) {
         const goal = clip(args?.goal, 200) || clip(s.decision?.goal || s.lastUserText || '', 200)
         const rawTasks = Array.isArray(args?.tasks) && args.tasks.length
           ? args.tasks
-          : openTasks(s).map((t) => ({ title: t.title, detail: t.detail }))
+          : openTasks(s).map((t) => ({ title: t.title, detail: t.detail, input: t.input, output: t.output, acceptance: t.acceptance }))
         const list = rawTasks.length ? rawTasks : (goal ? [{ title: goal }] : [])
         if (!list.length) throw new Error('没有可派遣的任务：先 zongmi_brief 开工或传 tasks')
         const decision = shouldDispatch({ goal, taskCount: list.length, complex: args?.complex === true })

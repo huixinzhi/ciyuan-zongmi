@@ -56,3 +56,11 @@ test('S4：brief 输出阶段模板并按路由给任务阶段', async () => {
   assert.ok(st.tasks.length >= 1)
   assert.equal(st.tasks[0].phase, '理解')
 })
+
+test('S4：已完成任务不能被 review 打回', async () => {
+  const h = boot('tf-3')
+  const add = await h.callTool('zongmi_task', { action: 'add', title: '完成任务' }, 'tf-3')
+  const id = /T\d+/.exec(add)[0]
+  await h.callTool('zongmi_task', { action: 'review', id, verdict: 'accept', evidence: '证据：/root/workspace/evidence-test.txt；命令输出 57 pass / 0 fail' }, 'tf-3')
+  await assert.rejects(() => h.callTool('zongmi_task', { action: 'review', id, verdict: 'reject' }, 'tf-3'))
+})
