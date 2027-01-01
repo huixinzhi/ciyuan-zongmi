@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { apply } from '../index.js'
 import { makeStorage, makeHost } from '../scripts/mock-host.mjs'
 import { TASK_TYPES, SKILL_META, routeTask, skillMeta, WORKFLOWS } from '../lib/skill-router.mjs'
-import { reflectReport, decisionRecord } from '../lib/reflect.mjs'
+import { reflectReport, decisionRecord, correctPlan } from '../lib/reflect.mjs'
 
 function boot(sid, state = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'zongmi-full-req-'))
@@ -67,4 +67,12 @@ test('结项输出复盘与决策记录；复核记录带 executor 与原始任�
   assert.match(close, /决策记录/)
   assert.match(reflectReport(st), /复盘/)
   assert.match(decisionRecord(st), /为什么做/)
+})
+
+test('Correct：纠偏按优先级阶梯并可并入复盘', () => {
+  const p = correctPlan(['重复出现：测试漏写'])
+  assert.match(p, /架构调整/)
+  assert.match(p, /文档补充/)
+  assert.match(p, /测试漏写/)
+  assert.match(reflectReport({ tasks: [], reviews: [], predictions: [], stats: {}, amends: 0 }), /Correct/)
 })

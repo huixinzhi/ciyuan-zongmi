@@ -1766,7 +1766,7 @@ export function apply(ctx, config) {
           intent: { type: 'string', description: '我的判断：真正要什么、哪里没说透（≤300 字）' },
           decision: { type: 'string', description: '拍板（一句话；不传自动给）' },
           options: { type: 'array', items: { type: 'string' }, description: '方案取舍（推荐放第一，≤6 条）' },
-          tasks: { type: 'array', description: '任务（字符串或 {title,detail,assignee,phase,dependsOn,acceptance}，≤12 条；不传自动建一条）', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' }, assignee: { type: 'string' }, phase: { type: 'string' }, dependsOn: { type: 'array', items: { type: 'string' } }, acceptance: { type: 'string' }, output: { type: 'string' } }, required: ['title'] }] } },
+          tasks: { type: 'array', description: '任务（字符串或 {title,detail,assignee,phase,dependsOn,acceptance,output}，≤12 条；不传自动建一条）', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' }, assignee: { type: 'string' }, phase: { type: 'string' }, dependsOn: { type: 'array', items: { type: 'string' } }, acceptance: { type: 'string' }, output: { type: 'string' } }, required: ['title'] }] } },
           acceptance: { type: 'string', description: '做完的标准（≤200 字）' },
           forbidden: { type: 'array', items: { type: 'string' }, description: '不许碰的关键词（生效后 guard 会拦命中调用）' },
           plugins: { type: 'array', items: { type: 'string' }, description: '要衔接的插件/工具/技能名（可选）' },
@@ -2020,7 +2020,7 @@ export function apply(ctx, config) {
   // ---------------------------------------------------------------- 工具 5：zongmi_task
   registerTool({
       name: 'zongmi_task',
-      description: '总秘任务：action=add（title/detail/assignee）| update（id/state/note/assignee/title/detail）| list（state 可选）| review（id + verdict=accept|reject + note）。验收只凭实际产物。',
+      description: '总秘任务：action=add（title/detail/assignee/phase/output/acceptance/dependsOn）| update（id/state/note/assignee/title/detail/phase/output/acceptance/dependsOn）| list（state 可选）| review（id + verdict=accept|reject + note）。验收只凭实际产物。',
       parameters: {
         type: 'object',
         properties: {
@@ -2689,7 +2689,7 @@ export function apply(ctx, config) {
         properties: {
           action: { type: 'string', enum: ['list', 'plan', 'learn'], description: '默认：有 text 用 learn，有 tasks 用 plan，否则 list' },
           goal: { type: 'string', description: 'plan 用：任务目标（可省，用当前方案/用户原话）' },
-          tasks: { type: 'array', description: 'plan 用：任务数组（字符串或 {title,detail,dependsOn}；缺省用当前未完成任务）', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' }, input: { type: 'string' }, output: { type: 'string' }, acceptance: { type: 'string' }, files: { type: 'array', items: { type: 'string' } }, dependsOn: { type: 'array', items: { type: 'string' } } }, required: ['title'] }] } },
+          tasks: { type: 'array', description: 'plan 用：任务数组（字符串或 {title,detail,assignee,input,output,acceptance,files,dependsOn}；缺省用当前未完成任务）', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' }, input: { type: 'string' }, output: { type: 'string' }, acceptance: { type: 'string' }, files: { type: 'array', items: { type: 'string' } }, dependsOn: { type: 'array', items: { type: 'string' } } }, required: ['title'] }] } },
           name: { type: 'string', description: 'plan 用：团队名（可省）' },
           description: { type: 'string', description: 'plan 用：团队目的（可省）' },
           complex: { type: 'boolean', description: 'plan 用：任务复杂但件数少时也可强制派' },
@@ -2870,7 +2870,7 @@ export function apply(ctx, config) {
           const sum = buildStageSummary(s, clip(args?.brief, 450))
           s.stageSummaries = [...(s.stageSummaries || []), sum].slice(-20)
           pushEvent(s, 'context', `阶段摘要 ${sum.text.length} 字`)
-          saveState(sid)
+          await saveState(sid)
           return `【总秘·阶段摘要】${sum.text}`
         }
         if (action === 'stages') {

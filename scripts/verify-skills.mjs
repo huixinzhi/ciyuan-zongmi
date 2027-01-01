@@ -1,4 +1,4 @@
-// 技能库质量检查：60 技能、24 条原则元数据、统一字段、依赖无环、12 类路由与工作流。
+// 技能库质量检查：60 技能专属元数据、非空字段、24 原则、通用环检测、12 类路由与工作流。
 import { pstackIndex } from '../lib/pstack.mjs'
 import { TASK_TYPES, SKILL_META, skillMeta, routeTask, WORKFLOWS } from '../lib/skill-router.mjs'
 
@@ -7,20 +7,35 @@ const check = (name, cond, extra = '') => { console.log(`${cond ? 'PASS' : 'FAIL
 
 const idx = pstackIndex()
 check('技能 60 个且名字唯一', idx.length === 60 && new Set(idx.map((s) => s.name)).size === 60, String(idx.length))
+const missing = idx.filter((s) => !Object.prototype.hasOwnProperty.call(SKILL_META, s.name)).map((s) => s.name)
+check('60 个技能都有专属 SKILL_META 条目', missing.length === 0, missing.join(','))
 const principles = idx.filter((s) => s.name.startsWith('principle-'))
-const metaPrinciples = Object.keys(SKILL_META).filter((k) => k.startsWith('principle-'))
-check('原则 24 条且元数据全覆盖', principles.length === 24 && principles.every((s) => SKILL_META[s.name]), `meta=${metaPrinciples.length}/${principles.length}`)
-const FIELDS = ['name', 'purpose', 'when', 'notWhen', 'inputs', 'outputs', 'deps', 'needsAgent', 'needsApproval', 'needsReview', 'taskTypes', 'triggers']
-check('元数据字段齐全（全部 60 技能）', idx.every((s) => { const m = skillMeta(s.name); return FIELDS.every((f) => f in m) }))
-const deps = Object.entries(SKILL_META).flatMap(([k, m]) => (m.deps || []).map((d) => [k, d]))
-const cycle = deps.some(([a, b]) => (SKILL_META[b]?.deps || []).includes(a))
-check('元数据依赖无两两循环', !cycle, deps.map((x) => x.join('→')).join(','))
+check('原则 24 条且全部有专属元数据', principles.length === 24 && principles.every((s) => Object.prototype.hasOwnProperty.call(SKILL_META, s.name)))
+const nonEmpty = (m) => ['purpose', 'when', 'notWhen', 'inputs', 'outputs'].every((f) => String(m[f] || '').trim().length > 0) && Array.isArray(m.taskTypes) && m.taskTypes.length > 0 && Array.isArray(m.triggers) && m.triggers.length > 0
+const emptyFields = idx.filter((s) => !nonEmpty(skillMeta(s.name))).map((s) => s.name)
+check('元数据核心字段全部非空（60 技能）', emptyFields.length === 0, emptyFields.join(','))
+check('24 条原则 purpose/when 全量非空', principles.every((s) => SKILL_META[s.name].purpose.trim() && SKILL_META[s.name].when.trim()))
+// 通用多节点环检测
+const names = new Set(Object.keys(SKILL_META))
+const state = new Map(); let cyc = ''
+const dfs = (n, stack) => {
+  if (cyc) return
+  const st = state.get(n) || 0
+  if (st === 1) { cyc = [...stack.slice(stack.indexOf(n)), n].join('→'); return }
+  if (st === 2) return
+  state.set(n, 1)
+  for (const d of (SKILL_META[n].deps || [])) { if (!names.has(d)) { cyc = `${n}→缺失:${d}`; return } dfs(d, [...stack, n]) }
+  state.set(n, 2)
+}
+for (const n of names) dfs(n, [])
+check('元数据依赖存在且无多节点环', !cyc, cyc)
 check('任务类型 12 类且唯一', TASK_TYPES.length === 12 && new Set(TASK_TYPES.map((t) => t.type)).size === 12)
+check('路由技能都真实存在', TASK_TYPES.every((t) => t.skills.every((s) => idx.some((x) => x.name === s.split('/')[0]))))
 check('架构类工作流含 architect+arena', WORKFLOWS.architecture.join(' ').includes('architect') && WORKFLOWS.architecture.join(' ').includes('arena'))
 check('审查类工作流含 interrogate', WORKFLOWS.review.join(' ').includes('interrogate'))
 const arch = routeTask('设计一个模块架构并比较方案')
 check('routeTask 返回 workflow', arch.type === 'architecture' && Array.isArray(arch.workflow) && arch.workflow.length > 0)
-check('原则字段非空（抽查 3 条）', ['principle-fix-root-causes', 'principle-prove-it-works', 'principle-encode-lessons-in-structure'].every((k) => (SKILL_META[k]?.purpose || '').length > 0))
+check('correct 技能有专属元数据', Object.prototype.hasOwnProperty.call(SKILL_META, 'correct') && SKILL_META.correct.purpose.includes('纠正'))
 
 console.log(failed ? `FAILED ${failed}` : 'ALL PASS')
 process.exit(failed ? 1 : 0)
