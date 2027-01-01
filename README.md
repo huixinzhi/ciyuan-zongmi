@@ -206,7 +206,7 @@
 A：`ciyuan` 是「自己的」——作者想做一个属于自己的插件，构思完整后才动手；`zongmi` 就是字面意思的总秘：替你把关、拍板、干活的中心。
 
 **Q：装完怎么确认总秘已经生效？**
-A：看三处任意一处：输入框上方出现「总秘」胶囊（带任务进度，需要宿主有 dshGo 桥）；工具列表里有 `zongmi_status` 等 `zongmi_` 开头的工具；回复会先复述你的要求再动手，结尾带 5 条「延伸」。也可以直接发 `/zongmi` 看自检和状态总览。
+A：看三处任意一处：输入框上方出现「总秘」胶囊（带任务进度，需要宿主有 dshGo 桥）；工具列表里有 `zongmi_status` 等 `zongmi` 开头的工具；回复会先复述你的要求再动手，结尾带 5 条「延伸」。也可以直接发 `/zongmi` 看自检和状态总览。
 
 **Q：装完没变化，或者导入时被拒？**
 A：先重启（Maple Code 重启 App，DSH-Go 重启本机引擎）。DSH-Go 的「从本地导入」只认 `npm pack` 生成的 `.tgz`，不要选 zip 或其他压缩包。仍不行就发 `/zongmi doctor` 看自检摘要。
@@ -215,16 +215,16 @@ A：先重启（Maple Code 重启 App，DSH-Go 重启本机引擎）。DSH-Go �
 A：默认全授执行权和操作权：可逆、代价小的直接做；发布、删除、付款、公开等不可逆或对外生效的操作仍先问你。根级删除、格式化这类破坏性操作有内置硬红线，直接拦下，要单次放行得由你发 `/zongmi release redline:<id>`。
 
 **Q：怎么收回权限或拦住某类操作？**
-A：`/zongmi revoke` 收回执行权，`/zongmi revoke operate` 收回操作权，`/zongmi grant` 恢复；`/zongmi authority` 看当前权限。`/zongmi veto <关键词>|<原因>` 一票否决某类操作，命中的工具调用会被拦下。
+A：`/zongmi revoke` 把执行权与操作权一起收回（`/zongmi revoke exec` 只收回执行权，`/zongmi revoke operate` 只收回操作权），`/zongmi grant` 恢复全部；`/zongmi authority` 看当前权限。`/zongmi veto <关键词>|<原因>` 一票否决某类操作，命中的工具调用会被拦下。
 
 **Q：想彻底停用总秘怎么办？**
-A：总秘没有关闭命令（`/zongmi off` 无效）。到「设置 → 插件」里禁用或卸载 `ciyuan-zongmi` 即可。会话状态存在 `~/.dsh/ciyuan-zongmi/`，卸载后不会自动删除，要彻底清掉可手动删这个目录。
+A：总秘没有关闭命令（`/zongmi off` 无效）。到「设置 → 插件」里禁用或卸载 `ciyuan-zongmi` 即可。没有 dshGo 桥的宿主（电脑 DSH）状态存在 `~/.dsh/ciyuan-zongmi/`，卸载后不会自动删除，要彻底清掉可手动删这个目录；带 dshGo 桥的宿主（Maple Code、DSH-Go App）由宿主保存，卸载后是否保留按宿主行为。
 
 **Q：会话状态、记忆和偏好存在哪？重启会不会丢？**
 A：没有 dshGo 桥的宿主（例如电脑 DSH 桌面 / CLI）把状态存在 `~/.dsh/ciyuan-zongmi/`，重启不丢；带 dshGo 桥的宿主（Maple Code、DSH-Go App）由宿主保存。会话摘要、任务、记忆、偏好都在里面。
 
 **Q：会和已装的 dsh-master（总管）、dsh-advisor（顾问）或其他插件冲突吗？**
-A：不会。总秘不调用也不依赖它们，各走各的；工具名都带 `zongmi_` 前缀。装了 AgentTeams 时，复杂任务会提示用团队调度、先审后跑；没装就不提示。
+A：不会。总秘不调用也不依赖它们，各走各的；总秘工具以 `zongmi` 开头（如 `zongmi_status`），另有 `download_file`。装了 AgentTeams 时，复杂任务会提示用团队调度、先审后跑；没装就不提示。
 
 **Q：怎么更新、怎么卸载？**
 A：更新：下载新版本安装包，按安装步骤重新导入并重启；宿主提示已存在时，先禁用或卸载旧版再导入。卸载在「设置 → 插件」里操作。
