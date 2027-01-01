@@ -24,7 +24,7 @@
 
 ### 7.1.0-ciyuan.15：并入 6 个修复（红线引号漏拦 / 调度单漏动态插件 / 旧包误列 / 设置热读取 / 门禁计数不落盘 / 复核单 DSH 写法）
 
-- **内置红线带引号漏拦（安全）**：`arguments` 是 JSON 文本，引号被转义成 `\"`；`matchRedline` 同时匹配原文与反转义文本，并把 `rm -rf "/"` 这类引号包围根目录的写法也纳入（`["'`]?\/`）
+- **内置红线带引号漏拦（安全）**：`arguments` 是 JSON 文本，引号被转义成 `\"`；`matchRedline` 同时匹配原文与反转义文本，并且允许根目录被引号包围（`rm -rf "/"` 这类写法也拦）
 - **`zongmi_orchestrate` 动态发现的插件不出现在调度单**：`formatOrchestration` 把 `extras` 里未在目录中的包也列进顺序
 - **旧包 dsh-zongmi 被当已装插件列出**：`probePackages()` 跳过同源旧包
 - **设置热读取在没 inject settings 时永远失效**：`liveConfig()` 先用 `ctx.get('settings')`（cordis 免 inject 读取），再回退 `ctx.settings` / config
