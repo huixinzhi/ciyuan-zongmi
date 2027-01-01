@@ -214,3 +214,38 @@ test('100k 阈值在延伸处额外提醒，阈值可配置', async t => {
   assert.doesNotMatch(tip2, /达到 120\.0k|100\.0k/)
   tokens = 105000
 })
+
+test('内嵌提问引导与 AgentTeams 衔接', async t => {
+  const storage = new Map(), h = host(t, storage)
+  await h.call('zongmi_brief', { goal: '先登记' })
+  await h.event('user/message', { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '帮我弄一下' }] })
+  const d = await h.step(1, '帮我弄一下', 'next')
+  const tip = d.messages.find(m => m.source?.kind === 'ciyuan-zongmi-reminder')?.content?.[0]?.text || ''
+  assert.match(tip, /zongmi_clarify/)
+  assert.match(tip, /需求不清/)
+
+  const ask = await h.call('zongmi_clarify', { action: 'ask', raw: '帮我弄一下' })
+  assert.match(ask, /需求确认/)
+  assert.match(ask, /ask_user_question/)
+  assert.match(ask, /\[full\]/)
+  const ans = await h.call('zongmi_clarify', { action: 'answer', answers: { goal: 'full', deliverable: 'code', constraints: 'local', acceptance: 'test', notes: 'none' } })
+  assert.match(ans, /任务说明已确认/)
+  assert.match(ans, /测试通过并且能直接用/)
+  await tick(20)
+  assert.equal(storage.get('isolated-teststate').clarify.confirmed, true)
+
+  const brief = await h.call('zongmi_brief', { tasks: ['任务甲', '任务乙'] })
+  assert.match(brief, /已确认任务说明/)
+  assert.match(brief, /agent_teams_create/)
+  await tick(20)
+  const st = storage.get('isolated-teststate')
+  assert.match(st.decision.goal, /帮我弄一下/)
+  assert.match(st.decision.acceptance, /测试通过并且能直接用/)
+
+  const orch = await h.call('zongmi_orchestrate', { task: '用多代理团队并行分工' })
+  assert.match(orch, /@nanmicoder\/dsh-agent-teams/)
+  assert.match(orch, /先审后跑/)
+  const orch2 = await h.call('zongmi_orchestrate', { task: '需求模糊先问清楚' })
+  assert.match(orch2, /dsh-help-me-to-ask/)
+  assert.match(orch2, /zongmi_clarify/)
+})

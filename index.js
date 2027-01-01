@@ -15,13 +15,14 @@ import {
 import { PLUGIN_CATALOG, matchCatalog, formatOrchestration } from './lib/catalog.mjs'
 import { registerDownload } from './lib/dl/register.mjs'
 import { measureContext, compactFeedback, needsCompaction, compactFault } from './lib/context.mjs'
+import { buildClarify, applyClarify, clarifySummary } from './lib/clarify.mjs'
 
 export const name = 'ciyuan-zongmi'
 export const inject = ['tools', 'systemPrompt']
 
 const PLUGIN_VERSION = (() => { try { return JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version || '' } catch { return '' } })()
 const NS = 'ciyuan-zongmi'
-const BUILD_TAG = 'cap-c7'
+const BUILD_TAG = 'cap-c8'
 const TURN_STEP_CAP = 8
 const PANEL_ID = 'ciyuan-zongmi'
 const PACKAGES_DIR = '/root/.maple-plugins/packages'
@@ -182,6 +183,7 @@ const SKILL_TEXT = [
   '- zongmi_tradeoff：权衡台（多方案打分，给推荐与改选条件）。',
   '- zongmi_reframe：升维（真正要的 / 杠杆点 / 十倍版 / 先停掉什么）。',
   '- zongmi_understand：读懂用户（复述 + 没说清的点 + 2-3 个可能意思）。',
+  '- zongmi_clarify：内嵌提问引导（action=ask 生成目标/交付物/范围/验收/注意问题与任务说明草稿；action=answer 写入回答并确认；show/skip）；确认后 zongmi_brief 自动采用任务说明。',
   '- zongmi_foresee：用户下一步推演（接下来可能的行为/操作、原因、苗头信号、提前准备；只是推测，可 adopt 落成预测）。',
   '- zongmi_context：上下文压缩管理（status / compact 存摘要 / search 检索 / recall / clear）。',
   '- zongmi_export：导出通用总秘提示词（跨软件粘贴）。',
@@ -415,7 +417,7 @@ export function apply(ctx, config) {
       predictions: [], nextPred: 1,
       reviews: [], nextReview: 1, lastReviewAt: '', lastReviewTurn: 0,
       releasedRedlines: [], events: [], decisions: [], reading: null,
-      ctxStats: null, contextBrief: null, compactResult: null,
+      ctxStats: null, contextBrief: null, compactResult: null, clarify: null,
       grant: { exec: true, operate: true, at: nowIso() },
       lastUserText: '', pendingUserText: '',
       stats: { guardDenied: 0, overrides: 0, briefs: 0, toolCalls: 0, toolErrors: 0 },
@@ -542,6 +544,25 @@ export function apply(ctx, config) {
         brief: clip(raw.contextBrief.brief, 450),
         savedFrom: raw.contextBrief.savedFrom && typeof raw.contextBrief.savedFrom === 'object'
           ? { msgs: num(raw.contextBrief.savedFrom.msgs, 0), tokens: num(raw.contextBrief.savedFrom.tokens, 0) } : null,
+      }
+    }
+    if (raw.clarify && typeof raw.clarify === 'object') {
+      const c = raw.clarify
+      out.clarify = {
+        at: typeof c.at === 'string' ? c.at : '', raw: clip(c.raw || '', 400),
+        confirmed: c.confirmed === true, skipped: c.skipped === true,
+        questions: Array.isArray(c.questions) ? c.questions.slice(0, 6).map((q) => ({
+          id: clip(q?.id || '', 20), question: clip(q?.question || '', 120),
+          options: Array.isArray(q?.options) ? q.options.slice(0, 5).map((o) => ({
+            key: clip(o?.key || '', 20), label: clip(o?.label || '', 80), desc: clip(o?.desc || '', 120),
+          })) : [],
+        })) : [],
+        answers: c.answers && typeof c.answers === 'object' ? c.answers : null,
+        brief: c.brief && typeof c.brief === 'object' ? {
+          goal: clip(c.brief.goal || '', 160), deliverable: clip(c.brief.deliverable || '', 120),
+          constraints: clip(c.brief.constraints || '', 120), acceptance: clip(c.brief.acceptance || '', 120),
+          avoid: clip(c.brief.avoid || '', 120), assumptions: clip(c.brief.assumptions || '', 160),
+        } : null,
       }
     }
     out.lastUserText = clip(raw.lastUserText || '', LIMITS.userText)
@@ -927,7 +948,17 @@ export function apply(ctx, config) {
           } catch {}
           try {
             const ri = readIntent(s.lastUserText || '')
-            if (ri.vague) parts.push(`用户这次说得简略（「${clip(s.lastUserText, 24)}」）：先一句话复述「你要的是${ri.guess.replace(/^你要我/, '我')}，对吗？」，再动手`)
+            if (ri.vague) {
+              parts.push(`用户这次说得简略（「${clip(s.lastUserText, 24)}」）：先一句话复述「你要的是${ri.guess.replace(/^你要我/, '我')}，对吗？」，再动手`)
+              const cl = s.clarify
+              if (!cl?.confirmed && !cl?.skipped) parts.push('需求不清：先调用 zongmi_clarify 生成需求确认问题（最多 5 个，带推断选项），用 ask_user_question 或 dsh-ui 选择题卡片问用户；用户回答后 zongmi_clarify(action="answer", answers={...}) 确认任务说明，再 zongmi_brief 开工；确认前别动手')
+            }
+            if (s.clarify?.confirmed) parts.push('已确认任务说明：' + clip(clarifySummary(s.clarify), 120))
+            if (pluginInstalled('@nanmicoder/dsh-agent-teams')) {
+              const wantTeam = /team|agent.?teams|多代理|多智能体|并行|分队|分工|团队/i.test(s.lastUserText || '')
+              if (openTasks.length >= 3 || wantTeam) parts.push('复杂任务可用 AgentTeams：调用 agent_teams_create({goal, plan:{members,tasks}, approval:"required"}) 把 zongmi 任务清单映射成成员+依赖 DAG；本轮只出计划并结束等用户批准，不能同轮 approve；批准后成员执行，最后 zongmi_task/zongmi_review 验收')
+            }
+            if (pluginInstalled('dsh-help-me-to-ask')) parts.push('外部「提问引导」已装：若它已让用户确认任务说明，直接写进 zongmi_brief 的 goal/acceptance/intent，别重复问；未确认时优先走内嵌 zongmi_clarify')
           } catch {}
           if (activeVetoes.length) parts.push(`拦下 ${activeVetoes.length} 个操作（${activeVetoes.slice(-2).map((v) => v.id).join('、')}）`)
           if (lastReview?.verdict === 'reject') parts.push('复核被打回：先整改再 zongmi_review(record) 复验')
@@ -1152,6 +1183,7 @@ export function apply(ctx, config) {
         if (fz.length) lines.push('- 用户接下来可能：' + fz.map((x) => x.action).join('；'))
       } catch {}
     }
+    if (s.clarify) lines.push(`- 需求确认：${clarifySummary(s.clarify)}`)
     try {
       const cs = s.ctxStats
       if (cs && !cs.stale) lines.push(`- 上下文：${cs.msgs || 0} 条消息 / ≈${fmtTokens(cs.tokens || 0)} tokens`)
@@ -1581,16 +1613,17 @@ export function apply(ctx, config) {
       execute: async (args = {}, exec) => {
         const { sid, s } = await withSession(exec, { register: true })
         if (!s) throw new Error('当前没有会话 ID，无法登记开工')
-        const goal = clip(args?.goal, LIMITS.goal) || clip(s.lastUserText || '', LIMITS.goal)
+        const cl = s.clarify?.confirmed ? s.clarify.brief : null
+        const goal = clip(args?.goal, LIMITS.goal) || clip(cl?.goal || s.lastUserText || '', LIMITS.goal)
         if (!goal) throw new Error('goal 不能为空：请写用户目标或原话（也读不到你上一条消息，手动传 goal）')
         const cfg = liveConfig()
-        const intent = clip(args?.intent, LIMITS.intent) || `把「${clip(goal, 80)}」做完、做对，结果能直接用`
+        const intent = clip(args?.intent, LIMITS.intent) || (cl ? `按已确认任务说明：${clip(cl.goal, 80)}` : `把「${clip(goal, 80)}」做完、做对，结果能直接用`)
         const decisionText = clip(args?.decision, LIMITS.decision) || clip(suggestDecision(goal), LIMITS.decision)
-        const acceptance = clip(args?.acceptance, LIMITS.acceptance) || '对照用户原话逐条核对，实测/回读通过，交付物能直接用'
+        const acceptance = clip(args?.acceptance, LIMITS.acceptance) || clip(cl?.acceptance, LIMITS.acceptance) || '对照用户原话逐条核对，实测/回读通过，交付物能直接用'
         const optionsList = Array.isArray(args?.options) && args.options.length ? args.options : (() => { try { return suggestOptions(goal) } catch { return [] } })()
         let policy = { level: 'A', label: '总秘直接拍板', rule: '' }
         try { policy = decidePolicy(goal, cfg.autonomy) } catch {}
-        const forbidden = clipList(args?.forbidden, 12, 40)
+        const forbidden = args?.forbidden !== undefined ? clipList(args.forbidden, 12, 40) : clipList(cl?.avoid || [], 12, 40)
         const plugins = clipList(args?.plugins, 8, LIMITS.plugin)
 
         let reading = null
@@ -1665,6 +1698,7 @@ export function apply(ctx, config) {
           out.push(`我理解你要的：${reading.raw} → ${reading.guess}`)
           if (reading.vague) out.push(`⚠ 你这句话说得比较宽（${reading.missing || '范围可大可小'}）：回复开头先一句话复述「你要的是…，对吗？」，再给 2-3 个可能意思让用户挑：` + reading.choices.map((c, i) => `${i + 1}. ${c}`).join('  '))
         }
+        if (cl) out.push('已确认任务说明：' + clip(clarifySummary({ confirmed: true, brief: cl }), 200))
         out.push('我的判断：' + intent)
         out.push(`拍板（${policy.label}）：${decisionText}`)
         out.push('权限：' + authLine(s, cfg))
@@ -1683,6 +1717,12 @@ export function apply(ctx, config) {
         }
         if (createdVetoes.length) out.push('已拦：' + createdVetoes.map((v) => `${v.id}（${v.kind}）${v.reason}`).join('；'))
         if (plugins.length) out.push('要衔接：' + plugins.join('、'))
+        try {
+          if (pluginInstalled('@nanmicoder/dsh-agent-teams') && createdTasks.length >= 2) {
+            out.push(`团队协作：${createdTasks.length} 件任务可调用 agent_teams_create（approval="required"）排成成员 + 依赖 DAG（${createdTasks.map((t) => t.id).join('、')}），先给用户审核，批准后再执行`)
+          }
+          if (pluginInstalled('dsh-help-me-to-ask')) out.push('提问引导：已内嵌 zongmi_clarify；外部插件若已确认任务说明，直接采用，避免重复问')
+        } catch {}
         if (catalogHits.length) out.push('可用插件：' + catalogHits.map((x) => `${x.name}（${x.title}）`).join(' / ') + ' — 需要调度单用 zongmi_orchestrate')
         out.push('—— 方案已定，偏离先 zongmi_decide；总秘已获执行权与操作权，直接动手做完。交付前 zongmi_review → zongmi_close。')
         return out.join('\n')
@@ -1978,6 +2018,19 @@ export function apply(ctx, config) {
   } catch (e) { log(`注册 zongmi_predict 失败：${e?.message ?? e}`) }
 
   // ---------------------------------------------------------------- 工具 8：zongmi_orchestrate
+  function pluginInstalled(pkgName) {
+    try {
+      const home = process.env.DSH_HOME || join(homedir(), '.dsh')
+      for (const profileName of ['web', 'desktop']) {
+        let manifest
+        try { manifest = JSON.parse(readFileSync(join(home, 'profiles', profileName, 'package.json'), 'utf8')) } catch { continue }
+        if (manifest?.dependencies?.[pkgName]) return true
+        const bundles = manifest?.dsh?.profile?.bundles
+        if (Array.isArray(bundles) && bundles.includes(pkgName)) return true
+      }
+    } catch {}
+    return false
+  }
   function probePackages() {
     if (probe.dynamicPackages && Date.now() - (probe.packagesAt || 0) < 60000) return probe.dynamicPackages
     probe.packagesAt = Date.now()
@@ -2260,6 +2313,69 @@ export function apply(ctx, config) {
     })
     probe.tools++
   } catch (e) { log(`注册 zongmi_understand 失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 工具 15b：zongmi_clarify（内嵌提问引导）
+  try {
+    ctx.tools.register({
+      name: 'zongmi_clarify',
+      description: '总秘·需求确认（内嵌提问引导）：action=ask 生成目标/交付物/范围/验收/注意等关键问题（带推断选项）与任务说明草稿；action=answer 写入用户回答并确认任务说明；action=show 查看；action=skip 跳过。确认后 zongmi_brief 自动采用这份任务说明。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['ask', 'answer', 'show', 'skip'], description: '默认 ask' },
+          raw: { type: 'string', description: 'ask 用：用户原话（缺省用最近一条用户消息）' },
+          answers: { type: 'object', additionalProperties: true, description: 'answer 用：按问题 id 的回答，如 {goal:"full", acceptance:"test"}，也可传 free 文本' },
+        },
+        additionalProperties: false,
+      },
+      output: TOOL_OUTPUT,
+      timeoutMs: 10000,
+      execute: async (args = {}, exec) => {
+        const { sid, s } = await withSession(exec, { register: true })
+        if (!s) throw new Error('当前没有会话 ID，无法做需求确认')
+        const action = ['ask', 'answer', 'show', 'skip'].includes(args?.action) ? args.action : 'ask'
+        if (action === 'ask') {
+          const raw = clip(args?.raw, LIMITS.userText) || clip(s.lastUserText || '', LIMITS.userText)
+          let vague = false
+          try { vague = readIntent(raw).vague } catch {}
+          const cl = buildClarify(raw, { vague })
+          s.clarify = cl
+          saveState(sid)
+          const lines = ['【总秘·需求确认】先问清再动手（内嵌提问引导）']
+          lines.push('我理解你要的：' + (raw ? `「${clip(raw, 80)}」` : '（还没记录原话，请把用户的话传 raw）'))
+          cl.questions.forEach((q, i) => {
+            lines.push(`${i + 1}. ${q.question}`)
+            q.options.forEach((o, j) => lines.push(`   ${String.fromCharCode(65 + j)}. ${o.label}${o.desc ? '（' + o.desc + '）' : ''}  [${o.key}]`))
+          })
+          lines.push('下一步：用 ask_user_question（或 dsh-ui 选择题卡片）把上面问题给用户选，最多 5 个；用户答完后调用 zongmi_clarify(action="answer", answers={goal:..., answer...}) 确认任务说明，再 zongmi_brief 开工。用户不想回答就用 action="skip"。确认前不要动手。')
+          return lines.join('\n')
+        }
+        if (action === 'skip') {
+          if (!s.clarify) s.clarify = buildClarify(s.lastUserText || '')
+          s.clarify.skipped = true
+          saveState(sid)
+          return '【总秘·需求确认】已跳过；直接按原话 zongmi_brief 开工（拿不准仍可先问一句）。'
+        }
+        if (action === 'show') {
+          return '【总秘·需求确认】' + (s.clarify ? clarifySummary(s.clarify) : '还没有需求确认记录。用 zongmi_clarify(action="ask") 生成。')
+        }
+        if (!s.clarify?.questions?.length) s.clarify = buildClarify(clip(args?.raw, LIMITS.userText) || s.lastUserText || '')
+        applyClarify(s.clarify, args?.answers && typeof args.answers === 'object' ? args.answers : {})
+        saveState(sid)
+        const b = s.clarify.brief
+        const lines = ['【总秘·需求确认】任务说明已确认，zongmi_brief 会自动采用：']
+        lines.push('目标：' + b.goal)
+        if (b.deliverable) lines.push('交付物：' + b.deliverable)
+        if (b.constraints) lines.push('范围限制：' + b.constraints)
+        if (b.acceptance) lines.push('验收标准：' + b.acceptance)
+        if (b.avoid) lines.push('不碰：' + b.avoid)
+        if (b.assumptions) lines.push('注意：' + b.assumptions)
+        lines.push('下一步：调用 zongmi_brief（不用再传 goal/acceptance，会自动带上任务说明）再开工。')
+        return lines.join('\n')
+      },
+    })
+    probe.tools++
+  } catch (e) { log(`注册 zongmi_clarify 失败：${e?.message ?? e}`) }
 
   // ---------------------------------------------------------------- 工具 16：zongmi_export
   try {

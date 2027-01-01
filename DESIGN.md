@@ -250,3 +250,10 @@
 - 压缩按钮统一返回 `/compact` 指令；压缩开始/结束事件驱动忙状态，防止重复点击。
 - `/compact` 完成后按「第 N 次」记录并重新测量占用；事件后 250ms 再测一次，覆盖 surface 尚未替换完的时序。
 - `warnTokens`（默认 100000）达到时，pre-step 要求在结尾延伸中额外提醒 `/compact`。
+
+
+### 7.7.0-ciyuan.3 · cap-c8：内嵌提问引导与 AgentTeams 衔接
+
+- `lib/clarify.mjs`：需求确认问题生成与回答归并；`zongmi_clarify` 维护会话状态并落盘。
+- `zongmi_brief` 自动采用已确认任务说明的 goal / acceptance / avoid；pre-step 对模糊需求提示走内嵌确认流程。
+- 目录新增 `dsh-help-me-to-ask` 与 `@nanmicoder/dsh-agent-teams`；复杂任务提示 `agent_teams_create(approval="required")` 先审后跑，任务验收仍走总秘。
