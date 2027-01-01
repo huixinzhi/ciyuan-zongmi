@@ -10,18 +10,18 @@ import { homedir } from 'node:os'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import {
-  suggestPredictions, matchRedline, REDLINES, REDLINE_TOOLS, matchDangerWord,
+  suggestPredictions, REDLINES, REDLINE_TOOLS, matchDangerWord,
   suggestDecision, suggestOptions, planExtension, decidePolicy,
   readIntent, premortem, scoreTradeoff, reframeGoal, adapterContent, foreseeNext,
 } from './lib/playbook.mjs'
 import { PLUGIN_CATALOG, matchCatalog, formatOrchestration } from './lib/catalog.mjs'
 import { registerDownload } from './lib/dl/register.mjs'
-import { measureContext, compactFeedback, needsCompaction, compactFault, shouldWarnContext, nextContextWarn } from './lib/context.mjs'
+import { measureContext, compactFeedback, needsCompaction, compactFault, nextContextWarn } from './lib/context.mjs'
 import { buildClarify, applyClarify, clarifySummary } from './lib/clarify.mjs'
-import { AGENT_TOOLS, shouldDispatch, buildAgentPlan, formatAgentPlan, formatAgentList, formatCapability, CAPABILITY_TAG } from './lib/agents.mjs'
+import { shouldDispatch, buildAgentPlan, formatAgentPlan, formatAgentList, formatCapability, CAPABILITY_TAG } from './lib/agents.mjs'
 import { predictStats, preStepPredictHints, closePredictGaps, closePredictLine, canJudge } from './lib/predict.mjs'
 import {
-  SHOU_SHU_ITEMS, shouShuText, shouShuRedline, shouShuBlockLine,
+  shouShuText, shouShuRedline, shouShuBlockLine,
   detectIntentVeto, intentVetoHit, panShuText, reviewConvergence, reviewLine, closeReplay, xiaoShuText,
 } from './lib/shu.mjs'
 import { createShuAccess } from './lib/shu-io.mjs'
@@ -283,7 +283,6 @@ const sidOf = (exec) => {
     return exec?.sessionId || exec?.agent?.session?.id || exec?.agent?.sessionId || exec?.scope?.sessionId || exec?.parent?.sessionId || ''
   } catch { return '' }
 }
-const isSubExec = (exec) => { try { return Boolean(exec?.parent || exec?.agent?.parent) } catch { return false } }
 const argText = (args) => { try { const s = JSON.stringify(args ?? {}); return typeof s === 'string' ? s : null } catch { return null } }
 
 function auditSecurity(entry) {
@@ -2933,7 +2932,7 @@ export function apply(ctx, config) {
     if (existsSync(staticScript)) {
       let out = ''
       try {
-        out = execFileSync(process.execPath, ['scripts/test-static.mjs'], { cwd: root, encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] })
+        out = execFileSync(process.execPath, ['scripts/verify-static.mjs'], { cwd: root, encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] })
       } catch (e) { out = String(e?.stdout || '') + String(e?.stderr || '') }
       const m = /STATIC:\s*(\d+)\s*pass\s*\/\s*(\d+)\s*fail/.exec(out)
       lines.push(`静态检查：${m ? `${m[1]} 通过 / ${m[2]} 失败` : '未得到结果'}`)
