@@ -44,6 +44,14 @@
 
 ## 版本记录
 
+### 8.0.0-ciyuan.13：P0 工程体系（S1–S5）
+
+- S1 技能路由：lib/skill-router.mjs（12 类任务 + 技能元数据）；zongmi_skill(route=) 只返回任务类型与建议技能名；zongmi_brief 输出技能路由与阶段模板；pstackHint 走路由。
+- S2 复核追踪：zongmi_review brief 生成任务单编号 B#；record 记录 briefId/subject/materials/fixNote/finalAccept；收敛复核按任务单范围（历史缺证任务不再拦新复核）。
+- S3 Agent 规范：8 角色（新增 architect）+ input/output/scope/acceptance；派遣单描述带输入/输出/验收；依赖环检测。
+- S4 任务阶段：phase/dependsOn/acceptance；状态转移校验；brief 带阶段模板；close 检查依赖未完成。
+- S5 顾问/总管：zongmi_brief(mode="advisor") 只给建议不建任务不改方案；默认执行模式不变。
+
 ### 8.0.0-ciyuan.12：并入 pstack
 
 - pstack/skills 60 个技能（含 24 条 principle-*）原文、agents、LICENSE、UPSTREAM 入仓；lib/pstack.mjs 索引/搜索/读取/原则提示；zongmi_skill 工具；pre-step 每轮注入 pstackHint。
