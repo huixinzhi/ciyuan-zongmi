@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import { pstackIndex, pstackSearch, pstackRead, pstackHint } from '../lib/pstack.mjs'
 
-test('pstack 索引含核心技能与原则', () => {
+test('pstack 索引：60 个技能、24 条原则、核心技能齐全', () => {
   const idx = pstackIndex()
-  assert.ok(idx.length >= 60, `index size ${idx.length}`)
+  assert.equal(idx.length, 60)
+  assert.equal(idx.filter((s) => s.name.startsWith('principle-')).length, 24)
   for (const n of ['poteto-mode', 'principle-laziness-protocol', 'principle-prove-it-works', 'no-prose', 'tdd', 'unslop', 'technical-writing']) {
     assert.ok(idx.some((s) => s.name === n), n)
   }
@@ -20,6 +22,8 @@ test('pstackRead 读取 SKILL.md 与 playbook 子文件', () => {
 test('pstackRead 拒绝目录穿越与未知名称', () => {
   assert.equal(pstackRead('../../etc/passwd'), null)
   assert.equal(pstackRead('../package.json'), null)
+  assert.equal(pstackRead('poteto-mode/../../etc/passwd'), null)
+  assert.equal(pstackRead('poteto-mode/../../../package.json'), null)
   assert.equal(pstackRead('不存在的技能'), null)
   assert.equal(pstackRead(''), null)
 })
@@ -36,4 +40,13 @@ test('pstackHint 返回常驻原则并按任务补充相关技能', () => {
   assert.match(h, /fix-root-causes/)
   assert.match(h, /tdd/)
   assert.match(h, /zongmi_skill/)
+  assert.ok(!h.includes('…）'))
+})
+
+test('接线：index.js 注册 zongmi_skill、pre-step 注入、package files 含 pstack', () => {
+  const s = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  assert.match(s, /name: 'zongmi_skill'/)
+  assert.match(s, /parts\.push\(pstackHint\(/)
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.ok(pkg.files.includes('pstack'))
 })

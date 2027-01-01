@@ -1,0 +1,29 @@
+// 验证 pstack 已完整并入总秘：技能清单、库函数、接线、安装脚本。
+import { readFileSync, readdirSync, existsSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { pstackIndex, pstackSearch, pstackRead, pstackHint } from '../lib/pstack.mjs'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+let failed = 0
+const check = (name, cond, extra = '') => { console.log(`${cond ? 'PASS' : 'FAIL'} | ${name}${extra ? ' | ' + extra : ''}`); if (!cond) failed++ }
+
+const idx = pstackIndex()
+check('技能索引 60 个', idx.length === 60, String(idx.length))
+const principles = idx.filter((s) => s.name.startsWith('principle-'))
+check('原则 24 条', principles.length === 24, String(principles.length))
+check('核心技能存在', ['poteto-mode', 'tdd', 'unslop', 'no-prose', 'technical-writing'].every((n) => idx.some((s) => s.name === n)))
+check('每个技能都有 SKILL.md', idx.every((s) => existsSync(join(ROOT, 'pstack', 'skills', s.name, 'SKILL.md'))))
+check('poteto-mode playbook 22 个', readdirSync(join(ROOT, 'pstack', 'skills', 'poteto-mode', 'playbooks')).filter((f) => f.endsWith('.md')).length === 22)
+check('读取 SKILL.md', /Laziness/i.test(pstackRead('principle-laziness-protocol')?.text || ''))
+check('读取 playbook', (pstackRead('poteto-mode/playbooks/bug-fix')?.lines || 0) > 5)
+check('目录穿越被拒', pstackRead('poteto-mode/../../etc/passwd') === null && pstackRead('../package.json') === null)
+check('搜索命中', pstackSearch('deletion refactoring').some((s) => s.name.includes('laziness')))
+check('pstackHint 带常驻原则', pstackHint('修复 bug 加测试').includes('principle-laziness-protocol'))
+const indexSrc = readFileSync(join(ROOT, 'index.js'), 'utf8')
+check('zongmi_skill 已注册', indexSrc.includes("name: 'zongmi_skill'"))
+check('pre-step 注入 pstackHint', /parts\.push\(pstackHint\(/.test(indexSrc))
+check('package files 含 pstack', (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).files || []).includes('pstack'))
+for (const f of ['install.sh', 'install-dsh.sh', 'install-dsh.ps1']) check(`${f} 拷贝 pstack`, readFileSync(join(ROOT, f), 'utf8').includes('pstack'))
+console.log(failed ? `FAILED ${failed}` : 'ALL PASS')
+process.exit(failed ? 1 : 0)

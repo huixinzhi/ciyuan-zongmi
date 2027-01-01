@@ -40,7 +40,7 @@
 | 调度 | 调度插件、按需派 AgentTeams、下载 | `zongmi_orchestrate`、`zongmi_agents`、`download_file` |
 | 工程技能 | pstack 60 个技能 + 24 条原则；常驻原则，查全文 | `zongmi_skill` |
 
-共 23 个工具；`zongmi_status`（状态总览）与 `zongmi`（自检）未列入上表。内置 pstack 60 个技能与 24 条原则（MIT，来源见 `pstack/UPSTREAM.md`），每轮提醒自动带常驻原则，全文用 `zongmi_skill` 取。
+共 23 个工具；`zongmi_status`（状态总览）与 `zongmi`（自检）未列入上表。内置 pstack 60 个技能（含 24 条原则）（MIT，来源见 `pstack/UPSTREAM.md`），每轮提醒自动带常驻原则，全文用 `zongmi_skill` 取。
 
 ## 常用命令
 
@@ -104,7 +104,7 @@ npm pack
 
 `DESIGN.md`（维护者：结构与设计原则）· `CONTRIBUTING.md`（贡献与 issue）· `PORTABLE.md`（通用提示词）· `adapters/`（各 AI 软件接入位置）· `install.sh` / `install-dsh.*` / `README-电脑端.md`（安装脚本与电脑端说明）· `index.js` / `lib/`（插件本体）· `pstack/`（pstack 60 个技能原文、agents、上游说明）· `test/`（自测用例）
 
-手动安装：运行 `install.sh` 拷贝文件后，把 `plugin-entry.json` 的条目合并进 `plugins.json`（完整步骤见 git 历史）。常见问题与版本记录见 git 历史。8.0.0-ciyuan.11 并入「枢」四器官（守枢/判枢/敛枢/校枢）与收敛复核；现共 56 项测试全过。
+手动安装：运行 `install.sh` 拷贝文件后，把 `plugin-entry.json` 的条目合并进 `plugins.json`（完整步骤见 git 历史）。常见问题与版本记录见 git 历史。8.0.0-ciyuan.12 并入 pstack 60 个技能（含 24 条原则）：pstack/ 原文 + lib/pstack.mjs + zongmi_skill 工具 + 每轮提醒注入；现共 57 项测试全过。
 
 ---
 

@@ -21,6 +21,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/*.mjs",
+    "verify:pstack": "node scripts/verify-pstack.mjs",
     "check": "node --check index.js && node --check lib/*.mjs"
   },
   "main": "index.js",

@@ -38,7 +38,7 @@
 
 | | Maple Code（手机） | DSH 桌面（电脑） |
 |---|---|---|
-| 22 个工具 | ✓ | ✓ |
+| 23 个工具 | ✓ | ✓ |
 | 开工门禁 / 否决 / 红线 / 权限 | ✓ | ✓ |
 | `/zongmi` 命令 | ✓ | ✓ |
 | 胶囊 + 指挥台面板 | ✓（dshGo 界面件） | —（DSH 没有这套界面件，其余全部可用） |
@@ -47,5 +47,5 @@
 ## 装不上时
 
 - 进 DSH 里看插件列表有没有 `ciyuan-zongmi`；没有的话把目录放到 `$DSH_HOME/plugins/ciyuan-zongmi` 并在配置里 `insert`。
-- 看 DSH 日志里有没有 `[ciyuan-zongmi] 已加载（工具 22 个…）` 这行。
+- 看 DSH 日志里有没有 `[ciyuan-zongmi] 已加载（工具 23 个…）` 这行。
 - 在会话里敲 `/zongmi` 直接看自检 + 状态总览（`/zongmi doctor` 只来自检摘要，也可用）。

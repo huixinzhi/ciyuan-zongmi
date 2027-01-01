@@ -2256,7 +2256,7 @@ export function apply(ctx, config) {
   // ---------------------------------------------------------------- 工具 8b：zongmi_skill（pstack 技能库）
   registerTool({
       name: 'zongmi_skill',
-      description: 'pstack 工程技能库（60 个技能 + 24 条原则，随总秘内置）：无参列技能索引；query 关键词搜索；name 取技能或 playbook 全文（如 poteto-mode、tdd、principle-laziness-protocol、poteto-mode/playbooks/bug-fix）。任务型开工前先查相应技能，按原则行事。',
+      description: 'pstack 工程技能库（60 个技能，含 24 条原则，随总秘内置）：无参列技能索引；query 关键词搜索；name 取技能或 playbook 全文（如 poteto-mode、tdd、principle-laziness-protocol、poteto-mode/playbooks/bug-fix）。任务型开工前先查相应技能，按原则行事。',
       parameters: {
         type: 'object',
         properties: {

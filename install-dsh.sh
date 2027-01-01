@@ -12,6 +12,8 @@ mkdir -p "$DEST"
 cp "$HERE/index.js" "$HERE/package.json" "$HERE/cordis.patch.yml" "$HERE/README.md" "$HERE/LICENSE" "$DEST/"
 rm -rf "$DEST/lib"
 cp -R "$HERE/lib" "$DEST/lib"
+rm -rf "$DEST/pstack"
+cp -R "$HERE/pstack" "$DEST/pstack"
 
 echo "[2/3] 把插件挂到 DSH（如果装了 dsh 命令）"
 if command -v dsh >/dev/null 2>&1; then

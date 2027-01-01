@@ -13,6 +13,8 @@ foreach ($f in @("index.js", "package.json", "cordis.patch.yml", "README.md", "L
 }
 if (Test-Path (Join-Path $dest "lib")) { Remove-Item -Recurse -Force (Join-Path $dest "lib") }
 Copy-Item -Recurse -Force (Join-Path $here "lib") (Join-Path $dest "lib")
+if (Test-Path (Join-Path $dest "pstack")) { Remove-Item -Recurse -Force (Join-Path $dest "pstack") }
+Copy-Item -Recurse -Force (Join-Path $here "pstack") (Join-Path $dest "pstack")
 
 Write-Host "[2/3] 把插件挂到 DSH（如果装了 dsh 命令）"
 $dsh = Get-Command dsh -ErrorAction SilentlyContinue

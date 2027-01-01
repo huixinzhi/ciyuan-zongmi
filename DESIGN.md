@@ -30,7 +30,7 @@
 
 测试：`node --test test/*.mjs`；目前 `test/` 下是行为测试（agents 与 progress）。改了提示词话术后要人工回读 `ROLE_PROMPT` 与实现是否一致，测试断言不一定覆盖话术。
 
-## 工具（20 个 zongmi_* + download_file；download_file 需宿主 jobs 服务）
+## 工具（22 个 zongmi_* + download_file，共 23 个；download_file 需宿主 jobs 服务）
 
 - 开工：`zongmi_brief`（自动补全理解/判断/拍板/任务/做完的标准/可能踩的坑/延伸）、`zongmi_status`、`zongmi`（自检）
 - 决策：`zongmi_decide`、`zongmi_veto`（soft/hard + 内置红线 + guard）
@@ -39,9 +39,15 @@
 - 能力件：`zongmi_tradeoff`（权衡打分）、`zongmi_reframe`（升维）、`zongmi_understand`（读懂用户）、`zongmi_foresee`（用户下一步推演）、`zongmi_context`（上下文压缩/检索）
 - 提问：`zongmi_clarify`（内嵌提问引导；确认的任务说明会被 `zongmi_brief` 采用）
 - 其他：`zongmi_orchestrate`（插件调度）、`zongmi_memory`、`zongmi_profile`、`zongmi_export`、`zongmi_close`
+- 工程技能：`zongmi_skill`（pstack 60 个技能索引/搜索/读取，含 24 条原则）
 - 下载：`download_file`（后台并行分段/断点续传/SHA-256；依赖宿主 jobs 服务，没有就不注册）
 
 ## 版本记录
+
+### 8.0.0-ciyuan.12：并入 pstack
+
+- pstack/skills 60 个技能（含 24 条 principle-*）原文、agents、LICENSE、UPSTREAM 入仓；lib/pstack.mjs 索引/搜索/读取/原则提示；zongmi_skill 工具；pre-step 每轮注入 pstackHint。
+- 移除 pstack 自带测试脚本（Node 会误跑 TS 测试）；新增 scripts/verify-pstack.mjs 与 test/pstack.test.mjs 覆盖同一保障。
 
 ### 8.0.0-ciyuan.11：枢四器官与收敛复核
 
@@ -62,7 +68,7 @@
 
 ## 设计原则
 
-1. **少而精**：从 32 个工具砍到 22 个，去掉多余的（契约/回测/质询/欠账/经验库/健康分/能力分/战报/盯梢/复盘等）与重复入口。
+1. **少而精**：从 32 个工具砍到 23 个，去掉多余的（契约/回测/质询/欠账/经验库/健康分/能力分/战报/盯梢/复盘等）与重复入口。
 2. **说人话**：提示词、面板、胶囊、返回文案全部大白话，不出现内部词。
 3. **能力优先**：先读懂（复述 + 可能意思）、先想坑（验尸）、多方案打分（权衡）、往上问一层（升维）。
 4. **权限可收可放**：默认执行权 + 操作权全授；用户随时可 `/zongmi revoke` 收回，收回后 guard 真拦；不依赖旧总管/旧顾问，它们开着也不冲突。
