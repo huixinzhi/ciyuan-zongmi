@@ -40,6 +40,7 @@
 | 怕做错事 | 根级删除、格式化这类危险命令直接拦；可按关键词禁掉某类操作；授权随时能收回 |
 | 交付靠不靠谱 | 出复核任务单交给第二个模型，再记录结论；任务验收只认实际产物 |
 | 不放心进度 | 每轮结尾 5 条「延伸」：下一步、还能加什么、可能踩的坑，以及你现在可能想做什么 |
+| 判断靠不靠谱 | 预测记下、到点对答案，输出命中率与跨会话校准；未验证的 premortem 预测在结项前提醒 |
 | 上下文越来越长 | 到 70k tokens 自动压缩；到 300k 额外提醒；面板有 /compact 按钮 |
 | 活多人少 | 装了 AgentTeams 时，按任务量给派遣单（3-4 件 2 人、每 4 件 +1 人、封顶 7），先看计划、下一轮批准才执行 |
 
@@ -138,8 +139,8 @@
 | `zongmi_veto` | 拦操作 / 解除拦操作 |
 | `zongmi_task` | 任务清单与验收（只凭实际产物） |
 | `zongmi_review` | 交独立第二模型复核 |
-| `zongmi_predict` | 记预测，事后对答案 |
-| `zongmi_premortem` | 事前验尸 |
+| `zongmi_predict` | 记预测、事后对答案；输出本会话命中率与跨会话校准 |
+| `zongmi_premortem` | 事前验尸；可落成预测并到点提醒验证 |
 | `zongmi_tradeoff` | 多方案打分 |
 | `zongmi_reframe` | 升维 |
 | `zongmi_understand` | 读懂你的话 |
@@ -287,6 +288,23 @@ A：能。把 `PORTABLE.md` 的通用提示词贴过去，或按 `adapters/` 里
 
 ## 版本记录
 
+### 8.0.0-ciyuan.10
+
+- 预测校准加固：新增 `lib/predict.mjs`（统计 / premortem 检查点 / 结项行纯函数）与 `test/predict-check.test.mjs`（3 项，共 27 项测试全过）。
+- 终态预测禁止重复 hit/miss（不再重复累加 `predictCalib`）；读跨会话校准前先等保存队列。
+
+### 8.0.0-ciyuan.9
+
+- premortem 活检查点：每轮 pre-step 提醒未验证的事前验尸预测；`zongmi_close` 输出预测未验证数、已判定命中率，未验证的 premortem 预测计入交付缺口。
+
+### 8.0.0-ciyuan.8
+
+- 预测校准：`zongmi_predict` 的 `list` / `hit` / `miss` 输出本会话命中率与待验证数；每次判定累加全局 `predictCalib`，跨会话显示累计校准。
+
+### 8.0.0-ciyuan.7
+
+- 本地摘要文案统一为「已保存 N 字，未压缩历史」，对齐测试断言。
+
 ### 8.0.0-ciyuan.6
 
 - Maple Code 宿主不再 inject / 探测缺失的 jobs、compaction、agents 服务（宿主会记「Unsupported injected services」告警）；DSH 宿主行为不变。
@@ -378,7 +396,8 @@ npm pack
 | `adapters/` | 各 AI 软件的接入位置 |
 | `install.sh` | Maple Code 一键拷贝脚本 |
 | `install-dsh.sh` / `install-dsh.ps1` / `README-电脑端.md` | DSH 电脑端安装脚本与说明 |
-| `index.js` / `lib/` | 插件本体 |
+| `index.js` / `lib/` | 插件本体（`lib/predict.mjs` 是预测校准与 premortem 检查点纯函数） |
+| `test/` | 自测用例（`node --test test/*.mjs`） |
 
 ---
 
