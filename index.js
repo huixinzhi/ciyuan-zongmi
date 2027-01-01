@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；7.5.2-ciyuan.1）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；7.7.0-ciyuan.1）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -14,13 +14,14 @@ import {
 } from './lib/playbook.mjs'
 import { PLUGIN_CATALOG, matchCatalog, formatOrchestration } from './lib/catalog.mjs'
 import { registerDownload } from './lib/dl/register.mjs'
+import { measureContext, compactFeedback, needsCompaction, compactFault } from './lib/context.mjs'
 
 export const name = 'ciyuan-zongmi'
 export const inject = ['tools', 'systemPrompt']
 
 const PLUGIN_VERSION = (() => { try { return JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version || '' } catch { return '' } })()
 const NS = 'ciyuan-zongmi'
-const BUILD_TAG = 'cap-c5'
+const BUILD_TAG = 'cap-c6'
 const TURN_STEP_CAP = 8
 const PANEL_ID = 'ciyuan-zongmi'
 const PACKAGES_DIR = '/root/.maple-plugins/packages'
@@ -329,6 +330,21 @@ export function apply(ctx, config) {
   let agentsSvc = null
   const compactTries = new Map()
   const compactInflight = new Set()
+  const recentAgents = new Map()
+  const optional = (host, key) => { try { return host?.get?.(key) } catch { return undefined } }
+  function rememberAgent(agent) {
+    const sid = agent?.session?.id
+    if (!sid || typeof agent !== 'object') return
+    recentAgents.set(sid, new WeakRef(agent))
+    if (recentAgents.size > 128) recentAgents.delete(recentAgents.keys().next().value)
+  }
+  function compactTarget(sid, direct) {
+    let agent = direct
+    try { agent ??= (optional(ctx, 'agents') || agentsSvc)?.get?.(sid) } catch {}
+    agent ??= recentAgents.get(sid)?.deref()
+    if (!sid || (agent?.session?.id ?? agent?.id) !== sid) return {}
+    return { agent, engine: optional(agent.ctx, 'compaction') || optional(ctx, 'compaction') || compactionSvc }
+  }
   const recordParent = (sink) => {
     try {
       const sess = sink?.session || sink
@@ -391,13 +407,13 @@ export function apply(ctx, config) {
       v: 2, _loaded: true, createdAt: nowIso(), bootstrapped: false, gateHits: 0,
       turns: 0, lastTurnAt: 0,
       decision: null, amends: 0,
-      tasks: [], nextTask: 1,
+      tasks: [], nextTask: 1, batchStart: 1, reviewStart: 1,
       memory: [], nextMemory: 1,
       vetoes: [], nextVeto: 1,
       predictions: [], nextPred: 1,
       reviews: [], nextReview: 1, lastReviewAt: '', lastReviewTurn: 0,
       releasedRedlines: [], events: [], decisions: [], reading: null,
-      ctxStats: null, contextBrief: null,
+      ctxStats: null, contextBrief: null, compactResult: null,
       grant: { exec: true, operate: true, at: nowIso() },
       lastUserText: '', pendingUserText: '',
       stats: { guardDenied: 0, overrides: 0, briefs: 0, toolCalls: 0, toolErrors: 0 },
@@ -431,11 +447,13 @@ export function apply(ctx, config) {
       if (!t || typeof t !== 'object' || typeof t.id !== 'string' || typeof t.title !== 'string') return null
       return {
         id: t.id, title: clip(t.title, LIMITS.title), detail: clip(t.detail || '', LIMITS.detail),
+        placeholder: t.placeholder === true,
         assignee: clip(t.assignee || '', LIMITS.assignee), state: STATES.includes(t.state) ? t.state : 'todo',
         note: clip(t.note || '', LIMITS.note), createdAt: t.createdAt || nowIso(), updatedAt: t.updatedAt || nowIso(),
       }
     }).filter(Boolean).slice(-MAX_TASKS)
     out.nextTask = Math.max(num(raw.nextTask, 1), out.tasks.reduce((n, t) => Math.max(n, parseInt(String(t.id).replace(/^\D+/, ''), 10) || 0), 0) + 1)
+    out.batchStart = Math.max(1, Math.min(num(raw.batchStart, 1), out.nextTask))
     out.memory = (Array.isArray(raw.memory) ? raw.memory : []).map((m) => {
       if (!m || typeof m !== 'object' || typeof m.id !== 'string' || typeof m.text !== 'string') return null
       return { id: m.id, at: m.at || nowIso(), text: clip(m.text, LIMITS.memory), tags: clipList(m.tags, 5, LIMITS.tag) }
@@ -473,6 +491,7 @@ export function apply(ctx, config) {
       }
     }).filter(Boolean).slice(-MAX_REVIEWS)
     out.nextReview = Math.max(num(raw.nextReview, 1), out.reviews.reduce((n, r) => Math.max(n, parseInt(String(r.id).replace(/^\D+/, ''), 10) || 0), 0) + 1)
+    out.reviewStart = Math.max(1, Math.min(num(raw.reviewStart, 1), out.nextReview))
     out.lastReviewAt = typeof raw.lastReviewAt === 'string' ? raw.lastReviewAt : ''
     out.lastReviewTurn = num(raw.lastReviewTurn, 0)
     out.releasedRedlines = clipList(raw.releasedRedlines, 20, 40)
@@ -504,12 +523,19 @@ export function apply(ctx, config) {
     if (raw.ctxStats && typeof raw.ctxStats === 'object') {
       out.ctxStats = {
         msgs: num(raw.ctxStats.msgs, 0), tokens: num(raw.ctxStats.tokens, 0), chars: num(raw.ctxStats.chars, 0),
+        stale: raw.ctxStats.stale === true, window: num(raw.ctxStats.window, 0),
         toolMsgs: num(raw.ctxStats.toolMsgs, 0), at: typeof raw.ctxStats.at === 'string' ? raw.ctxStats.at : '',
       }
+    }
+    if (raw.compactResult?.at && typeof raw.compactResult.text === 'string') {
+      out.compactResult = { at: clip(raw.compactResult.at, 32), text: clip(raw.compactResult.text, 160),
+        kind: clip(raw.compactResult.kind, 20), pendingMeasure: raw.compactResult.pendingMeasure === true,
+        msgs: num(raw.compactResult.msgs, 0), tokens: num(raw.compactResult.tokens, 0) }
     }
     if (raw.contextBrief && typeof raw.contextBrief === 'object' && typeof raw.contextBrief.brief === 'string') {
       out.contextBrief = {
         at: typeof raw.contextBrief.at === 'string' ? raw.contextBrief.at : '',
+        auto: raw.contextBrief.auto === true, autoCount: num(raw.contextBrief.autoCount, 0),
         brief: clip(raw.contextBrief.brief, 450),
         savedFrom: raw.contextBrief.savedFrom && typeof raw.contextBrief.savedFrom === 'object'
           ? { msgs: num(raw.contextBrief.savedFrom.msgs, 0), tokens: num(raw.contextBrief.savedFrom.tokens, 0) } : null,
@@ -583,14 +609,15 @@ export function apply(ctx, config) {
     if (!s) return Promise.resolve()
     shrinkState(s)
     let snap
-    try { snap = JSON.parse(JSON.stringify({ ...s, _loaded: undefined, pendingUserText: '' })) } catch { snap = null }
+    try { snap = JSON.parse(JSON.stringify({ ...s, _loaded: undefined, pendingUserText: '', liveTurn: undefined, compactBusy: undefined })) } catch { snap = null }
     if (!snap) return Promise.resolve()
     saveChain = saveChain.then(async () => {
       try {
         const scope = getScope(sid)
         if (scope) await scope.set('state', snap)
-        else { const st = getStorage(); if (st?.set) await st.set('zongmi:s:' + sid, snap) }
-      } catch (e) { log(`保存会话状态失败：${e?.message ?? e}`) }
+        else { const st = getStorage(); if (!st?.set) return false; await st.set('zongmi:s:' + sid, snap) }
+        return true
+      } catch (e) { log(`保存会话状态失败：${e?.message ?? e}`); return false }
     }).catch(() => {})
     notify()
     pokeFeeds(sid)
@@ -770,9 +797,10 @@ export function apply(ctx, config) {
             const label = toolLabelZh(exec?.name)
             s.liveTurn.tools = (s.liveTurn.tools || 0) + 1
             s.liveTurn.lastTool = label
-            s.liveTurn.lastDone = label
-            s.liveTurn.phase = 'done'
-            s.liveTurn.history = [...(s.liveTurn.history || []), `第 ${s.liveTurn.step || 1} 步：完成 ${label}`].slice(-8)
+            if (!result?.isError) s.liveTurn.lastDone = label
+            s.liveTurn.phase = result?.isError ? 'failed' : 'done'
+            s.liveTurn.history = [...(s.liveTurn.history || []), `第 ${s.liveTurn.step || 1} 步：${result?.isError ? '失败' : '完成'} ${label}`].slice(-8)
+            notify()
           }
         } catch {}
         try {
@@ -789,6 +817,41 @@ export function apply(ctx, config) {
     probe.resultHook = true
   } catch {}
 
+  // 只使用本次已接收的用户消息。宿主先发 pre-step，再把同一条消息写入 session/event。
+  function recordRequest(s, text, id) {
+    const raw = clip(text, LIMITS.userText)
+    if (!raw) return
+    const turn = s.liveTurn
+    const key = id ? `id:${id}` : `text:${raw}`
+    if (turn?.seenRequests?.includes(key)) return
+    if (turn) turn.seenRequests = [...(turn.seenRequests || []), key].slice(-24)
+    s.lastUserText = raw
+    s.pendingUserText = ''
+    if (raw.startsWith('/') || /^(继续|继续执行|好的?|嗯|ok|测试|再试|谢谢|收到)[。！!\s]*$/i.test(raw)) return
+    const open = openTasks(s)
+    const extra = /^(?:然后|另外|还要|再加|再做|再帮|追加|新增|补充|顺便|顺带|同时|还有)/.test(raw)
+    if ((open.length && !extra) || (raw.length < 4 && !extra && !/^(?:做|写|改|修|查|测|建|发|打包|上传|导出|生成|整理|检查)/.test(raw))) return
+    const title = '执行：' + clip(raw, 40)
+    if (open.some(t => t.title === title)) return
+    if (!open.length && s.tasks.length) {
+      s.reading = null
+      if (s.decision?.status === 'active') {
+        snapshotDecision(s, 'new-request')
+        s.decision = { ...s.decision, at: nowIso(), goal: raw, text: title, intent: '', acceptance: '', source: 'auto-task' }
+      }
+    }
+    const t = addTask(s, { title, detail: '本轮用户要求（自动登记）' })
+    t.placeholder = true
+    if (turn) turn.placeholders = [...(turn.placeholders || []), t.id]
+  }
+  function collectRequests(s, messages, legacy = false) {
+    const users = messages.filter(m => m?.role === 'user' && m.source?.kind === 'user')
+    const pending = s.pendingUserText
+    s.pendingUserText = ''
+    if (!users.length && legacy && pending) recordRequest(s, pending)
+    for (const m of users) recordRequest(s, textOfContent(m.content), m.id)
+  }
+
   // ---------------------------------------------------------------- 每轮提醒（agent/pre-step）
   try {
     ctx.on('agent/pre-step', async (payload, next) => {
@@ -797,6 +860,7 @@ export function apply(ctx, config) {
         if (decision?.kind !== 'enter' || !Array.isArray(decision.messages)) return decision
         const sid = payload?.agent?.session?.id ?? payload?.agent?.id
         if (typeof sid !== 'string' || !sid) return decision
+        rememberAgent(payload.agent)
         if (payload?.step !== 1) {
           const st0 = cache.get(sid)
           const stepNum = Number(payload.step) || 1
@@ -809,6 +873,8 @@ export function apply(ctx, config) {
               }
               st0.liveTurn.phase = 'thinking'
             }
+            collectRequests(st0, decision.messages)
+            notify()
           }
           const alert = !!(st0 && (st0.langAlert || st0.langForce))
           if (st0) st0.langAlert = false
@@ -827,16 +893,12 @@ export function apply(ctx, config) {
         probe.preStepCalls++
         await ready
         const s = await loadSession(sid)
-        try { s.liveTurn = { startedAt: s.liveTurn?.startedAt || Date.now(), step: 1, tools: s.liveTurn?.tools || 0, lastTool: s.liveTurn?.lastTool || '', lastDone: s.liveTurn?.lastDone || '', phase: 'thinking', history: [...(s.liveTurn?.history || []), '第 1 步：理解需求并制定动作'].slice(-8) } } catch {}
-        try {
-          const openAuto = s.tasks.filter((t) => t.state !== 'done')
-          const utAuto = String(s.lastUserText || s.pendingUserText || '').trim()
-          if (!openAuto.length && utAuto && utAuto.length >= 4 && s.turnAutoTaskText !== utAuto && !/^(继续|继续执行|好的|好|嗯|ok|测试|再试)$/i.test(utAuto)) {
-            const tAuto = addTask(s, { title: '执行：' + clip(utAuto, 40), detail: '本轮用户要求（自动登记）' })
-            s.turnAutoTaskText = utAuto
-            pushEvent(s, 'task', `自动登记本轮任务 ${tAuto.id}`)
-          }
-        } catch {}
+        refreshContext(sid, s, payload.agent?.session, payload.agent)
+        s.liveTurn ??= { startedAt: Date.now(), tools: 0, history: [] }
+        s.liveTurn.step = 1
+        s.liveTurn.phase = 'thinking'
+        s.liveTurn.history = [...s.liveTurn.history, '第 1 步：理解需求并制定动作'].slice(-8)
+        collectRequests(s, decision.messages, !Array.isArray(payload.messages))
         let text = ''
         if (!s.bootstrapped) {
           text = GATE_MSG
@@ -844,7 +906,7 @@ export function apply(ctx, config) {
         } else {
           const openTasks = s.tasks.filter((t) => t.state !== 'done')
           const activeVetoes = s.vetoes.filter((v) => v.status === 'active')
-          const lastReview = s.reviews[s.reviews.length - 1]
+          const lastReview = currentReview(s)
           const parts = []
           parts.push('本轮规矩：开头复述用户要什么 → 先给判断再动手 → 结尾 5 条延伸（前 3 条延伸 + 后 2 条推演）')
           try {
@@ -870,12 +932,9 @@ export function apply(ctx, config) {
           try {
             const cs = s.ctxStats
             if (cs && cs.msgs > 0) {
-              if (cs.tokens >= 40000 || cs.msgs >= 60) {
-                // 自动压缩：不等模型调工具、不问用户，直接生成/更新摘要
+              if (needsCompaction(s)) {
                 maybeAutoCompact(s)
-                parts.push(`上下文约 ${fmtTokens(cs.tokens)} tokens / ${cs.msgs} 条：已自动压缩成要点摘要（无需询问用户，直接参考摘要继续，可 zongmi_context search 查旧内容）`)
-              } else if (cs.msgs >= 30) {
-                parts.push(`上下文 ${cs.msgs} 条 / 约 ${fmtTokens(cs.tokens)} tokens（到阈值会自动压缩，不用问用户）`)
+                if (s.contextBrief?.brief) parts.push(`已生成本地摘要（${s.contextBrief.brief.length} 字），不等于已压缩历史`)
               }
             }
           } catch {}
@@ -912,24 +971,10 @@ export function apply(ctx, config) {
           const sid = input?.scope?.sessionId || input?.sessionId || ''
           if (!sid || !text.trim()) return undefined
           mainSessions.add(sid)
-          const s = cache.get(sid)
-          if (s && s._loaded) {
-            s.lastUserText = clip(text, LIMITS.userText)
-            s.pendingUserText = clip(text, LIMITS.userText)
-            s.liveTurn = { startedAt: Date.now(), step: 0, tools: 0, lastTool: '', lastDone: '', phase: 'queued', history: ['收到新请求'] }
-            bumpTurn(s)
-            saveState(sid)
-          } else {
-            setTimeout(() => {
-              loadSession(sid).then((st) => {
-                st.lastUserText = clip(text, LIMITS.userText)
-                st.pendingUserText = clip(text, LIMITS.userText)
-                st.liveTurn = { startedAt: Date.now(), step: 0, tools: 0, lastTool: '', lastDone: '', phase: 'queued', history: ['收到新请求'] }
-                bumpTurn(st)
-                saveState(sid)
-              }).catch(() => {})
-            }, 0)
-          }
+          const s = await loadSession(sid)
+          s.pendingUserText = clip(text, LIMITS.userText)
+          // 发送前只缓存候选文本，不重开计时或登记尚未发送的草稿。
+          notify()
           const danger = matchDangerWord(text)
           if (danger) return { allow: true, confirmPrompt: `总秘提醒：消息含「${danger}」这类不可逆操作措辞，确认要执行吗？` }
           return undefined
@@ -948,20 +993,36 @@ export function apply(ctx, config) {
         recordParent(session)
         const et = event?.type
         const statsSid = session?.id || event?.data?.sessionId
+        if (statsSid && et === 'compaction/end') {
+          const own = compactInflight.has(statsSid)
+          const st = await loadSession(statsSid)
+          const measured = refreshContext(statsSid, st, session)
+          // 由本插件发起时，必须等 compactNow 完成持久化才能报告结果。
+          if (!own && !compactInflight.has(statsSid)) {
+            if (!measured) st.ctxStats = { ...st.ctxStats, stale: true }
+            const failed = !!event.data?.error
+            setCompactResult(st, failed ? 'failed' : 'success', failed ? '宿主压缩失败，请检查会话' : '宿主已压缩历史')
+            await saveState(statsSid)
+          }
+          return
+        }
+        if (et === 'user/message' && event.data?.source?.kind === 'compact-checkpoint') return
         if (et === 'turn/end') {
           try {
             const tsid = session?.id || statsSid
             if (tsid) {
               await ready
               const stEnd = await loadSession(tsid)
+              refreshContext(tsid, stEnd, session)
               if (stEnd && stEnd.liveTurn) {
                 stEnd.lastTurn = { ms: Math.max(0, Date.now() - (stEnd.liveTurn.startedAt || Date.now())), steps: stEnd.liveTurn.step || 1, tools: stEnd.liveTurn.tools || 0, at: nowIso() }
                 stEnd.liveTurn = null
+                stEnd.pendingUserText = ''
                 saveState(tsid)
               }
-              if (stEnd) {
+              if (needsCompaction(stEnd)) {
                 try {
-                  const timer = setTimeout(() => { void maybeNativeCompact(tsid, stEnd) }, 1500)
+                  const timer = setTimeout(() => { void maybeNativeCompact(tsid, stEnd).catch(() => {}) }, 1500)
                   timer.unref?.()
                 } catch {}
               }
@@ -980,9 +1041,11 @@ export function apply(ctx, config) {
           }
           await ready
           const s0 = await loadSession(statsSid)
-          if (s0) {
+          if (s0 && ctxMeter.get(statsSid) === meter) {
             if (!meter.inited) {
               meter.chars = Number(s0.ctxStats?.chars) || 0
+              meter.startChars = meter.chars
+              meter.startTokens = Number(s0.ctxStats?.tokens) || 0
               meter.msgs = Number(s0.ctxStats?.msgs) || 0
               meter.toolMsgs = Number(s0.ctxStats?.toolMsgs) || 0
               meter.inited = true
@@ -994,7 +1057,8 @@ export function apply(ctx, config) {
             meter.chars += raw.length + 24
             meter.msgs += 1
             if (et === 'tool/result') meter.toolMsgs += 1
-            s0.ctxStats = { msgs: meter.msgs, chars: meter.chars, tokens: Math.round(meter.chars / 2.5), toolMsgs: meter.toolMsgs, at: nowIso() }
+            const tokens = meter.startTokens + Math.round((meter.chars - meter.startChars) / 2.5)
+            s0.ctxStats = { ...s0.ctxStats, msgs: meter.msgs, chars: meter.chars, tokens, toolMsgs: meter.toolMsgs, at: nowIso() }
             if (et === 'assistant/message') {
               try {
                 const content = Array.isArray(msg?.content) ? msg.content : []
@@ -1019,9 +1083,8 @@ export function apply(ctx, config) {
         mainSessions.add(sid)
         await ready
         const s = await loadSession(sid)
-        s.lastUserText = clip(text, LIMITS.userText)
-        s.pendingUserText = clip(text, LIMITS.userText)
         if (!s.liveTurn) s.liveTurn = { startedAt: Date.now(), step: 0, tools: 0, lastTool: '', lastDone: '', phase: 'queued', history: ['收到新请求'] }
+        recordRequest(s, text, data.id)
         bumpTurn(s)
         saveState(sid)
       } catch {}
@@ -1039,12 +1102,12 @@ export function apply(ctx, config) {
     const lines = ['## 本会话总秘状态（实时）']
     lines.push(`- 定下的方案：${decisionLine(s)}`)
     lines.push(`- 权限：${authLine(s, cfg)}`)
-    const done = s.tasks.filter((t) => t.state === 'done').length
+    const { done, total } = progressOf(s)
     const open = s.tasks.filter((t) => t.state !== 'done')
-    if (s.tasks.length) lines.push(`- 任务：做完 ${done}/${s.tasks.length}` + (open.length ? `｜没做完：${open.slice(-4).map((t) => `${t.id} ${STATE_LABEL[t.state]} ${clip(t.title, 24)}`).join('；')}` : ''))
+    if (total) lines.push(`- 任务：做完 ${done}/${total}` + (open.length ? `｜没做完：${open.slice(-4).map((t) => `${t.id} ${STATE_LABEL[t.state]} ${clip(t.title, 24)}`).join('；')}` : ''))
     const activeVetoes = s.vetoes.filter((v) => v.status === 'active')
     if (activeVetoes.length) lines.push(`- 拦下的操作：${activeVetoes.slice(-3).map((v) => `${v.id}（${v.kind === 'hard' ? '硬' : '软'}）${clip(v.reason, 24)}`).join('；')}`)
-    const lastReview = s.reviews[s.reviews.length - 1]
+    const lastReview = currentReview(s)
     if (lastReview) lines.push(`- 最近复核：${lastReview.verdict === 'reject' ? '被打回' : lastReview.verdict === 'pass' ? '通过' : '有条件通过'}（${fmtTime(lastReview.at)}）`)
     if (s.lastUserText) {
       lines.push(`- 用户最近原话：${clip(s.lastUserText, 90)}`)
@@ -1055,7 +1118,8 @@ export function apply(ctx, config) {
     }
     try {
       const cs = s.ctxStats
-      if (cs) lines.push(`- 上下文：${cs.msgs || 0} 条消息 / ≈${fmtTokens(cs.tokens || 0)} tokens${(cs.tokens || 0) >= 40000 ? '（偏大，建议 zongmi_context compact）' : ''}`)
+      if (cs && !cs.stale) lines.push(`- 上下文：${cs.msgs || 0} 条消息 / ≈${fmtTokens(cs.tokens || 0)} tokens`)
+      if (s.compactResult || s.compactBusy) lines.push('- 最近压缩：' + compactFeedback(s))
       if (s.contextBrief?.brief) lines.push(`- 已存上下文摘要：${clip(s.contextBrief.brief, 420)}`)
     } catch {}
     if (cfg.reviewEverySteps > 0 && s.turns > 0 && s.turns % cfg.reviewEverySteps === 0) {
@@ -1067,7 +1131,7 @@ export function apply(ctx, config) {
     if (!profile.prefs.length) return ''
     return '## 用户偏好（跨会话，照着做）\n' + profile.prefs.slice(-8).map((p) => `- ${p.text}`).join('\n')
   }
-  try { ctx.on('agent/created', (payload) => { try { recordParent(payload?.agent?.session ?? payload?.session) } catch {} }) } catch {}
+  try { ctx.on('agent/created', (payload) => { try { rememberAgent(payload?.agent); recordParent(payload?.agent?.session ?? payload?.session) } catch {} }) } catch {}
   try {
     ctx.effect(() => ctx.systemPrompt.section({
       name: 'dsh_zongmi_role',
@@ -1123,10 +1187,10 @@ export function apply(ctx, config) {
       if (open.length) parts.push('任务未完成 ' + open.length + ' 件：' + open.slice(-2).map((t) => `${t.id} ${clip(t.title, 22)}`).join('；'))
       else if ((s?.tasks || []).length) parts.push('任务全部完成')
       if ((s?.tasks || []).some((t) => t.state === 'review')) parts.push('待验收任务')
-      const lr = s?.reviews?.[s.reviews.length - 1]
+      const lr = currentReview(s)
       if (lr?.verdict === 'reject') parts.push('复核被打回')
       if ((s?.vetoes || []).some((v) => v.status === 'active')) parts.push('拦下操作')
-      if ((s?.ctxStats?.tokens || 0) >= 40000) parts.push('上下文偏大')
+      if (needsCompaction(s) && !s.contextBrief?.brief && !s.compactResult) parts.push('上下文偏大')
       return parts.join(' ')
     } catch { return '' }
   }
@@ -1142,10 +1206,10 @@ export function apply(ctx, config) {
       const openT = (s?.tasks || []).filter((t) => t.state !== 'done')
       if (openT.length) parts.push('未完成：' + openT.slice(-4).map((t) => `${t.id} ${clip(t.title, 22)}`).join('；'))
       if (s?.decision?.acceptance) parts.push('验收：' + clip(s.decision.acceptance, 60))
-      if (s?.reviews?.length) parts.push('复核：' + s.reviews[s.reviews.length - 1].verdict)
+      if (currentReview(s)) parts.push('复核：' + currentReview(s).verdict)
       const activeV = (s?.vetoes || []).filter((v) => v.status === 'active')
       if (activeV.length) parts.push('有效否决：' + activeV.map((v) => v.id).join('、'))
-      const evs = (s?.events || []).slice(-2)
+      const evs = (s?.events || []).filter(e => e.kind !== 'context').slice(-2)
       if (evs.length) parts.push('近期：' + evs.map((e) => clip(e.text, 24)).join('；'))
       const mems = (s?.memory || []).slice(-2)
       if (mems.length) parts.push('记忆：' + mems.map((m) => clip(m.text, 28)).join('；'))
@@ -1158,7 +1222,7 @@ export function apply(ctx, config) {
     try {
       const cs = s?.ctxStats
       if (!cs || !cs.msgs) return false
-      if (!(cs.tokens >= 40000 || cs.msgs >= 60)) return false
+      if (!needsCompaction(s)) return false
       const prevBrief = s.contextBrief?.brief || ''
       const brief = autoContextBrief(s)
       if (brief && brief !== prevBrief) {
@@ -1170,35 +1234,71 @@ export function apply(ctx, config) {
     } catch { return false }
   }
 
+  function refreshContext(sid, s, session, agent) {
+    if (!s || session?.id !== sid) return false
+    const scoped = agent || compactTarget(sid).agent
+    const stats = measureContext(session, optional(scoped?.ctx, 'tokenMeter') || optional(ctx, 'tokenMeter'))
+    if (!stats) return false
+    s.ctxStats = stats
+    if (s.compactResult?.pendingMeasure) {
+      Object.assign(s.compactResult, { pendingMeasure: false, msgs: stats.msgs, tokens: stats.tokens })
+    }
+    ctxMeter.delete(sid)
+    return true
+  }
+  function setCompactResult(s, kind, text) {
+    const stats = s.ctxStats?.stale ? null : s.ctxStats
+    s.compactResult = { at: nowIso(), kind, text, pendingMeasure: !stats && kind === 'success', msgs: stats?.msgs || 0, tokens: stats?.tokens || 0 }
+    pushEvent(s, 'context', text)
+  }
+  function setBrief(s, brief) {
+    s.contextBrief = { at: nowIso(), brief, auto: false, autoCount: s.contextBrief?.autoCount || 0,
+      savedFrom: s.ctxStats ? { msgs: s.ctxStats.msgs, tokens: s.ctxStats.tokens } : null }
+  }
   async function maybeNativeCompact(sid, s, opts = {}) {
+    if (compactInflight.has(sid)) return '正在压缩，请勿重复点击'
+    if (!opts.force && (s.liveTurn || !needsCompaction(s) || Date.now() - (compactTries.get(sid) || 0) < 60000)) return
+    const { agent, engine } = compactTarget(sid, opts.agent)
+    compactTries.set(sid, Date.now())
+    compactInflight.add(sid)
+    s.compactBusy = true
+    notify()
     try {
-      if (!compactionSvc || !agentsSvc || typeof compactionSvc.compactNow !== 'function') return false
-      const cs = s?.ctxStats
-      if (!opts.force) {
-        if (!cs || !(cs.tokens >= 40000 || cs.msgs >= 60)) return false
-      }
-      if (compactInflight.has(sid)) return false
-      const last = compactTries.get(sid) || 0
-      if (!opts.force && Date.now() - last < 60 * 1000) return false
-      const agent = agentsSvc.get ? agentsSvc.get(sid) : undefined
-      if (!agent) return false
-      compactTries.set(sid, Date.now())
-      compactInflight.add(sid)
-      try {
-        const ac = new AbortController()
-        const res = await compactionSvc.compactNow(agent, ac.signal, 'zongmi-auto-' + randomUUID())
-        if (res) {
-          s.nativeCompactAt = nowIso()
-          s.nativeCompactSaved = { seqs: Array.isArray(res.shadowedSeqs) ? res.shadowedSeqs.length : 0, tokens: Number(res.shadowedTokenCount) || 0 }
-          pushEvent(s, 'context', `自动压缩会话上下文（遮罩 ${s.nativeCompactSaved.seqs} 条，约省 ${s.nativeCompactSaved.tokens} tokens）`)
-          try { s.ctxStats = { msgs: 0, chars: 0, tokens: 0, toolMsgs: 0, at: nowIso() } } catch {}
-          try { ctxMeter.delete(sid) } catch {}
-          try { saveState(sid) } catch {}
-          return true
+      const measuredBefore = refreshContext(sid, s, agent?.session, agent)
+      const before = measuredBefore ? s.ctxStats.tokens : null
+      if (!opts.force && !needsCompaction(s)) return
+      if (!agent || typeof engine?.compactNow !== 'function') {
+        if (!s.contextBrief?.brief || s.contextBrief.auto) setBrief(s, autoContextBrief(s))
+        setCompactResult(s, 'summary', '仅保留本地摘要，未压缩历史；请在会话空闲时试 /compact')
+      } else {
+        const timeout = AbortSignal.timeout(opts.force ? 55000 : 90000)
+        const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
+        signal.throwIfAborted()
+        const res = await engine.compactNow(agent, signal, opts.commandId)
+        if (res === null) {
+          setCompactResult(s, 'empty', '暂无可压缩的历史，原会话已保留')
+        } else if (Array.isArray(res?.shadowedSeqs) && res.shadowedSeqs.length) {
+          const measured = refreshContext(sid, s, agent.session, agent)
+          if (!measured) s.ctxStats = { ...s.ctxStats, stale: true }
+          const counts = measured && before !== null ? `，约 ${fmtTokens(before)} → ${fmtTokens(s.ctxStats.tokens)} tokens` : ''
+          setCompactResult(s, 'success', `已压缩历史 ${res.shadowedSeqs.length} 条${counts}`)
+        } else {
+          setCompactResult(s, 'failed', '宿主未确认压缩结果，请核对会话')
         }
-        return false
-      } catch { return false } finally { compactInflight.delete(sid) }
-    } catch { return false }
+      }
+    } catch (err) {
+      const measured = refreshContext(sid, s, agent?.session, agent)
+      if (!measured && ['persistence', 'commit'].includes(err?.code)) s.ctxStats = { ...s.ctxStats, stale: true }
+      setCompactResult(s, 'failed', compactFault(err))
+    } finally {
+      s.compactBusy = false
+      compactInflight.delete(sid)
+      notify()
+    }
+    const outcome = s.compactResult
+    const saved = await saveState(sid)
+    if (!saved) { outcome.text += '（记录未持久化）'; notify() }
+    return outcome.text + (s.ctxStats?.stale ? '，占用待重测' : '')
   }
 
   // 自动开工：模型没先调 brief 就动手时，guard 里同步补一张最小开工单，避免卡死
@@ -1254,6 +1354,11 @@ export function apply(ctx, config) {
   function addTask(s, { title, detail, assignee }) {
     const tTitle = clip(title, LIMITS.title)
     if (!tTitle) throw new Error('任务 title 不能为空')
+    // 自动登记、显式开工、直接加任务都从这里开始新批次，历史仍可查询。
+    if (s.tasks.length && !openTasks(s).length) {
+      s.batchStart = s.nextTask
+      s.reviewStart = s.nextReview
+    } else if (currentReview(s)?.verdict === 'pass') s.reviewStart = s.nextReview
     while (s.tasks.length >= MAX_TASKS) {
       const i = s.tasks.findIndex((t) => t.state === 'done')
       if (i >= 0) s.tasks.splice(i, 1)
@@ -1347,12 +1452,19 @@ export function apply(ctx, config) {
     } catch {}
   }
   function openTasks(s) { return (s?.tasks || []).filter((t) => t.state !== 'done') }
+  function currentTasks(s) {
+    return s.tasks.filter(t => t.state !== 'done' || Number(t.id.slice(1)) >= s.batchStart)
+  }
+  function currentReview(s) {
+    const last = s?.reviews?.at(-1)
+    return last && Number(last.id.slice(1)) >= s.reviewStart ? last : null
+  }
 
   function nextHint(s) {
     if (!s || !s._loaded) return '发一句话就开工'
     const active = (s.vetoes || []).filter((v) => v.status === 'active')
     if (active.length) return `先处理拦下的操作 ${active[0].id}：/zongmi release ${active[0].id} 或让总秘换做法`
-    const lr = (s.reviews || [])[s.reviews.length - 1]
+    const lr = currentReview(s)
     if (lr?.verdict === 'reject') return '复核被打回：整改后 zongmi_review(record) 复验'
     const open = (s.tasks || []).filter((t) => t.state !== 'done')
     if (open.length) return `接着做 ${open[0].id} ${clip(open[0].title, 24)}（${STATE_LABEL[open[0].state]}）`
@@ -1364,15 +1476,15 @@ export function apply(ctx, config) {
 
   function statusText(sid, s) {
     if (!s) return '【总秘状态】当前没有会话状态。'
-    const done = s.tasks.filter((t) => t.state === 'done').length
+    const { done, total } = progressOf(s)
     const open = openTasks(s)
     const activeVetoes = s.vetoes.filter((v) => v.status === 'active')
-    const lastReview = s.reviews[s.reviews.length - 1]
+    const lastReview = currentReview(s)
     const out = ['【总秘状态】' + (s.bootstrapped ? '已开工' : '在线（还没开工）') + `｜第 ${s.turns} 轮`]
     out.push('下一步：' + nextHint(s))
     out.push('定下的方案：' + decisionLine(s))
     out.push('权限：' + authLine(s))
-    if (s.tasks.length) out.push(`任务：做完 ${done}/${s.tasks.length}` + (open.length ? '｜没做完：' + open.slice(-6).map((t) => `${t.id} ${STATE_LABEL[t.state]} ${t.title}`).join('；') : '｜全部做完'))
+    if (total) out.push(`任务：做完 ${done}/${total}` + (open.length ? '｜没做完：' + open.slice(-6).map((t) => `${t.id} ${STATE_LABEL[t.state]} ${t.title}`).join('；') : '｜全部做完'))
     if (activeVetoes.length) out.push(`拦下的操作：${activeVetoes.length}（${activeVetoes.slice(-4).map((v) => `${v.id} ${clip(v.reason, 26)}`).join('；')}）`)
     out.push(`最近复核：${lastReview ? `${lastReview.id} ${lastReview.verdict} · ${clip(lastReview.summary, 50)}` : '还没复核'}`)
     if (s.lastUserText) out.push('用户最近原话：' + clip(s.lastUserText, 80))
@@ -1453,9 +1565,23 @@ export function apply(ctx, config) {
 
         const createdTasks = []
         const rawTasks = Array.isArray(args?.tasks) ? args.tasks.slice(0, 12) : []
+        const placeholders = currentTasks(s).filter(t => t.placeholder && t.state === 'todo' && !t.note && !t.assignee)
+        const names = rawTasks.map(t => clip(typeof t === 'string' ? t : t?.title, LIMITS.title)).filter(Boolean)
+        const bare = t => t.title.replace(/^执行：/, '')
         for (const t of rawTasks) {
-          const title = typeof t === 'string' ? t : t?.title
+          const title = clip(typeof t === 'string' ? t : t?.title, LIMITS.title)
           if (!title) continue
+          const existing = openTasks(s).find(item => !item.placeholder && item.title === title)
+          if (existing) { createdTasks.push(existing); continue }
+          // 优先匹配跨回合的同名自动项，不能按位置挪用上一轮尚未处理的任务。
+          const pending = placeholders.find(item => bare(item) === title || item.title === title)
+            || placeholders.find(item => s.liveTurn?.placeholders?.includes(item.id) && !names.includes(bare(item)) && !names.includes(item.title))
+          if (pending) {
+            Object.assign(pending, { title, detail: clip(t?.detail, LIMITS.detail), assignee: clip(t?.assignee, LIMITS.assignee), placeholder: false, updatedAt: nowIso() })
+            placeholders.splice(placeholders.indexOf(pending), 1)
+            createdTasks.push(pending)
+            continue
+          }
           try {
             createdTasks.push(addTask(s, {
               title, detail: typeof t === 'object' ? t?.detail : '', assignee: typeof t === 'object' ? t?.assignee : '',
@@ -1665,6 +1791,7 @@ export function apply(ctx, config) {
             t.title = title
           }
           if (args?.detail !== undefined) t.detail = clip(args.detail, LIMITS.detail)
+          t.placeholder = false
           t.updatedAt = nowIso()
           if (args?.state !== undefined) pushEvent(s, 'task', `${t.id} → ${STATE_LABEL[t.state]}`)
           saveState(sid)
@@ -1964,9 +2091,9 @@ export function apply(ctx, config) {
         if (!s) throw new Error('当前没有会话 ID，无法结项')
         saveState(sid)
         const open = openTasks(s)
-        const doneTasks = s.tasks.filter((t) => t.state === 'done')
+        const { done, total } = progressOf(s)
         const activeVetoes = s.vetoes.filter((v) => v.status === 'active')
-        const lastReview = s.reviews[s.reviews.length - 1]
+        const lastReview = currentReview(s)
         const gaps = []
         if (open.length) gaps.push(`还有 ${open.length} 件没做完：` + open.slice(0, 6).map((t) => `${t.id} ${STATE_LABEL[t.state]} ${t.title}`).join('；'))
         if (lastReview?.verdict === 'reject') gaps.push(`最近复核 ${lastReview.id} 被打回，还没复验：` + clip(lastReview.summary, 80))
@@ -1974,7 +2101,7 @@ export function apply(ctx, config) {
         if (open.some((t) => t.state === 'review')) gaps.push('有任务待验收：先 zongmi_task(action="review", verdict="accept"|"reject")')
         if (activeVetoes.length) gaps.push(`还有 ${activeVetoes.length} 条拦下的操作没解除：` + activeVetoes.map((v) => v.id).join('、'))
         const out = ['【总秘·结项】']
-        out.push(`任务：做完 ${doneTasks.length} / 共 ${s.tasks.length}` + (open.length ? `｜没做完 ${open.length}` : '｜全部做完'))
+        out.push(`任务：做完 ${done} / 共 ${total}` + (open.length ? `｜没做完 ${open.length}` : '｜全部做完'))
         out.push(`复核：${lastReview ? `${lastReview.id} ${lastReview.verdict} · ${clip(lastReview.summary, 100)}` : '还没复核'}`)
         if (activeVetoes.length) out.push('拦下的操作：' + activeVetoes.map((v) => `${v.id}(${v.kind})`).join('、'))
         if (args?.note) out.push('备注：' + clip(args.note, 200))
@@ -2178,21 +2305,20 @@ export function apply(ctx, config) {
         const cs = s.ctxStats || null
         if (action === 'status') {
           const out = ['【总秘·上下文】']
-          if (cs) out.push(`当前约 ${cs.msgs || 0} 条消息 · ≈${fmtTokens(cs.tokens || 0)} tokens · 工具结果 ${cs.toolMsgs || 0} 条（${fmtTime(cs.at)} 更新）`)
+          if (cs?.stale) out.push('占用待重测，不沿用压缩前的数字。')
+          else if (cs) out.push(`当前约 ${cs.msgs || 0} 条消息 · ≈${fmtTokens(cs.tokens || 0)} tokens · 工具结果 ${cs.toolMsgs || 0} 条（${fmtTime(cs.at)} 更新）`)
           else out.push('还没统计到上下文占用（下一轮 pre-step 会更新）')
           out.push(`已存摘要：${s.contextBrief?.brief ? `有（${s.contextBrief.brief.length} 字，${fmtTime(s.contextBrief.at)}${s.contextBrief.auto ? '，自动' : ''}${s.contextBrief.autoCount ? ` ×${s.contextBrief.autoCount}` : ''}）` : '无'}`)
           if (s.contextBrief?.brief) out.push('摘要开头：' + clip(s.contextBrief.brief, 120))
-          if (s.nativeCompactAt) out.push(`上次会话压缩：${fmtTime(s.nativeCompactAt)}（遮罩 ${s.nativeCompactSaved?.seqs || 0} 条 / 约省 ${s.nativeCompactSaved?.tokens || 0} tokens）`)
-          if (cs && (cs.tokens >= 40000 || (cs.msgs || 0) >= 60)) out.push('建议：上下文偏大，尽快 zongmi_context(action="compact", brief="…") 压缩要点')
+          out.push(compactFeedback(s))
           return out.join('\n')
         }
         if (action === 'compact') {
           const brief = clip(args?.brief, 450) || autoContextBrief(s)
-          s.contextBrief = { at: nowIso(), brief, savedFrom: cs ? { msgs: cs.msgs || 0, tokens: cs.tokens || 0 } : null }
-          pushEvent(s, 'context', `压缩上下文摘要（${brief.length} 字）`)
-          if (sid) saveState(sid)
-          const before = cs ? `压缩前约 ${cs.msgs || 0} 条 / ≈${fmtTokens(cs.tokens || 0)} tokens` : '未统计占用'
-          return `【总秘·上下文已压缩】${before} → 摘要 ${brief.length} 字（后续系统提示会带上）\n摘要：${brief}`
+          setBrief(s, brief)
+          pushEvent(s, 'context', `生成本地摘要（${brief.length} 字）`)
+          const saved = await saveState(sid)
+          return `【总秘·本地摘要】${saved ? '已保存' : '仅在内存中'} ${brief.length} 字，未压缩历史。\n摘要：${brief}`
         }
         if (action === 'search') {
           const q = clip(args?.query, 60)
@@ -2398,7 +2524,7 @@ export function apply(ctx, config) {
             return { kind: 'success', text: formatOrchestration(taskText, matchCatalog(taskText), probePackages()) }
           }
           if (sub === 'review') {
-            const lr = s.reviews[s.reviews.length - 1]
+            const lr = currentReview(s)
             return { kind: 'success', text: lr ? `最近复核：${lr.id} · ${lr.verdict} · ${fmtTime(lr.at)} · ${lr.summary}` : '还没有复核记录。让助手调用 zongmi_review → subagent 独立复核 → record。' }
           }
           if (sub === 'memory') {
@@ -2433,7 +2559,8 @@ export function apply(ctx, config) {
           }
           if (sub === 'close') {
             const open = openTasks(s)
-            const lr = s.reviews[s.reviews.length - 1]
+            const lr = currentReview(s)
+            const { done, total } = progressOf(s)
             saveState(sid)
             const gaps = []
             if (open.length) gaps.push(`没做完 ${open.length} 件`)
@@ -2441,7 +2568,7 @@ export function apply(ctx, config) {
             if (!lr && s.tasks.length) gaps.push('还没复核')
             const activeV = s.vetoes.filter((v) => v.status === 'active').length
             if (activeV) gaps.push(`拦下的操作 ${activeV} 条没解除`)
-            return { kind: 'success', text: `【总秘·结项】任务 ${s.tasks.filter((t) => t.state === 'done').length}/${s.tasks.length} 做完｜复核 ${lr ? lr.verdict : '无'}｜${gaps.length ? '还不能交付：' + gaps.join('；') : '无缺口，可交付'}` }
+            return { kind: 'success', text: `【总秘·结项】任务 ${done}/${total} 做完｜复核 ${lr ? lr.verdict : '无'}｜${gaps.length ? '还不能交付：' + gaps.join('；') : '无缺口，可交付'}` }
           }
           if (sub === 'understand') {
             const rawText = arg || s.lastUserText || ''
@@ -2472,16 +2599,18 @@ export function apply(ctx, config) {
             const act = (cm[1] || 'status').toLowerCase()
             const body = (cm[2] || '').trim()
             if (act === 'compact') {
-              const brief = clip(body, 450) || clip([s.decision?.text ? '方案：' + s.decision.text : '', s.lastUserText ? '最近原话：' + clip(s.lastUserText, 80) : ''].filter(Boolean).join('｜') || '（暂无要点）', 450)
-              s.contextBrief = { at: nowIso(), brief, savedFrom: s.ctxStats ? { msgs: s.ctxStats.msgs || 0, tokens: s.ctxStats.tokens || 0 } : null }
-              pushEvent(s, 'context', `压缩上下文摘要（${brief.length} 字）`)
-              saveState(sid)
-              return { kind: 'success', text: `【总秘·上下文已压缩】摘要 ${brief.length} 字：${clip(brief, 120)}` }
+              if (body) {
+                setBrief(s, clip(body, 450))
+                const saved = await saveState(sid)
+                return { kind: saved ? 'success' : 'error', text: `${saved ? '已保存' : '仅在内存中'}本地摘要，未压缩历史。` }
+              }
+              const text = await maybeNativeCompact(sid, s, { force: true, signal: inv.signal, agent: inv.agent, commandId: inv.commandId })
+              return { kind: s.compactResult?.kind === 'failed' ? 'error' : 'success', text }
             }
             if (act === 'clear') { s.contextBrief = null; saveState(sid); return { kind: 'success', text: '【总秘·上下文】已清空摘要。' } }
             if (act === 'recall') return { kind: 'success', text: s.contextBrief?.brief ? s.contextBrief.brief : '还没存过摘要。' }
             const cs = s.ctxStats
-            return { kind: 'success', text: `【总秘·上下文】${cs ? `约 ${cs.msgs || 0} 条消息 / ≈${fmtTokens(cs.tokens || 0)} tokens` : '还没统计到占用'}；摘要：${s.contextBrief?.brief ? clip(s.contextBrief.brief, 100) : '无'}` }
+            return { kind: 'success', text: `【总秘·上下文】${cs?.stale ? '占用待重测' : cs ? `约 ${cs.msgs || 0} 条消息 / ≈${fmtTokens(cs.tokens || 0)} tokens` : '还没统计到占用'}；摘要：${s.contextBrief?.brief ? clip(s.contextBrief.brief, 100) : '无'}\n${compactFeedback(s)}` }
           }
           if (sub === 'foresee') {
             const rawText = arg || s.lastUserText || ''
@@ -2597,7 +2726,7 @@ export function apply(ctx, config) {
       const rawStep = Math.max(1, lt.step || 1)
       const step = Math.min(rawStep, TURN_STEP_CAP)
       const tools = lt.tools || 0
-      const lastDone = lt.lastDone || lt.lastTool || '理解需求'
+      const lastDone = lt.lastDone || '暂无'
       const history = (lt.history || []).slice(-4)
       const atCap = rawStep >= TURN_STEP_CAP
       return [{
@@ -2631,17 +2760,15 @@ export function apply(ctx, config) {
     })
   } catch (e) { log(`下载器注入失败：${e?.message ?? e}`) }
   try {
-    ctx.inject(['compaction', 'agents'], (cpCtx) => {
-      compactionSvc = cpCtx.compaction || null
-      agentsSvc = cpCtx.agents || null
-    })
+    ctx.inject(['compaction'], cp => { compactionSvc = cp.compaction || null })
+    ctx.inject(['agents'], cp => { agentsSvc = cp.agents || null })
   } catch (e) { log(`原生压缩注入失败：${e?.message ?? e}`) }
 
   // ---------------------------------------------------------------- 原生面板「总秘」
   function panelStages(s) {
-    const tasks = s.tasks || []
+    const tasks = currentTasks(s)
     const open = tasks.filter((t) => t.state !== 'done')
-    const lr = s.reviews?.[s.reviews.length - 1]
+    const lr = currentReview(s)
     const activeVetoes = (s.vetoes || []).filter((v) => v.status === 'active')
     const stages = []
     stages.push({ label: '听需求', detail: s.bootstrapped ? '已听懂' : '等你提需求', status: s.bootstrapped ? 'done' : 'current' })
@@ -2649,7 +2776,7 @@ export function apply(ctx, config) {
     const execDone = tasks.length > 0 && open.length === 0
     stages.push({ label: '动手', detail: tasks.length ? `做了 ${tasks.length - open.length}/${tasks.length}` : '还没事做', status: execDone ? 'done' : (tasks.length ? 'current' : 'todo') })
     const reviewing = tasks.filter((t) => t.state === 'review').length
-    stages.push({ label: '自查', detail: reviewing ? `待查 ${reviewing}` : (tasks.length ? '查过了' : '待开始'), status: reviewing ? 'current' : (execDone ? 'done' : 'todo') })
+    stages.push({ label: '自查', detail: reviewing ? `待查 ${reviewing}` : (execDone ? '已完成' : '待开始'), status: reviewing ? 'current' : (execDone ? 'done' : 'todo') })
     const vLabel = lr ? (lr.verdict === 'reject' ? '被打回' : lr.verdict === 'pass' ? '通过' : '有条件通过') : ''
     stages.push({ label: '复核', detail: lr ? vLabel : '还没复核', status: lr ? (lr.verdict === 'reject' ? 'failed' : 'done') : (execDone ? 'current' : 'todo') })
     const closed = execDone && lr && lr.verdict !== 'reject' && !activeVetoes.length
@@ -2668,7 +2795,7 @@ export function apply(ctx, config) {
     const pg = progressOf(s)
     const active = s.vetoes.filter((v) => v.status === 'active')
     const open = openTasks(s)
-    const lr = s.reviews[s.reviews.length - 1]
+    const lr = currentReview(s)
 
     blocks.push({ type: 'text', text: `总秘 · ${s.bootstrapped ? '在办' : '在线'}｜第 ${s.turns} 轮`, style: { size: 'title', weight: 'bold' } })
     try { blocks.push({ type: 'text', tone: 'muted', text: `权限：${authLine(s)}` }) } catch {}
@@ -2709,7 +2836,7 @@ export function apply(ctx, config) {
         for (const r of rows) blocks.push({ type: 'text', tone: 'muted', text: r.join(' · ') })
       }
     } else if (s.tasks.length) {
-      blocks.push({ type: 'text', tone: 'muted', text: `任务清单：${s.tasks.length} 件全部完成` })
+      blocks.push({ type: 'text', tone: 'muted', text: `任务清单：${pg.total} 件全部完成` })
     }
     if (active.length) {
       blocks.push({ type: 'text', tone: 'muted', text: `我拦下的操作（${active.length}）` })
@@ -2754,10 +2881,10 @@ export function apply(ctx, config) {
 
   function contextCardBlocks(s) {
     try {
-      const cs = s?.ctxStats || null
+      const cs = s?.ctxStats?.stale ? null : s?.ctxStats
       const msgCount = cs?.msgs || 0
       const tokens = cs?.tokens || 0
-      const ratio = Math.min(100, Math.round((tokens / 100000) * 100))
+      const window = cs?.window || 0
       const hasBrief = Boolean(s?.contextBrief?.brief)
       return [{
         type: 'stack',
@@ -2774,41 +2901,38 @@ export function apply(ctx, config) {
             { label: '已存摘要', value: hasBrief ? s.contextBrief.brief.length + ' 字' : '无', tone: hasBrief ? 'good' : 'muted' },
           ] },
           ...(hasBrief ? [{ type: 'text', tone: 'muted', text: '摘要：' + clip(s.contextBrief.brief, 140) }] : []),
-          { type: 'progress', value: tokens, max: 100000, label: '上下文占用', caption: tokens ? `≈${fmtTokens(tokens)} / 100k tokens（${ratio}%）` + (tokens >= 40000 ? ' · 建议压缩摘要' : '') : '还没统计', tone: tokens >= 40000 ? 'warn' : 'info' },
-          { type: 'actions', items: [{ label: '压缩上下文', action: 'compactContext', icon: 'archive' }] },
+          ...(window ? [{ type: 'progress', value: Math.min(tokens, window), max: window, label: '估算占用', caption: `≈${fmtTokens(tokens)} / ${fmtTokens(window)} tokens`, tone: tokens >= window * 0.85 ? 'warn' : 'info' }] : []),
+          { type: 'text', text: compactFeedback(s) },
+          { type: 'actions', items: [{ label: s.compactBusy ? '正在压缩' : '压缩上下文', action: 'compactContext', icon: 'archive' }, { label: '原生 /compact', action: 'hostCompact' }] },
         ],
       }]
     } catch { return [] }
   }
 
   function progressOf(s) {
-    const total = (s?.tasks || []).length
-    const done = (s?.tasks || []).filter((t) => t.state === 'done').length
+    const tasks = currentTasks(s)
+    const total = tasks.length
+    const done = tasks.filter((t) => t.state === 'done').length
     return { total, done, pct: total ? Math.round((done / total) * 100) : 0 }
   }
 
   const panelActions = {
     refresh: () => { notify(); return { refresh: true } },
-    compactContext: (scope, event) => {
-      try {
-        const sid = event?.value?.sessionId || scope?.sessionId
-        if (!sid) return { toast: '没有当前会话' }
-        void (async () => {
-          try {
-            await ready
-            const st = await loadSession(sid)
-            const ok = await maybeNativeCompact(sid, st, { force: true })
-            if (!ok) {
-              const brief = autoContextBrief(st)
-              st.contextBrief = { at: nowIso(), brief, savedFrom: st.ctxStats ? { msgs: st.ctxStats.msgs || 0, tokens: st.ctxStats.tokens || 0 } : null }
-              pushEvent(st, 'context', `手动压缩上下文摘要（${brief.length} 字）`)
-              saveState(sid)
-            }
-            try { notify() } catch {}
-          } catch {}
-        })()
-        return { toast: '正在压缩上下文…', refresh: true }
-      } catch { return { refresh: true } }
+    hostCompact: scope => !scope?.sessionId ? { toast: '请在会话内操作' }
+      : compactInflight.has(scope.sessionId) ? { toast: '正在压缩，请勿重复点击' } : { command: 'compact' },
+    compactContext: scope => {
+      const sid = scope?.sessionId
+      if (!sid) return { toast: '请在会话内操作' }
+      if (compactInflight.has(sid)) return { toast: '正在压缩，请勿重复点击' }
+      return {
+        pending: { label: '正在压缩上下文', timeoutMs: 60000 },
+        result: async signal => {
+          await ready
+          const st = await loadSession(sid)
+          const text = await maybeNativeCompact(sid, st, { force: true, signal })
+          return { toast: clip(text, 40) }
+        },
+      }
     },
     releaseVeto: (scope, event) => {
       try {
@@ -2856,14 +2980,14 @@ export function apply(ctx, config) {
     if (!s || !s._loaded) return '总秘 在线'
     const active = s.vetoes.filter((v) => v.status === 'active')
     if (active.length) return `总秘 拦下 ${active.length} 个操作`
-    const lr = s.reviews[s.reviews.length - 1]
+    const lr = currentReview(s)
     if (lr && lr.verdict === 'reject') return '总秘 复核被打回'
     try {
       const fz = (s.lastUserText || s.decision?.text) ? foreseeNext(foreseeTopic(s), 1, foreseeState(s)) : []
       if (fz.length) return [...`推演 · ${clip(fz[0].action, 18)}`].slice(0, 24).join('')
     } catch {}
     const open = s.tasks.filter((t) => t.state !== 'done').length
-    if (open) return `总秘 在办 ${s.tasks.length - open}/${s.tasks.length}`
+    if (open) return `总秘 在办 ${progressOf(s).done}/${progressOf(s).total}`
     if (s.reading?.vague) return '总秘 先对下意思'
     if (s.decision?.status === 'active') return '总秘 按方案推进'
     return '总秘 在线'

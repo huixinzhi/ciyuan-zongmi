@@ -1,0 +1,251 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { pathToFileURL } from 'node:url'
+import { resolve } from 'node:path'
+import { setTimeout as tick } from 'node:timers/promises'
+
+const entry = process.env.CIYUAN_ROOT
+  ? pathToFileURL(resolve(process.env.CIYUAN_ROOT, 'index.js'))
+  : new URL('../index.js', import.meta.url)
+const { apply } = await import(entry.href)
+
+function host(t, storage = new Map(), services = {}) {
+  const session = { id: 'isolated-test' }, agent = { session, id: session.id }
+  const scope = { sessionId: session.id }, tools = new Map(), events = new Map()
+  const go = {
+    storage: {
+      get: async () => undefined,
+      session: sid => ({
+        get: async k => structuredClone(storage.get(sid + k)),
+        set: async (k, v) => storage.set(sid + k, structuredClone(v)),
+      }),
+    },
+    panel: (_, d) => { go.panelFeed = d.data; go.actions = d.actions },
+    strip: (_, f) => { go.stripFeed = f },
+    onBeforeSend: f => { go.send = f },
+  }
+  const commands = new Map()
+  const ctx = {
+    dshGo: go, get: k => ctx[k], on: (k, f) => events.set(k, f),
+    tools: { register: d => tools.set(d.name, d), guard() {} },
+    systemPrompt: { section() {} }, commands: { register(d) { commands.set(d.name, d) } },
+    ...services,
+    inject: (deps, f) => { if (deps.every(k => ctx[k])) f(ctx) }, effect: f => f(),
+  }
+  apply(ctx, {})
+  let panel, strip, seq = 0
+  t.after(go.panelFeed(scope, x => { panel = x.blocks }))
+  t.after(go.stripFeed(scope, x => { strip = x.text }))
+  const event = (type, data) => events.get('session/event')(session, { type, seq: ++seq, data })
+  return {
+    call: (name, args = {}) => tools.get(name).execute(args, { agent }),
+    button: () => go.actions.compactContext(scope),
+    actions: go.actions, session, event, agent,
+    command: rawInput => commands.get('zongmi').handler({ agent, rawInput }),
+    async card() {
+      await tick(300)
+      return JSON.stringify(panel.find(b => b.children?.some(c => c.text === '上下文管理')))
+    },
+    before: text => go.send({ scope, text }),
+    end: turn => event('turn/end', { turn, reason: 'completed' }),
+    async step(step, text, id, source = 'user') {
+      const messages = text ? [{ id, role: 'user', source: { kind: source }, content: [{ type: 'text', text }] }] : []
+      const decision = await events.get('agent/pre-step')({ agent, step, messages }, async () => ({ kind: 'enter', messages }))
+      for (const msg of decision.messages) await event('user/message', msg)
+    },
+    result: (name, isError) => events.get('tools/result')({ agent, name }, { isError, content: [] }),
+    async check(done, total, step, titles) {
+      await tick(300) // 宿主的 200ms 合并推送窗口；始终复用原订阅。
+      const bar = panel.find(b => b.type === 'progress')
+      assert.deepEqual([bar?.value, bar?.max], [done, total])
+      const rows = panel.find(b => b.type === 'table')?.rows || []
+      assert.deepEqual(rows.map(row => row[2]), titles)
+      const live = panel.find(b => b.children?.some(c => c.text?.startsWith('正在执行')))
+      if (step) {
+        const progress = live?.children.find(b => b.type === 'progress')
+        assert.deepEqual([progress?.value, progress?.max], [step, 8])
+        assert.equal(strip, `执行中 · 第 ${step}/8 步`)
+      } else {
+        assert.equal(live, undefined)
+        assert.doesNotMatch(strip, /执行中/)
+      }
+      assert.match(await this.call('zongmi_status'), new RegExp(`做完 ${done}/${total}`))
+      return panel
+    },
+  }
+}
+
+test('同一订阅：新要求、追加、拆分、结束和重复原话都按本批计数', async t => {
+  const h = host(t)
+  await h.step(1, '校对第一篇稿件', 'a')
+  await h.call('zongmi_brief', { goal: '校对第一篇稿件' })
+  await h.call('zongmi_task', { action: 'update', id: 'T1', state: 'done' })
+  await h.call('zongmi_review', { action: 'record', verdict: 'pass', summary: '第一篇已核对' })
+  await h.end(1)
+  await h.check(1, 1, null, [])
+  await h.step(1, '请制作第二篇的目录', 'b')
+  const panel = await h.check(0, 1, 1, ['执行：请制作第二篇的目录'])
+  assert.equal(panel.find(b => b.type === 'steps').items.find(i => i.label === '复核').status, 'todo')
+  await h.step(2, '再加一份英文索引', 'c')
+  await h.check(0, 2, 2, ['执行：请制作第二篇的目录', '执行：再加一份英文索引'])
+  await h.call('zongmi_brief', { goal: '第二篇', tasks: ['制作目录', '制作索引'] })
+  await h.check(0, 2, 2, ['制作目录', '制作索引'])
+  await h.call('zongmi_task', { action: 'update', id: 'T2', state: 'done' })
+  await h.step(3, '继续', 'd')
+  h.result('read', false)
+  h.result('write', true)
+  const live = await h.check(1, 2, 3, ['制作索引'])
+  assert.match(JSON.stringify(live), /失败 修改文件/)
+  assert.doesNotMatch(JSON.stringify(live), /完成 修改文件/)
+  await h.call('zongmi_task', { action: 'update', id: 'T3', state: 'done' })
+  await h.end(2)
+  await h.check(2, 2, null, [])
+  assert.match(await h.call('zongmi_close'), /还没独立复核/)
+  assert.match(await h.call('zongmi_task', { action: 'list' }), /校对第一篇稿件/)
+  await h.step(1, '请制作第二篇的目录', 'e')
+  await h.check(0, 1, 1, ['执行：请制作第二篇的目录'])
+})
+
+test('发送前草稿、系统提醒不建任务；存储重载保留批次', async t => {
+  const storage = new Map(), h = host(t, storage)
+  await h.call('zongmi_brief', { goal: '旧任务' })
+  await h.call('zongmi_task', { action: 'update', id: 'T1', state: 'done' })
+  await h.before('取消发送的任务')
+  await h.step(1, '运行时信息不是需求', 'runtime', 'runtime-context')
+  await h.check(1, 1, 1, [])
+  await h.end(1)
+  await h.before('请完成新的测试')
+  await h.step(1, '请完成新的测试', 'second')
+  await h.check(0, 1, 1, ['执行：请完成新的测试'])
+  await h.end(2)
+  const resumed = host(t, storage)
+  await resumed.check(0, 1, null, ['执行：请完成新的测试'])
+})
+
+test('三字指令、跨轮追加、重载后倒序拆分、显式建单都正确分批', async t => {
+  const storage = new Map(), h = host(t, storage)
+  await h.call('zongmi_brief', { goal: '校对第一篇稿件' })
+  await h.call('zongmi_task', { action: 'update', id: 'T1', state: 'done' })
+  await h.call('zongmi_review', { action: 'record', verdict: 'pass', summary: '旧结果' })
+  await h.check(1, 1, null, [])
+  await h.step(1, '做目录', 'short')
+  await h.check(0, 1, 1, ['执行：做目录'])
+  assert.doesNotMatch((await h.command('review')).text, /旧结果/)
+  await h.end(1)
+  await h.step(1, '追加索引', 'addon')
+  await h.check(0, 2, 1, ['执行：做目录', '执行：追加索引'])
+  await h.end(2)
+  await h.check(0, 2, null, ['执行：做目录', '执行：追加索引'])
+  const other = host(t, storage)
+  for (let i = 0; i < 2; i++) {
+    await other.call('zongmi_brief', { goal: '整理文档', tasks: ['追加索引', '做目录'] })
+    await other.check(0, 2, null, ['做目录', '追加索引'])
+  }
+  for (const id of ['T2', 'T3']) await other.call('zongmi_task', { action: 'update', id, state: 'done' })
+  await other.call('zongmi_review', { action: 'record', verdict: 'pass', summary: '仅第二批' })
+  await other.call('zongmi_brief', { goal: '再处理一份', tasks: ['导出新文件'] })
+  await other.check(0, 1, null, ['导出新文件'])
+  assert.match((await other.command('close')).text, /还没复核/)
+})
+
+test('点按后原生替换，保留量非零，重复点击不会重复压缩', async t => {
+  let release, calls = 0, tokens = 82500
+  const storage = new Map()
+  const h = host(t, storage, { tokenMeter: { measure: () => ({totalTokens: tokens}) } })
+  h.session.surface = { nodes: [1,2,3] }
+  h.session.eventAt = seq => ({ seq, data: { role: 'user', content: '测试' } })
+  h.session.requestContext = () => ({ contextWindow: 196000 })
+  h.agent.ctx = { get: k => k === 'compaction' ? { compactNow: async (agent, signal) => {
+    assert.equal(agent, h.agent)
+    assert.equal(signal.aborted, false)
+    calls++
+    await new Promise(resolve => { release = resolve })
+    tokens = 42100
+    h.session.surface.nodes = [4,3]
+    await h.event('compaction/end', { compactionId: 'native' })
+    return { shadowedSeqs: [1,2], shadowedTokenCount: 60000 }
+  } } : undefined }
+  await h.step(1, '压缩这段会话', 'request')
+  const p = h.button().result(new AbortController().signal)
+  await tick(1)
+  assert.match(h.button().toast, /请勿重复/)
+  assert.match(await h.card(), /正在压缩/)
+  release()
+  assert.match((await p).toast, /已压缩历史 2 条/)
+  assert.equal(calls, 1)
+  const card = await h.card()
+  assert.match(card, /82\.5k → 42\.1k/)
+  assert.match(card, /"value":42100,"max":196000/)
+  assert.doesNotMatch(card, /建议压缩|约省|尽快/)
+  assert.match((await h.command('context status')).text, /已压缩历史 2 条/)
+  assert.match(await h.call('zongmi_context'), /2 条消息/)
+  const resumed = host(t, storage)
+  assert.match(await resumed.card(), /已压缩历史 2 条/)
+  assert.match(await resumed.call('zongmi_context'), /42\.1k/)
+})
+
+for (const [mode, pattern] of [['busy', /会话忙/], ['empty', /暂无可压缩/], ['summary', /未生成有效摘要/], ['missing', /仅保留本地摘要/], ['unknown', /结果未确认/], ['cancelled', /已取消/]]) {
+  test(`压缩反馈 ${mode}：不假报成功，不清零，提示与面板一致`, async t => {
+    const h = host(t, new Map(), mode === 'missing' ? {} : { compaction: { compactNow() {
+      if (mode === 'empty') return null
+      throw Object.assign(new Error('PRIVATE_ERROR'), { code: mode })
+    } } })
+    await h.step(1, '请测试手动压缩', 'check')
+    await h.event('tool/result', { message: { role: 'tool', content: '字'.repeat(115000) } })
+    assert.deepEqual(h.actions.hostCompact({sessionId:'isolated-test'}), {command:'compact'})
+    assert.match(h.actions.compactContext({}, { value: {sessionId:'isolated-test'} }).toast, /会话内/)
+    const out = await h.button().result()
+    assert.match(out.toast, pattern)
+    for (const text of [await h.card(), (await h.command('context status')).text, await h.call('zongmi_context')]) {
+      assert.match(text, pattern)
+      assert.match(text, /4[56]\.\dk/)
+      assert.doesNotMatch(text, /已压缩历史|建议压缩|尽快|PRIVATE_ERROR/)
+    }
+  })
+}
+
+test('原生 /compact 外部完成会重算，摘要工具不冒充压缩', async t => {
+  const h = host(t)
+  await h.event('tool/result', {message:{role:'tool',content:'x'.repeat(110000)}})
+  h.session.deriveMessages = () => [{ role: 'user', content: '仍保留的历史' }]
+  await h.event('compaction/end', {compactionId:'by-host'})
+  assert.match(await h.card(), /宿主已压缩历史/)
+  assert.match(await h.call('zongmi_context'), /1 条消息/)
+  assert.match(await h.call('zongmi_context', {action:'compact',brief:'要'.repeat(500)}), /450 字，未压缩历史/)
+  assert.match((await h.command('context compact 自定义摘要')).text, /未压缩历史/)
+})
+
+for (const mode of ['success', 'persistence', 'commit']) {
+  test(`替换后暂时不可测（${mode}）：不复用原占用，恢复后重新定基线`, async t => {
+    let readable = true, tokens = 81000
+    const store = new Map()
+    const h = host(t, store, {
+      tokenMeter: { measure: () => ({totalTokens: tokens}) },
+      compaction: { compactNow() {
+        readable = false
+        if (mode !== 'success') throw Object.assign(new Error('写入异常'), {code: mode})
+        return { shadowedSeqs: [1,2], shadowedTokenCount: 40000 }
+      } },
+    })
+    h.session.deriveMessages = () => {
+      if (!readable) throw new Error('暂不可测')
+      return [{role:'user', content:'保留的检查点'}]
+    }
+    await h.step(1, '测压缩结果', 'a')
+    const result = await h.button().result()
+    assert.match(result.toast, /占用待重测/)
+    if (mode === 'persistence') assert.match(result.toast, /保存失败/)
+    for (const text of [await h.card(), (await h.command('context status')).text, await h.call('zongmi_context')]) {
+      assert.match(text, /占用待重测/)
+      assert.doesNotMatch(text, /81\.0k|建议压缩/)
+    }
+    assert.equal(store.get('isolated-teststate').compactResult.tokens, 0)
+    readable = true
+    tokens = 41500
+    await h.end(1)
+    const card = await h.card()
+    assert.match(card, /41\.5k/)
+    assert.doesNotMatch(card, /待重测|81\.0k|建议压缩/)
+    if (mode === 'success') assert.equal(store.get('isolated-teststate').compactResult.tokens, 41500)
+  })
+}
