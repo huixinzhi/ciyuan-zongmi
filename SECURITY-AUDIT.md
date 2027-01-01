@@ -26,6 +26,16 @@
    - 修复：`lib/security.mjs` 的 `classifyExec(exec)` 输出 `{ name, level, high, categories, known }`：只读（read/glob/grep/web_search/zongmi_* 等）= low；exec / write / network / delete / db / deploy / permission = high；未知工具默认 high（新接入工具默认受限）。
    - 测试：「风险分类：执行/写入/网络/未知工具默认高风险，只读与总秘工具低风险」。
 
+5. **guard catch 内二次失败仍会放行（复核发现，P0）**
+   - 修复：catch 里先默认 `allow = false`，只有 `guardErrorFallback(exec).allow === true` 才放行；该调用自身抛错也保持拒绝；审计写入单独 try 且放在拒绝返回之后，不阻塞拒绝。错误文本只记 `name + message 前 120 字符`，不记参数。
+   - 测试：「guard：内部抛异常时高风险拒绝并写 security.log」「guard：参数无法序列化时高风险工具失败关闭」。
+
+6. **参数无法序列化等于空文本（P0）**
+   - 修复：`argText` 序列化失败返回 `null`；guard 在 `txt === null` 时对高风险工具调用 `guardErrorFallback` 拒绝（只读工具保留容错），并写 `security.log` 的 `guard-unserializable` 事件。
+
+7. **匹配性能边界（P2）**
+   - `matchRedline` 在解码变体后用廉价子串预筛（12 个提示词），命中才跑 31 条正则；保持原有红线语义。
+
 ### 已核实但暂不改（第二阶段起）
 
 5. **权限颗粒度**：现只有执行权/操作权两级（`/zongmi grant|revoke exec|operate`）+ 单次放行 `/zongmi release`。建议书的 read/write/exec/network/db/delete/deploy/external 细粒度、任务绑定、有效期、一次性授权尚未实现；默认全授的现有行为保持不变（不破坏兼容）。
@@ -34,7 +44,7 @@
 
 ## 二、第一阶段验证证据
 
-- `node --test test/*.mjs`：**62 项全过**（新增 5 项安全测试）。
+- `node --test test/*.mjs`：**65 项全过**（新增 8 项安全测试）。
 - `node scripts/verify-gates-behavior.mjs` / `verify-five-boundaries.mjs` / `verify-runtime-hooks.mjs` / `verify-pstack.mjs`：全部 ALL PASS、退出码 0。
 - `node --check`：index.js / lib/security.mjs / lib/playbook.mjs / test/security-guard.test.mjs 通过。
 - 证据文件：/root/workspace/evidence-security-r16.txt

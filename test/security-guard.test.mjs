@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
@@ -91,4 +91,30 @@ test('guard：只读与总秘工具不被红线误拦', async () => {
   const h = await bootHost()
   assert.equal(h.guards[0]({ name: 'zongmi_status', arguments: {}, agent: { session: { id: SID, header: {} } } }), undefined)
   assert.equal(h.guards[0]({ name: 'read', arguments: { path: 'README.md' }, agent: { session: { id: SID, header: {} } } }), undefined)
+})
+
+test('guard：编码变体参数同样被红线拦截（真实 guard 路径）', async () => {
+  const h = await bootHost()
+  const enc = CMD.replace(/ /g, '%20')
+  const r = h.guards[0]({ name: 'bash', arguments: { command: enc }, agent: { session: { id: SID, header: {} } } })
+  assert.ok(r && /硬红线/.test(r.reason || ''), JSON.stringify(r))
+})
+
+test('guard：参数无法序列化时高风险工具失败关闭', async () => {
+  const h = await bootHost()
+  const args = { command: 'echo hi' }
+  args.self = args
+  const r = h.guards[0]({ name: 'bash', arguments: args, agent: { session: { id: SID, header: {} } } })
+  assert.ok(r && /失败关闭/.test(r.reason || ''), JSON.stringify(r))
+})
+
+test('guard：内部抛异常时高风险拒绝并写 security.log', async () => {
+  const h = await bootHost()
+  const bad = { name: 'bash', get arguments() { throw new Error('boom-marker') }, agent: { session: { id: SID, header: {} } } }
+  const r = h.guards[0](bad)
+  assert.ok(r && /安全检查异常/.test(r.reason || ''), JSON.stringify(r))
+  const log = readFileSync(join(DIR, 'ciyuan-zongmi', 'security.log'), 'utf8')
+  assert.ok(log.includes('"event":"guard-error"'))
+  assert.ok(log.includes('"tool":"bash"'))
+  assert.ok(log.includes('"denied":true'))
 })

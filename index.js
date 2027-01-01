@@ -274,7 +274,7 @@ const sidOf = (exec) => {
   } catch { return '' }
 }
 const isSubExec = (exec) => { try { return Boolean(exec?.parent || exec?.agent?.parent) } catch { return false } }
-const argText = (args) => { try { const s = JSON.stringify(args ?? {}); return typeof s === 'string' ? s : '' } catch { return '' } }
+const argText = (args) => { try { const s = JSON.stringify(args ?? {}); return typeof s === 'string' ? s : null } catch { return null } }
 
 function auditSecurity(entry) {
   try {
@@ -764,6 +764,14 @@ export function apply(ctx, config) {
           const sid = sidOf(exec)
           const cfg = liveConfig()
           const txt = argText(exec.arguments)
+          if (txt === null) {
+            const fb = guardErrorFallback(exec)
+            if (!fb.allow) {
+              try { probe.guardDenied++ } catch {}
+              try { auditSecurity({ event: 'guard-unserializable', tool: String(exec.name || '?'), sid: sidOf(exec), error: 'arguments 无法序列化', denied: true }) } catch {}
+              return { reason: fb.reason }
+            }
+          }
           // 子代理/子会话：顺着 session header.parentSession（或嵌套 parent execution）找到主会话
           const ownerOf = (ex) => {
             try {
@@ -894,11 +902,20 @@ export function apply(ctx, config) {
           }
           return undefined
         } catch (e) {
-          try {
-            const fb = guardErrorFallback(exec)
-            auditSecurity({ event: 'guard-error', tool: String(exec?.name || '?'), sid: sidOf(exec), error: String(e?.message || e).slice(0, 300), denied: !fb.allow })
-            if (!fb.allow) { probe.guardDenied++; return { reason: fb.reason } }
-          } catch {}
+          let allow = false
+          try { allow = guardErrorFallback(exec).allow === true } catch { allow = false }
+          let tool = '?'
+          try { tool = String(exec?.name || '?') } catch {}
+          let sid = ''
+          try { sid = sidOf(exec) } catch {}
+          let errText = 'unknown'
+          try { errText = String(e?.name || 'Error') + ': ' + String(e?.message || '').slice(0, 120) } catch {}
+          if (!allow) {
+            try { probe.guardDenied++ } catch {}
+            try { auditSecurity({ event: 'guard-error', tool, sid, error: errText, denied: true }) } catch {}
+            return { reason: `【总秘·安全检查异常】guard 检查出错，已按失败关闭拒绝这次操作（工具 ${tool}）。请稍后重试；若持续失败请联系用户。` }
+          }
+          try { auditSecurity({ event: 'guard-error', tool, sid, error: errText, denied: false }) } catch {}
           return undefined
         }
       })
