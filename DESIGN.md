@@ -43,6 +43,12 @@
 
 ## 版本记录
 
+### 8.0.0-ciyuan.10：预测校准加固与单测
+
+- 新模块 lib/predict.mjs：预测统计、premortem 检查点提醒/缺口/结项行纯函数，index.js 接入。
+- 终态预测禁止重复 hit/miss（不重复累加 predictCalib）；读跨会话校准前先等保存队列。
+- 新增 test/predict-check.test.mjs 3 项。
+
 ### 8.0.0-ciyuan.9：premortem 活检查点
 
 - 每轮 pre-step 提醒未验证的 premortem 预测，提示用 zongmi_predict hit/miss 验证。

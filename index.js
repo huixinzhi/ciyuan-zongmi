@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.9）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.10）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -17,6 +17,7 @@ import { registerDownload } from './lib/dl/register.mjs'
 import { measureContext, compactFeedback, needsCompaction, compactFault } from './lib/context.mjs'
 import { buildClarify, applyClarify, clarifySummary } from './lib/clarify.mjs'
 import { AGENT_TOOLS, shouldDispatch, buildAgentPlan, formatAgentPlan, formatAgentList, formatCapability, CAPABILITY_TAG } from './lib/agents.mjs'
+import { predictStats, preStepPredictHints, closePredictGaps, closePredictLine, canJudge } from './lib/predict.mjs'
 
 export const name = 'ciyuan-zongmi'
 export const inject = ['tools', 'systemPrompt']
@@ -994,10 +995,7 @@ export function apply(ctx, config) {
           } catch {}
           if (activeVetoes.length) parts.push(`拦下 ${activeVetoes.length} 个操作（${activeVetoes.slice(-2).map((v) => v.id).join('、')}）`)
           try {
-            const openPreds = s.predictions.filter((p) => p.status === 'open')
-            const premortemOpen = openPreds.filter((p) => p.from === 'premortem')
-            if (premortemOpen.length) parts.push(`premortem 检查点：${premortemOpen.length} 条事前验尸预测还没验证（${premortemOpen.slice(-3).map((p) => p.id).join('、')}）——有结果就 zongmi_predict hit/miss，结项前清掉`)
-            else if (openPreds.length) parts.push(`还有 ${openPreds.length} 条预测待验证（${openPreds.slice(-3).map((p) => p.id).join('、')}）：有结果用 zongmi_predict hit/miss`)
+            for (const h of preStepPredictHints(s.predictions || [])) parts.push(h)
           } catch {}
           if (lastReview?.verdict === 'reject') parts.push('复核被打回：先整改再 zongmi_review(record) 复验')
           else if (openTasks.some((t) => t.state === 'review')) parts.push('交付前：zongmi_review → subagent → zongmi_review(action="record") → zongmi_close')
@@ -2045,15 +2043,10 @@ export function apply(ctx, config) {
         const { sid, s } = await withSession(exec)
         if (!s) throw new Error('当前没有会话 ID，无法操作预测')
         const action = ['add', 'hit', 'miss', 'list'].includes(args?.action) ? args.action : 'list'
-        const predStats = (all) => {
-          const hit = all.filter((x) => x.status === 'hit').length
-          const miss = all.filter((x) => x.status === 'miss').length
-          const open = all.filter((x) => x.status === 'open').length
-          const done = hit + miss
-          return `命中 ${hit} / 证伪 ${miss} / 待验证 ${open}，命中率 ${done ? Math.round((hit / done) * 100) + '%' : '—'}`
-        }
+        const predStats = (all) => predictStats(all).text
         const readCalib = async () => {
           try {
+            await saveChain
             const st = getStorage()
             if (!st?.get) return ''
             const c = (await st.get('predictCalib')) || {}
@@ -2069,6 +2062,7 @@ export function apply(ctx, config) {
         }
         if (action === 'hit' || action === 'miss') {
           const p = findPred(s, args?.id)
+          if (!canJudge(p)) return `【总秘·预测更新】${p.id} 已是终态（${p.status === 'hit' ? '命中' : '证伪'}），重复判定不累加，未改动。`
           p.status = action
           pushEvent(s, 'predict', `${p.id} ${action === 'hit' ? '命中' : '证伪'}`)
           saveChain = saveChain.then(async () => {
@@ -2271,11 +2265,7 @@ export function apply(ctx, config) {
         const lastReview = currentReview(s)
         const gaps = []
         const preds = s.predictions || []
-        const openPreds = preds.filter((p) => p.status === 'open')
-        const premortemOpen = openPreds.filter((p) => p.from === 'premortem')
-        const predHit = preds.filter((p) => p.status === 'hit').length
-        const predMiss = preds.filter((p) => p.status === 'miss').length
-        if (premortemOpen.length) gaps.push(`premortem 检查点：还有 ${premortemOpen.length} 条预测没验证（${premortemOpen.slice(0, 5).map((p) => p.id).join('、')}）：先 zongmi_predict hit/miss`)
+        for (const g of closePredictGaps(preds)) gaps.push(g)
         if (open.length) gaps.push(`还有 ${open.length} 件没做完：` + open.slice(0, 6).map((t) => `${t.id} ${STATE_LABEL[t.state]} ${t.title}`).join('；'))
         if (lastReview?.verdict === 'reject') gaps.push(`最近复核 ${lastReview.id} 被打回，还没复验：` + clip(lastReview.summary, 80))
         if (!lastReview && s.tasks.length > 0) gaps.push('还没独立复核：重大交付前先 zongmi_review → subagent → record')
@@ -2290,7 +2280,7 @@ export function apply(ctx, config) {
           out.push(`验收证据：${withEv}/${s.tasks.length} 件任务挂了证据` + (noEv.length ? '；已完成但缺证据：' + noEv.slice(0, 6).map((t) => t.id).join('、') : ''))
         }
         if (s.decisions?.length) out.push('决策时间线：' + s.decisions.slice(-5).map((d) => `${fmtTime(d.at)} ${d.by || ''} ${clip(d.text, 60)}`).join(' → '))
-        if (preds.length) out.push(`预测：未验证 ${openPreds.length} 条` + (predHit + predMiss ? `｜已判定 ${predHit + predMiss} 条，命中率 ${Math.round((predHit / (predHit + predMiss)) * 100)}%` : '') + (premortemOpen.length ? `｜premortem 未验证 ${premortemOpen.slice(0, 5).map((p) => p.id).join('、')}` : ''))
+        { const pl = closePredictLine(preds); if (pl) out.push(pl) }
         if (activeVetoes.length) out.push('拦下的操作：' + activeVetoes.map((v) => `${v.id}(${v.kind})`).join('、'))
         if (args?.note) out.push('备注：' + clip(args.note, 200))
         out.push('结论：' + (gaps.length ? '还不能交付——先补齐：\n- ' + gaps.join('\n- ') : '可以交付（交付前对照用户原话逐条核对）'))
