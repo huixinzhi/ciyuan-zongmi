@@ -8,15 +8,16 @@
 
 **手机（Maple Code / DSH-Go App）**
 
-1. 下载 [ciyuan-zongmi-8.0.0-ciyuan.12.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.0.0-ciyuan.12/ciyuan-zongmi-8.0.0-ciyuan.12.tgz)，或在仓库根执行 `npm pack`。
-   - Maple Code：设置 → 插件 → 导入插件包。
-   - DSH-Go App：设置 → 插件 → 已安装 → 从本地导入（只认 `.tgz`）。
+1. 下载安装包（都在 [Release v8.0.0-ciyuan.12](https://github.com/huixinzhi/ciyuan-zongmi/releases/tag/v8.0.0-ciyuan.12)）：
+   - Maple Code 端：`ciyuan-zongmi-8.0.0-ciyuan.12-maple-code.tgz` → 设置 → 插件 → 导入插件包。
+   - DSH-Go 端：`ciyuan-zongmi-8.0.0-ciyuan.12.tgz` → 设置 → 插件 → 已安装 → 从本地导入（只认 `.tgz`）。
+   （两个 tgz 内容相同；也可在仓库根执行 `npm pack`。）
 2. 重启宿主（DSH-Go 按提示重启本机引擎）。
 3. 正常说话即可；输入框上方有「总秘」胶囊，点开是面板。`/zongmi <子命令>` 手动指挥。
 
 **电脑（DSH 桌面 / CLI）**
 
-解压安装包得 `package/`，按 [README-电脑端.md](README-电脑端.md)：`install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）。
+下载 `ciyuan-zongmi-8.0.0-ciyuan.12-pc.zip`（Release 页）解压得 `package/`，按 [README-电脑端.md](README-电脑端.md)：`install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）。
 
 ## 能力
 
