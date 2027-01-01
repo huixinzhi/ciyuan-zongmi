@@ -50,10 +50,14 @@
 ## 开发与测试
 
 ```bash
-node --check index.js lib/*.mjs
-node --test test/*.mjs
-node scripts/verify-pstack.mjs
+npm test                # 全部离线测试
+npm run test:static     # 静态检查
+npm run test:core       # 核心模块测试
+npm run test:all        # 统一报告（离线）
+npm run test:api        # 真实 API 集成测试（默认关闭，见 TESTING.md）
 npm pack
 ```
+
+零依赖测试系统说明见 [TESTING.md](TESTING.md)；会话里可用 `/总秘自检` 运行自检。
 
 版本见 `package.json`、`plugin-entry.json`。许可：MIT License。Copyright (c) 2027 **huixinzhi** — <https://github.com/huixinzhi>
