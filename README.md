@@ -6,7 +6,7 @@
 
 同一份包，四个地方能用：**Maple Code（手机）**、**DSH-Go App（手机）**、**DSH 桌面 / CLI（电脑）**，以及任何别的 AI 软件（用 `PORTABLE.md` 提示词）。
 
-当前版本：`8.0.0-ciyuan.4` · 许可：MIT
+当前版本：`8.0.0-ciyuan.5` · 许可：MIT
 
 ---
 
@@ -14,7 +14,7 @@
 
 ### 手机：Maple Code / DSH-Go App
 
-1. 下载安装包 [ciyuan-zongmi-8.0.0-ciyuan.4.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.0.0-ciyuan.4/ciyuan-zongmi-8.0.0-ciyuan.4.tgz)，或在仓库根目录执行 `npm pack` 生成。
+1. 下载安装包 [ciyuan-zongmi-8.0.0-ciyuan.5.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.0.0-ciyuan.5/ciyuan-zongmi-8.0.0-ciyuan.5.tgz)，或在仓库根目录执行 `npm pack` 生成。
    - **Maple Code**：设置 → 插件 → **导入插件包** → 选它。
    - **DSH-Go App**：设置 → 插件 → 已安装 页顶部 **从本地导入** → 选它（只认 npm pack 生成的 `.tgz`，不要选 zip）。
 2. 重启（Maple Code 重启 App；DSH-Go 按提示重启本机引擎）。
@@ -28,7 +28,7 @@
 
 | 你在哪用 | 安装包 | 怎么装 |
 |---|---|---|
-| Maple Code（手机） | `ciyuan-zongmi-8.0.0-ciyuan.4.tgz` | 设置 → 插件 → 导入插件包 |
+| Maple Code（手机） | `ciyuan-zongmi-8.0.0-ciyuan.5.tgz` | 设置 → 插件 → 导入插件包 |
 | DSH-Go App（手机） | 同一个 `.tgz` | 设置 → 插件 → 已安装 → 从本地导入 |
 | DSH 桌面 / CLI（电脑） | 解压后的 `package/` | `install-dsh.sh` / `install-dsh.ps1` |
 
@@ -43,7 +43,7 @@
 - `zongmi_clarify`：`ask` 生成最多 5 个问题（目标、交付物、范围限制、验收标准、注意事项），每个带推断选项与任务说明草稿；`answer` 写入你的回答并确认任务说明；`show` / `skip` 查看或跳过。
 - 需求模糊时，回合提醒会先走提问确认（`ask_user_question` / 卡片），确认后再用 `zongmi_brief` 开工。
 - 确认后的任务说明自动进入 `zongmi_brief` 的目标、验收标准和范围限制。
-- 若同时装了外部 `dsh-help-me-to-ask`：它已确认任务说明就直接采用，不重复问；未确认时优先走内嵌 `zongmi_clarify`。
+- 提问引导已原生内嵌在插件里（不依赖外部插件）；若同时装了外部 `dsh-help-me-to-ask`，它已确认的任务说明直接采用、不重复问。
 
 ### 2. 开工单：一句话目标，得到完整方案
 
@@ -75,7 +75,7 @@
 
 - `zongmi_orchestrate`：按任务关键词给出插件调度单（推荐插件、入口、顺序、冲突提醒）。
 - **AgentTeams 衔接**：已安装 `@nanmicoder/dsh-agent-teams` 且任务较复杂（≥3 个待办，或原话含团队 / 并行 / 分工等）时，总秘会提示用 `agent_teams_create`：先排成员与任务依赖图（`approval="required"`），本轮只出计划等批准，批准后由成员执行，最后用 `zongmi_task` / `zongmi_review` 验收。不能同轮批准。
-- **提问引导插件**：`dsh-help-me-to-ask` 可搭配使用，规则见「先听懂再动手」。
+- **提问引导**：已原生内嵌 `zongmi_clarify`（规则见「先听懂再动手」），不依赖外部插件；`dsh-help-me-to-ask` 仅作可选搭配。
 - 不调用旧总管（`dsh-master`）和顾问（`dsh-advisor`），互不干扰。
 
 ### 6. 下载与实时任务
@@ -187,7 +187,7 @@
      "active": true,
      "local": true,
      "name": "ciyuan-zongmi",
-     "version": "8.0.0-ciyuan.4",
+     "version": "8.0.0-ciyuan.5",
      "settings": { "authority": "full" }
    }
    ```
@@ -238,6 +238,14 @@ A：能。把 `PORTABLE.md` 的通用提示词贴过去，或按 `adapters/` 里
 ---
 
 ## 版本记录
+
+### 8.0.0-ciyuan.5
+
+- AgentTeams 人数上限 4 → 7：`decideAgentCount` 按任务量（3-4 件 2 人，之后每 4 件 +1 人，≥21 件 7 人，含 lead 封顶 7）；复杂任务至少 3 人；用户明确要团队也按任务量派、不硬凑；`buildAgentPlan` 接收 `count` 裁剪成员，补 `writer` / `coder` / `helper` 角色用于补齐。
+- `dependsOn` 修复：自动编号 `t1/t2/...` 字符串可直接引用（之前只认标题 / 原始 id / 数字）。
+- `TEAM_ASK_RE` 去掉「并行」：不再把「并行改两个文件」当成用户明确要团队。
+- 提问引导改为插件原生内置：`pre-step` 与 `zongmi_brief` 直接给 `zongmi_clarify` 指引，不再检测外部 `dsh-help-me-to-ask` 插件；AgentTeams 派遣纪律与提问引导条款已在 `ROLE_PROMPT` 常驻。
+- `formatAgentPlan` 缺 `count` 时不再硬编码 `complex=true`；测试补 count 裁剪到 7、t 编号依赖、外部词判定等用例，`node --test test/*.mjs` 21/21 通过。
 
 ### 8.0.0-ciyuan.4
 

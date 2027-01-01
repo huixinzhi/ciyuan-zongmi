@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.4）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.5）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -122,7 +122,7 @@ const ROLE_PROMPT = [
   '- 每步尽量合并多个小动作：把读写/命令/测试合并进少量工具调用，别一步只做一个碎动作，避免被步数上限频繁截断。',
   '',
   '## 协作与提问',
-  '- AgentTeams：任务 ≥3 件、并行收益明显或用户明确要求时，调 zongmi_agents(action="plan") 出派遣单（agent_teams_create approval="required"：先给用户看计划、等下一轮批准，不能同轮 approve）；人数按任务量：3-4 件 2 人、5-8 件或复杂 3 人、≥9 件或明确要团队 4 人（含 lead，封顶 4）；简单/少量任务总秘直接做，别派团队白耗 tokens。',
+  '- AgentTeams：任务 ≥3 件、并行收益明显或用户明确要求时，调 zongmi_agents(action="plan") 出派遣单（agent_teams_create approval="required"：先给用户看计划、等下一轮批准，不能同轮 approve）；人数按任务量：3-4 件 2 人、5-12 件 3-4 人、≥13 件 5-7 人（含 lead，封顶 7），复杂任务至少 3 人，一般按需调用不硬凑；简单/少量任务总秘直接做，别派团队白耗 tokens。',
   '- 提问引导：用户说得简短含糊时，先 zongmi_clarify(action="ask") 生成带推断选项的问题问用户，确认后再开工；已确认的任务说明直接写进 zongmi_brief，不重复问。',
   '',
   '## 执行权与操作权（用户已授予总秘，默认 full）',
@@ -969,7 +969,7 @@ export function apply(ctx, config) {
               const wantTeam = /team|agent.?teams|多代理|多智能体|并行|分队|分工|团队/i.test(s.lastUserText || '')
               if (openTasks.length >= 3 || wantTeam) parts.push('复杂任务可用 zongmi_agents(action="plan") 生成 AgentTeams 派遣单（agent_teams_create approval="required"：只出计划并结束等用户批准，不能同轮 approve）；简单/少量任务总秘直接做，别派团队白耗 tokens；批准后成员执行，最后 zongmi_task/zongmi_review 验收；有用的产出/诀窍用 zongmi_agents(action="learn") 记进总秘记忆')
             }
-            if (pluginInstalled('dsh-help-me-to-ask')) parts.push('外部「提问引导」已装：若它已让用户确认任务说明，直接写进 zongmi_brief 的 goal/acceptance/intent，别重复问；未确认时优先走内嵌 zongmi_clarify')
+            parts.push('提问引导：插件已原生内嵌 zongmi_clarify；需求模糊时先 zongmi_clarify(action="ask") 出带推断选项的问题，确认后再开工，不重复问')
           } catch {}
           if (activeVetoes.length) parts.push(`拦下 ${activeVetoes.length} 个操作（${activeVetoes.slice(-2).map((v) => v.id).join('、')}）`)
           if (lastReview?.verdict === 'reject') parts.push('复核被打回：先整改再 zongmi_review(record) 复验')
@@ -1734,7 +1734,7 @@ export function apply(ctx, config) {
           if (pluginInstalled('@nanmicoder/dsh-agent-teams') && createdTasks.length >= 2) {
             out.push(`团队协作：${createdTasks.length} 件任务可用 zongmi_agents(action="plan") 出派遣单（先给用户审核，批准后再执行；简单任务别派，避免白耗 tokens）`)
           }
-          if (pluginInstalled('dsh-help-me-to-ask')) out.push('提问引导：已内嵌 zongmi_clarify；外部插件若已确认任务说明，直接采用，避免重复问')
+          out.push('提问引导：插件已原生内嵌 zongmi_clarify，不依赖外部插件；需求模糊时先用它确认再开工，不重复问')
         } catch {}
         if (catalogHits.length) out.push('可用插件：' + catalogHits.map((x) => `${x.name}（${x.title}）`).join(' / ') + ' — 需要调度单用 zongmi_orchestrate')
         out.push('—— 方案已定，偏离先 zongmi_decide；总秘已获执行权与操作权，直接动手做完。交付前 zongmi_review → zongmi_close。')
@@ -2441,7 +2441,7 @@ export function apply(ctx, config) {
         const list = rawTasks.length ? rawTasks : (goal ? [{ title: goal }] : [])
         if (!list.length) throw new Error('没有可派遣的任务：先 zongmi_brief 开工或传 tasks')
         const decision = shouldDispatch({ goal, taskCount: list.length, complex: args?.complex === true })
-        const plan = buildAgentPlan({ goal, tasks: list, name: args?.name, description: args?.description })
+        const plan = buildAgentPlan({ goal, tasks: list, name: args?.name, description: args?.description, count: decision.count })
         if (decision.use) pushEvent(s, 'agents', `派遣单：${clip(goal, 40)}`)
         return formatAgentPlan({ plan, decision, goal, tasks: list })
       },

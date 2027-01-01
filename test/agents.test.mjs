@@ -32,10 +32,11 @@ test('派遣纪律：小任务不派，复杂/并行/明确要求才派', () => 
   assert.equal(shouldDispatch({ goal: '整理文档', taskCount: 1, complex: true }).use, true)
   assert.equal(shouldDispatch({ goal: '整理文档', taskCount: 1, userAsked: true }).use, true)
   assert.equal(shouldDispatch({ goal: '用团队并行整理三份文档', taskCount: 1 }).use, true)
+  assert.equal(shouldDispatch({ goal: '并行改两个文件', taskCount: 2 }).use, false)
   assert.match(shouldDispatch({ goal: '改个错别字', taskCount: 1 }).reason, /tokens|更快/)
 })
 
-test('decideAgentCount：按任务量定人数，含 lead 封顶 4', () => {
+test('decideAgentCount：按任务量定人数，含 lead 封顶 7', () => {
   assert.equal(decideAgentCount({ taskCount: 0 }), 0)
   assert.equal(decideAgentCount({ taskCount: 2 }), 0)
   assert.equal(decideAgentCount({ taskCount: 3 }), 2)
@@ -43,11 +44,16 @@ test('decideAgentCount：按任务量定人数，含 lead 封顶 4', () => {
   assert.equal(decideAgentCount({ taskCount: 5 }), 3)
   assert.equal(decideAgentCount({ taskCount: 8 }), 3)
   assert.equal(decideAgentCount({ taskCount: 9 }), 4)
-  assert.equal(decideAgentCount({ taskCount: 20 }), 4)
+  assert.equal(decideAgentCount({ taskCount: 12 }), 4)
+  assert.equal(decideAgentCount({ taskCount: 13 }), 5)
+  assert.equal(decideAgentCount({ taskCount: 20 }), 6)
+  assert.equal(decideAgentCount({ taskCount: 24 }), 7)
+  assert.equal(decideAgentCount({ taskCount: 50 }), 7)
   assert.equal(decideAgentCount({ taskCount: 1, complex: true }), 3)
-  assert.equal(decideAgentCount({ taskCount: 1, userAsked: true }), 4)
+  assert.equal(decideAgentCount({ taskCount: 1, userAsked: true }), 2)
   assert.equal(shouldDispatch({ goal: '整理三份文档', taskCount: 3 }).count, 2)
   assert.equal(shouldDispatch({ goal: '整理文档', taskCount: 1, complex: true }).count, 3)
+  assert.equal(shouldDispatch({ goal: '整理三份文档', taskCount: 1, userAsked: true }).count, 2)
   assert.equal(shouldDispatch({ goal: '改错别字', taskCount: 1 }).count, 0)
 })
 
@@ -90,6 +96,23 @@ test('dependsOn 按标题/编号匹配，不按下标对齐，且不依赖自己
   assert.deepEqual(plan.plan.tasks[0].dependencies, ['t2'])
   const numbered = buildAgentPlan({ goal: '并行整理', tasks: ['调研', { title: '复核', dependsOn: [1] }, '写索引'] })
   assert.deepEqual(numbered.plan.tasks[1].dependencies, ['t1'])
+})
+
+test('dependsOn 支持自动编号字符串（t1/t2）', () => {
+  const plan = buildAgentPlan({ goal: '并行整理', tasks: ['调研', { title: '复核', dependsOn: ['t1'] }] })
+  assert.deepEqual(plan.plan.tasks[1].dependencies, ['t1'])
+})
+
+test('人数判定真正裁剪成员，assignee 都在保留成员里', () => {
+  const five = buildAgentPlan({ goal: '五件执行类任务', tasks: ['写一', '写二', '写三', '写四', '写五'], count: 3 })
+  assert.equal(five.plan.members.length, 3)
+  assert.ok(five.plan.members.some((m) => m.name === 'lead'))
+  const two = buildAgentPlan({ goal: '三角色任务', tasks: ['调研', '写索引', '复核'], count: 2 })
+  assert.equal(two.plan.members.length, 2)
+  const names = new Set(two.plan.members.map((m) => m.name))
+  assert.ok(two.plan.tasks.every((t) => names.has(t.assignee)))
+  const seven = buildAgentPlan({ goal: '二十件任务', tasks: Array.from({ length: 20 }, (_, i) => `任务 ${i + 1}`), count: 7 })
+  assert.equal(seven.plan.members.length, 7)
 })
 
 test('formatAgentPlan：不建议派时不给调用单；建议派时给可执行 JSON 和先审后跑提醒', () => {

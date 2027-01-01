@@ -24,12 +24,20 @@
 
 ## 版本记录
 
+### 8.0.0-ciyuan.5：人数上限改 7 + 依赖编号修复 + 提问引导原生
+
+- `decideAgentCount` 上限 4 → 7：3-4 件 2 人，之后每 4 件 +1 人（`1 + ceil(n/4)`），≥21 件 7 人；复杂至少 3 人；用户明确要团队也按任务量派；`MAX_AGENTS = 7`。
+- `buildAgentPlan` 接收 `count` 裁剪成员（lead 必留，其余按任务出现顺序，角色不足按 `AGENT_ROLES` 补齐到 7），被裁角色任务改派到保留角色；`AGENT_ROLES` 增 `writer` / `coder` / `helper`，`roleKeyOf` 增写作与编码关键词。
+- `idOfRef` 增 `t${i+1}` 键，`dependsOn` 支持 `t1/t2` 字符串编号；`TEAM_ASK_RE` 去掉「并行」。
+- 提问引导改插件原生：`index.js` 的 pre-step 与 `zongmi_brief` 不再检测外部 `dsh-help-me-to-ask`，直接提示内嵌 `zongmi_clarify`。
+- `formatAgentPlan` 兜底不再硬编码 `complex: true`；`node --test test/*.mjs` 21/21 通过。
+
 ### 8.0.0-ciyuan.4：步数节奏 + 人数判定 + 常驻协作条款
 
 - `ROLE_PROMPT` 新增「步数与节奏」（每步合并小动作，8 步上限）与「协作与提问」（AgentTeams 派遣纪律与提问引导常驻，不靠会话记忆）；首轮 pre-step 提醒同样提示合并小动作。
 - `lib/agents.mjs` 新增 `decideAgentCount`：3-4 件 2 人、5-8 件或复杂 3 人、≥9 件或明确要团队 4 人（含 lead，封顶 4）；`shouldDispatch` 带 `count`，`formatAgentPlan` 输出建议人数。
 - `buildAgentPlan` 的 `dependsOn` 按标题/编号匹配并排除自身（原按下标映射会错配）。
-- 偏好 U1/U2 精简到 140 字内重新写入（原文字被 `LIMITS.pref` 截断）；测试补人数边界与依赖错序用例，19/19 通过。
+- 偏好 U3/U4 精简到 140 字内重新写入（原文字超 `LIMITS.pref=140` 被截断；改为精简文本，未取消截断机制）；测试补人数边界与依赖错序用例，19/19 通过。
 
 ### 8.0.0-ciyuan.3：自动压缩阈值改 70k
 
