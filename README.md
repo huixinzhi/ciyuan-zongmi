@@ -2,7 +2,7 @@
 
 给 AI 会话配一套靠谱的工作流程：先复述、再判断、动手做完、交付前复核、最后给延伸。它不是模型，是提示词规则 + 工具。
 
-当前版本 `8.0.0-ciyuan.15` · MIT · 适用 Maple Code、DSH-Go App、DSH 桌面 / CLI；其他 AI 软件用 [PORTABLE.md](PORTABLE.md)。
+当前版本 `8.0.0-ciyuan.16` · MIT · 适用 Maple Code、DSH-Go App、DSH 桌面 / CLI；其他 AI 软件用 [PORTABLE.md](PORTABLE.md)。
 
 ## 安装
 
@@ -35,7 +35,7 @@
 ## 验证
 
 ```bash
-npm test          # 离线测试：118 通过 / 0 失败（3 项真实 API 跳过）
+npm test          # 离线测试：124 通过 / 0 失败（3 项真实 API 跳过）
 npm run test:all  # 静态检查 14 项 + 离线测试
 npm run verify:pstack && npm run verify:skills
 ```

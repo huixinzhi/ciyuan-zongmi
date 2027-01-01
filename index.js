@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.15）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.16）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -25,7 +25,7 @@ import {
   detectIntentVeto, intentVetoHit, panShuText, reviewConvergence, reviewLine, closeReplay, xiaoShuText,
 } from './lib/shu.mjs'
 import { createShuAccess } from './lib/shu-io.mjs'
-import { REVIEW_GATES, evidenceWeak, gateAcceptEvidence } from './lib/review-gates.mjs'
+import { REVIEW_GATES, evidenceWeak, gateAcceptEvidence, INTERROGATE_CHECKS, reviewIndependence } from './lib/review-gates.mjs'
 import { gateTurnStep, stepCapNotice } from './lib/turn-steps.mjs'
 import { pstackIndex, pstackSearch, pstackRead, pstackHint } from './lib/pstack.mjs'
 import { routeTask, formatRoute } from './lib/skill-router.mjs'
@@ -2129,7 +2129,8 @@ export function apply(ctx, config) {
           subject: { type: 'string', description: 'record 用：被复核对象（commit / 文件 / 任务编号）' },
           materials: { type: 'array', items: { type: 'string' }, description: 'record 用：实际交给复核者的材料（路径 / 任务单 / 命令输出）' },
           fixNote: { type: 'string', description: 'record 用：发现问题后的修复说明（可选）' },
-          executor: { type: 'string', description: 'record 用：执行者（被复核内容的作者/模型，可选）' },
+          executor: { type: 'string', description: 'record 用：执行者（被复核内容的作者，可选）' },
+          executorModel: { type: 'string', description: 'record 用：执行者模型（可选；与 model 相同则不认定为独立模型复核）' },
         },
         additionalProperties: false,
       },
@@ -2156,18 +2157,21 @@ export function apply(ctx, config) {
           const materials = Array.isArray(args?.materials) ? args.materials.slice(0, 10).map((x) => clip(x, 160)).filter(Boolean) : []
           const fixNote = clip(args?.fixNote, 200)
           const executor = clip(args?.executor, 80)
+          const executorModel = clip(args?.executorModel, 60)
           const originalTask = clip(briefRec?.goal || s.decision?.goal || '', 160)
+          const independence = reviewIndependence({ executor, reviewer, model, executorModel })
           for (const it of conv.items) if (!items.includes(it)) items.push(it)
           if (conv.verdict === 'fail' && verdict === 'pass') verdict = 'reject'
+          if (independence.block && verdict === 'pass') verdict = 'conditional'
           const durationMs = Number.isFinite(Number(args?.durationMs)) ? Math.max(0, Math.floor(Number(args.durationMs))) : null
           while (s.reviews.length >= MAX_REVIEWS) s.reviews.shift()
-          const rec = { id: 'R' + s.nextReview++, at: nowIso(), verdict, summary, reviewer, model, durationMs, items, briefId: briefRec?.id || '', subject, materials, fixNote, executor, originalTask, finalAccept: verdict === 'pass' }
+          const rec = { id: 'R' + s.nextReview++, at: nowIso(), verdict, summary, reviewer, model, durationMs, items, briefId: briefRec?.id || '', subject, materials, fixNote, executor, executorModel, originalTask, independence: independence.level, independenceNote: independence.note, finalAccept: verdict === 'pass' }
           s.reviews.push(rec)
           s.lastReviewAt = rec.at
           s.lastReviewTurn = s.turns || 0
           pushEvent(s, 'review', `复核 ${rec.id} ${verdict}`)
           saveState(sid)
-          const meta = [briefRec ? `任务单：${briefRec.id}${subject ? ' · 对象：' + subject : ''}` : '未关联任务单（legacy）', model ? `模型：${model}` : '', durationMs !== null ? `耗时：${(durationMs / 1000).toFixed(1)}s` : '', items.length ? `不通过条目：${items.join('；')}` : ''].filter(Boolean).join(' · ')
+          const meta = [briefRec ? `任务单：${briefRec.id}${subject ? ' · 对象：' + subject : ''}` : '未关联任务单（legacy）', model ? `模型：${model}` : '', durationMs !== null ? `耗时：${(durationMs / 1000).toFixed(1)}s` : '', items.length ? `不通过条目：${items.join('；')}` : '', `独立性：${independence.level}（${independence.note}）`].filter(Boolean).join(' · ')
           return `【总秘·复核已记录】${rec.id} · ${verdict}${verdict === 'reject' ? '（必须整改后重新复核，禁止硬交付）' : verdict === 'conditional' ? '（按意见整改后交付）' : '（可交付）'}${meta ? '\n' + meta : ''}\n摘要：${summary}\n下一步：${verdict === 'reject' ? '整改 → zongmi_task(update) → 再 zongmi_review record 复验' : 'zongmi_close 结项 → 交付'}` + '\n' + reviewLine({ model, durationMs, verdict, items, skippable: false }) + '\n' + convLine
         }
         const reviewer = cfg.reviewer || DEFAULTS.reviewer
@@ -2195,6 +2199,7 @@ export function apply(ctx, config) {
           '二、验收证据够不够：每个 zongmi_task 的验收项是否都有实际产物证据（文件路径 / 命令输出 / diff），缺证据的列出来。',
           '三、还差哪一点：对照用户原始要求逐条核对，交付前必须补什么、有哪些风险/回归/兼容问题。',
           ...REVIEW_GATES.split('\n'),
+          ...INTERROGATE_CHECKS.map((x) => '反向审查（Interrogate）：' + x),
           '没有发现问题就只回一行：无异议。',
           focus ? `重点聚焦：${focus}` : '',
           '--- 复核提示结束 ---',

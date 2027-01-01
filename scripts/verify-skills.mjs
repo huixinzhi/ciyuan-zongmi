@@ -1,6 +1,6 @@
 // 技能库质量检查：60 技能专属元数据、非空字段、24 原则、通用环检测、12 类路由与工作流。
 import { pstackIndex } from '../lib/pstack.mjs'
-import { TASK_TYPES, SKILL_META, skillMeta, routeTask, WORKFLOWS } from '../lib/skill-router.mjs'
+import { TASK_TYPES, SKILL_META, skillMeta, routeTask, WORKFLOWS, findDuplicateSkills } from '../lib/skill-router.mjs'
 
 let failed = 0
 const check = (name, cond, extra = '') => { console.log(`${cond ? 'PASS' : 'FAIL'} | ${name}${cond || !extra ? '' : ' | ' + extra}`); if (!cond) failed++ }
@@ -36,6 +36,8 @@ check('审查类工作流含 interrogate', WORKFLOWS.review.join(' ').includes('
 const arch = routeTask('设计一个模块架构并比较方案')
 check('routeTask 返回 workflow', arch.type === 'architecture' && Array.isArray(arch.workflow) && arch.workflow.length > 0)
 check('correct 技能有专属元数据', Object.prototype.hasOwnProperty.call(SKILL_META, 'correct') && SKILL_META.correct.purpose.includes('纠正'))
+const dups = findDuplicateSkills()
+check('技能元数据无重复（purpose / triggers）', dups.length === 0, dups.map((d) => d.names.join('/')).join(';'))
 
 console.log(failed ? `FAILED ${failed}` : 'ALL PASS')
 process.exit(failed ? 1 : 0)
