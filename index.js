@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.7）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.8）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -2039,6 +2039,22 @@ export function apply(ctx, config) {
         const { sid, s } = await withSession(exec)
         if (!s) throw new Error('当前没有会话 ID，无法操作预测')
         const action = ['add', 'hit', 'miss', 'list'].includes(args?.action) ? args.action : 'list'
+        const predStats = (all) => {
+          const hit = all.filter((x) => x.status === 'hit').length
+          const miss = all.filter((x) => x.status === 'miss').length
+          const open = all.filter((x) => x.status === 'open').length
+          const done = hit + miss
+          return `命中 ${hit} / 证伪 ${miss} / 待验证 ${open}，命中率 ${done ? Math.round((hit / done) * 100) + '%' : '—'}`
+        }
+        const readCalib = async () => {
+          try {
+            const st = getStorage()
+            if (!st?.get) return ''
+            const c = (await st.get('predictCalib')) || {}
+            const h = Number(c.hit) || 0, m = Number(c.miss) || 0
+            return h + m ? `跨会话校准：已判定 ${h + m} 条，命中率 ${Math.round((h / (h + m)) * 100)}%（命中 ${h} / 证伪 ${m}）` : ''
+          } catch { return '' }
+        }
         if (action === 'add') {
           const p = addPrediction(s, { text: args?.text, trigger: args?.trigger, countermeasure: args?.countermeasure, type: args?.type, from: 'user' })
           if (!p) return '【总秘·预测】内容为空或已有相同预测，未新增。'
@@ -2049,14 +2065,31 @@ export function apply(ctx, config) {
           const p = findPred(s, args?.id)
           p.status = action
           pushEvent(s, 'predict', `${p.id} ${action === 'hit' ? '命中' : '证伪'}`)
+          saveChain = saveChain.then(async () => {
+            try {
+              const st = getStorage()
+              if (st?.get && st?.set) {
+                const c = (await st.get('predictCalib')) || {}
+                c.hit = Number(c.hit) || 0
+                c.miss = Number(c.miss) || 0
+                c[action] = c[action] + 1
+                await st.set('predictCalib', c)
+              }
+            } catch {}
+          }).catch(() => {})
           saveState(sid)
           const all = s.predictions
           const hit = all.filter((x) => x.status === 'hit').length
           const miss = all.filter((x) => x.status === 'miss').length
-          return `【总秘·预测更新】${p.id} → ${action === 'hit' ? '命中' : '证伪'}；当前命中 ${hit} / 证伪 ${miss} / 还没结果 ${all.filter((x) => x.status === 'open').length}。`
+          const done = hit + miss
+          return `【总秘·预测更新】${p.id} → ${action === 'hit' ? '命中' : '证伪'}；当前命中 ${hit} / 证伪 ${miss} / 还没结果 ${all.filter((x) => x.status === 'open').length}${done ? `，本会话命中率 ${Math.round((hit / done) * 100)}%` : ''}。`
         }
-        if (!s.predictions.length) return '【总秘·预测】暂无预测。'
-        return '【总秘·预测】\n' + s.predictions.slice().reverse().map((p) => `${p.id} [${p.status}/${p.type}] ${p.text}${p.countermeasure ? '｜对策：' + p.countermeasure : ''}`).join('\n')
+        if (!s.predictions.length) {
+          const calib = await readCalib()
+          return '【总秘·预测】暂无预测。' + (calib ? '\n' + calib : '')
+        }
+        const calib = await readCalib()
+        return '【总秘·预测】本会话：' + predStats(s.predictions) + (calib ? '\n' + calib : '') + '\n' + s.predictions.slice().reverse().map((p) => `${p.id} [${p.status}/${p.type}] ${p.text}${p.countermeasure ? '｜对策：' + p.countermeasure : ''}`).join('\n')
       },
     })
     probe.tools++
