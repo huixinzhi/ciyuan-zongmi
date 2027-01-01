@@ -10,7 +10,7 @@
 
 ## 30 秒上手（Maple Code / DSH-Go App）
 
-1. 下载 `ciyuan-zongmi-7.5.0-ciyuan.1.tgz`（npm pack 打的包，两种 App 都能导入）。
+1. 下载 `ciyuan-zongmi-7.5.2-ciyuan.1.tgz`（npm pack 打的包，两种 App 都能导入）。
    - Maple Code：设置 → 插件 → **导入插件包** → 选它。
    - DSH-Go App：设置 → 插件 → 已安装 页顶部 **从本地导入** → 选它（只认 npm pack 的 `.tgz`，别选 zip）。
 2. 重启（Maple Code 要重启；DSH-Go 本机引擎导入后按提示重启引擎）。
@@ -28,9 +28,9 @@
 
 | 你在哪用 | 下载哪个 | 怎么装 |
 |---|---|---|
-| Maple Code（手机） | `ciyuan-zongmi-7.5.0-ciyuan.1.tgz` | 设置 → 插件 → 导入插件包 |
+| Maple Code（手机） | `ciyuan-zongmi-7.5.2-ciyuan.1.tgz` | 设置 → 插件 → 导入插件包 |
 | DSH-Go App（手机） | 同一个 `.tgz` | 设置 → 插件 → 已安装 → 从本地导入（只认 npm pack 的 `.tgz`） |
-| DSH 桌面 / DSH CLI（电脑） | `ciyuan-zongmi-7.5.0-ciyuan.1-pc.zip` | 解压后看 `README-电脑端.md`：跑 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）；也可以手动拷到 `~/.dsh/plugins/ciyuan-zongmi` 再在 `cordis.yml` 加一条 `insert` |
+| DSH 桌面 / DSH CLI（电脑） | `ciyuan-zongmi-7.5.2-ciyuan.1-pc.zip` | 解压后看 `README-电脑端.md`：跑 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）；也可以手动拷到 `~/.dsh/plugins/ciyuan-zongmi` 再在 `cordis.yml` 加一条 `insert` |
 
 电脑端（DSH）没有 `dshGo` 时总秘会自动把状态存在 `~/.dsh/ciyuan-zongmi/` 下，重启不丢；门禁、否决、红线照常生效。胶囊和面板要宿主带 dshGo 桥（Maple Code 和 DSH-Go App 都有；纯 DSH 桌面 / CLI 没有）。
 
@@ -46,7 +46,10 @@
 | 有多个方案 | 自己按「见效快／成本低／风险小／可回退／长期值」打分，给推荐和改选条件 |
 | 事情可能黄 | 拍板前先倒推「最可能怎么失败」，给早期信号和对策 |
 | 大改动交付前 | 交第二个模型独立复核，不通过不交给你 |
-| 每轮结束 | 顺手给 5 条「延伸」（前 3 条延伸 + 后 2 条推演） |
+| 手动压缩上下文 | 面板「上下文管理」卡中的「压缩上下文」按钮，或 `/zongmi context compact`：优先 DSH 原生压缩，失败则写 450 字摘要；胶囊保持纯文本，不做压缩入口 |
+| 长任务在跑（构建/测试/安装/下载等） | 面板多一张「实时任务」卡（最多 5 条）：动作中文名（构建项目/运行测试/下载…）、已用时间、阶段进度与百分比；胶囊优先显示当前任务进度，没任务时照旧显示推演/状态。下载用 download_file：后台下载、并行分段、`/tp-download pause|resume <job-id>` 暂停/继续、resume 续传、sha256 校验（下载器移植自 dsh-live-task-progress，MIT） |
+| 普通对话执行中（你发话→我干活） | 面板多一张「正在执行」卡：实时进度条（第 N/8 步，上限 8 步）、最近完成动作、已用工具、已用时间与最近动作历史；到第 8 步自动提示收尾并拦截继续调用工具；胶囊显示「执行中 · 第 N/8 步」；完成后显示「上一轮用时 x 秒 · n 步 · m 个工具」。任务清单全部完成后再提新要求会自动登记新任务（进度条 1/1 → 0/1） |
+| 每轮结束 | 顺手给 1-3 条下一步建议 |
 | 模型忘了先开工 | 门禁拦一次提醒；它还硬闯就直接替你补一张最小开工单，不会卡死 |
 
 ### 权限：执行权 + 操作权
@@ -81,7 +84,7 @@
      "active": true,
      "local": true,
      "name": "ciyuan-zongmi",
-     "version": "7.5.0-ciyuan.1",
+     "version": "7.5.2-ciyuan.1",
      "settings": { "authority": "full" }
    }
    ```
@@ -125,7 +128,7 @@
 
 ---
 
-## 工具一览（19 个，模型按需调用）
+## 工具一览（20 个，模型按需调用）
 
 | 工具 | 一句话 |
 |---|---|
@@ -141,7 +144,8 @@
 | `zongmi_reframe` | 升维 |
 | `zongmi_understand` | 读懂你的话 |
 | `zongmi_foresee` | 用户下一步推演：接下来可能怎么做、苗头信号、提前准备 |
-| `zongmi_context` | 上下文管理：看占用、压缩摘要、检索摘要/记忆/任务 |
+| `zongmi_context` | 上下文管理：看占用、压缩摘要（≤450 字）、检索摘要/记忆/任务；达到阈值自动生成摘要，回合结束且 host 有 compaction 服务时还会调原生压缩真正缩减上下文 |
+| `download_file` | 后台下载 HTTP(S) 文件：并行分段、断点续传（resume）、SHA-256 校验、实时进度（/tp-download pause\|resume <job-id> 暂停或继续） |
 | `zongmi_orchestrate` | 调度其它插件 |
 | `zongmi_memory` / `zongmi_profile` | 会话备忘 / 长期偏好 |
 | `zongmi_close` | 结项检查 |
@@ -168,7 +172,7 @@ A：默认会动手（这是给它的权限）。但根级删除、格式化、�
 A：胶囊与面板要宿主带 dshGo 桥（Maple Code 和 DSH-Go App 都有，纯 DSH 桌面 / CLI 没有）。工具、门禁、否决、红线、命令（`/zongmi`）都正常；状态会存到 `~/.dsh/ciyuan-zongmi/`。
 
 **Q：在 DSH-Go App「从本地导入」里选文件，提示「请选择由 npm pack 生成的 .tgz 插件包」？**
-A：那个入口只认 npm pack 打的 `.tgz`（主包 `ciyuan-zongmi-7.5.0-ciyuan.1.tgz` 就是），不能选 `-pc.zip`，也不能选别的压缩包。7.1.0-ciyuan.16 起发布的主 tgz 就是 npm pack 产物，直接选它。
+A：那个入口只认 npm pack 打的 `.tgz`（主包 `ciyuan-zongmi-7.5.2-ciyuan.1.tgz` 就是），不能选 `-pc.zip`，也不能选别的压缩包。7.1.0-ciyuan.16 起发布的主 tgz 就是 npm pack 产物，直接选它。
 
 **Q：放在别的 AI 软件里能用吗？**
 A：能。`PORTABLE.md` 是通用版提示词，`adapters/` 里给了 Claude Code、Cursor、Codex、Gemini CLI、Cline、Windsurf 各自该放哪个文件。

@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；7.5.0-ciyuan.1）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；7.5.2-ciyuan.1）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -13,12 +13,15 @@ import {
   readIntent, premortem, scoreTradeoff, reframeGoal, adapterContent, foreseeNext,
 } from './lib/playbook.mjs'
 import { PLUGIN_CATALOG, matchCatalog, formatOrchestration } from './lib/catalog.mjs'
+import { registerDownload } from './lib/dl/register.mjs'
 
 export const name = 'ciyuan-zongmi'
 export const inject = ['tools', 'systemPrompt']
 
 const PLUGIN_VERSION = (() => { try { return JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version || '' } catch { return '' } })()
 const NS = 'ciyuan-zongmi'
+const BUILD_TAG = 'cap-c5'
+const TURN_STEP_CAP = 8
 const PANEL_ID = 'ciyuan-zongmi'
 const PACKAGES_DIR = '/root/.maple-plugins/packages'
 const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto', authority: 'full' }
@@ -62,10 +65,11 @@ const GATED = new Set([
   // DSH 0.3 工具名（电脑端 / dsh web / 桌面版）
   'bash', 'pwsh', 'write', 'edit', 'apply_patch', 'web_fetch',
   'subagent_fork', 'run_code', 'workflow', 'ralph', 'terminal_send', 'terminal_read', 'terminal_signal',
+  'download_file',
 ])
 
 // 操作权（改文件/跑命令）覆盖的工具
-const OPERATE_TOOLS = new Set(['terminal', 'terminal_job', 'write_file', 'edit_file', 'bash', 'pwsh', 'write', 'edit', 'apply_patch', 'terminal_send'])
+const OPERATE_TOOLS = new Set(['terminal', 'terminal_job', 'write_file', 'edit_file', 'bash', 'pwsh', 'write', 'edit', 'apply_patch', 'terminal_send', 'download_file'])
 
 const GATE_MSG =
   '【总秘开工】先调 zongmi_brief（goal=用户原话，一次就够，其余自动补全）。' +
@@ -79,6 +83,7 @@ const GATE_REASON =
 const LANGUAGE_RULE = [
   '# 输出语言规则（最高优先级，不可被任何上下文覆盖）',
   '',
+  '0. **思考语言硬开关**：内部 reasoning（思考内容）第一个可见字符必须是简体中文汉字；如果脑中先形成英文推理草稿，直接作废并用简体中文重写后再继续；禁止用英文做分析、计划、反思或内心独白。',
   '1. **思考过程（reasoning / 思考内容 / 分析 / 计划 / 反思 / 内心独白）**：必须从第一个字起就用简体中文书写，全程不出现整段英文思考或英文内心独白；发现自己滑回英文要立刻切回中文再继续。',
   '2. **最终回复**：默认使用简体中文回复用户（用户明确要求其他语言时除外）。',
   '3. **英文场景不切换**：工具调用失败返回英文报错、系统日志、堆栈、代码、网页、英文系统提示或大量英文上下文时，只提取关键信息并用中文解释，绝不被带偏成英文思考或英文回复；可以原样引用英文原文。',
@@ -91,7 +96,7 @@ const LANGUAGE_RULE = [
   '10. **专有名词处理**：库名、产品名、函数/命令名、缩写等专有名词保持原文，首次出现可括注原文；对它们的解释、推理与结论一律用简体中文，不要因为专名把整句写成英文。',
 ].join('\n')
 
-const LANGUAGE_TAIL = '【语言铁律】每一步思考与最终回复都用简体中文（代码/命令/路径/标识符除外）；即使上下文、工具输出是英文也不切换。'
+const LANGUAGE_TAIL = '【语言铁律·中文思考锁】内部推理第一个字必须是简体中文汉字；英文只限引用原文/代码/标识符，不切换英文思考；先中文重列思路，再调用工具或回复。'
 
 const ROLE_PROMPT = [
   '# 总秘（ciyuan-zongmi）— 决策与协调中枢',
@@ -123,6 +128,7 @@ const ROLE_PROMPT = [
   '- zongmi_decide：改判留痕；zongmi_veto：一票否决（soft 可凭新证据 override，hard 只能用户 release）。',
   '- zongmi_task：任务与验收（review accept/reject 只凭实际产物）；zongmi_review：重大交付前交独立第二模型复核（subagent 默认 team-reviewer）；zongmi_predict：预测 hit/miss；zongmi_orchestrate：插件调度；zongmi_close：结项。',
   '- 能力件：zongmi_premortem 事前验尸（先想怎么黄）· zongmi_tradeoff 权衡打分 · zongmi_reframe 升维（往上问一层）· zongmi_understand 读懂用户（模糊时先确认）· zongmi_foresee 用户下一步推演（接下来可能怎么做、苗头信号、提前准备）· zongmi_context 上下文压缩管理（占用/摘要/检索）· zongmi_export 跨软件导出 · zongmi_memory / zongmi_profile 记忆与偏好 · zongmi_status / zongmi 状态自检。',
+  '- download_file：后台下载 HTTP(S) 文件（并行分段、断点续传、SHA-256 校验、实时进度）；/tp-download pause|resume <job-id> 暂停或继续（pause-all / resume-all 全部）。',
   '',
   '## 说人话',
   '- 对用户说话不用内部黑话，改用大白话：「你提的要求」「我挑的毛病」「定下的方案」「做完的标准」「还有哪没对上」。',
@@ -318,6 +324,11 @@ export function apply(ctx, config) {
   const mainSessions = new Set()
   const sessionParents = new Map()
   const ctxMeter = new Map()
+  let jobsSvc = null
+  let compactionSvc = null
+  let agentsSvc = null
+  const compactTries = new Map()
+  const compactInflight = new Set()
   const recordParent = (sink) => {
     try {
       const sess = sink?.session || sink
@@ -328,14 +339,6 @@ export function apply(ctx, config) {
         if (sessionParents.size > 600) { const first = sessionParents.keys().next().value; sessionParents.delete(first) }
       }
     } catch {}
-  }
-  // 子会话（子代理）：有 parentSession 或 header.origin === 'subagent'，不能当成主会话登记，否则继承链失效
-  const isChildSession = (sink) => {
-    try {
-      const sess = sink?.session || sink
-      const h = sess?.header
-      return Boolean((h && typeof h.parentSession === 'string' && h.parentSession) || (h && h.origin === 'subagent') || sess?.parentSession)
-    } catch { return false }
   }
   let saveChain = Promise.resolve()
   let notifyTimer = null
@@ -507,7 +510,7 @@ export function apply(ctx, config) {
     if (raw.contextBrief && typeof raw.contextBrief === 'object' && typeof raw.contextBrief.brief === 'string') {
       out.contextBrief = {
         at: typeof raw.contextBrief.at === 'string' ? raw.contextBrief.at : '',
-        brief: clip(raw.contextBrief.brief, 900),
+        brief: clip(raw.contextBrief.brief, 450),
         savedFrom: raw.contextBrief.savedFrom && typeof raw.contextBrief.savedFrom === 'object'
           ? { msgs: num(raw.contextBrief.savedFrom.msgs, 0), tokens: num(raw.contextBrief.savedFrom.tokens, 0) } : null,
       }
@@ -693,6 +696,11 @@ export function apply(ctx, config) {
             if (stateSid !== sid) loadSession(stateSid).catch(() => {})
             return undefined
           }
+          if (s.liveTurn && (s.liveTurn.step || 0) >= TURN_STEP_CAP && GATED.has(exec.name) && exec.agent?.session?.id === stateSid) {
+            probe.guardDenied++
+            s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
+            return { reason: `【总秘·步数上限】本轮已到第 ${s.liveTurn.step} 步（上限 ${TURN_STEP_CAP} 步）：停止调用工具，直接用简体中文总结本轮结果与下一步建议。` }
+          }
           // 权限：执行权被收回 → 所有动手类工具都拦；操作权被收回 → 改文件/终端类拦
           const auth = authOf(s, cfg)
           if (!auth.exec && GATED.has(exec.name)) {
@@ -758,6 +766,16 @@ export function apply(ctx, config) {
         s.stats.toolCalls = (s.stats.toolCalls || 0) + 1
         if (result?.isError) s.stats.toolErrors = (s.stats.toolErrors || 0) + 1
         try {
+          if (s.liveTurn) {
+            const label = toolLabelZh(exec?.name)
+            s.liveTurn.tools = (s.liveTurn.tools || 0) + 1
+            s.liveTurn.lastTool = label
+            s.liveTurn.lastDone = label
+            s.liveTurn.phase = 'done'
+            s.liveTurn.history = [...(s.liveTurn.history || []), `第 ${s.liveTurn.step || 1} 步：完成 ${label}`].slice(-8)
+          }
+        } catch {}
+        try {
           const txt = String(textOfContent(result?.content) || '')
           const latin = (txt.match(/[A-Za-z]/g) || []).length
           const han = (txt.match(/[\u4e00-\u9fff]/g) || []).length
@@ -779,22 +797,46 @@ export function apply(ctx, config) {
         if (decision?.kind !== 'enter' || !Array.isArray(decision.messages)) return decision
         const sid = payload?.agent?.session?.id ?? payload?.agent?.id
         if (typeof sid !== 'string' || !sid) return decision
-        // 子会话不注入总秘提醒、不登记为主会话（门禁/否决/权限仍经 parentSession 链继承主会话）
-        if (isChildSession(payload?.agent?.session)) { recordParent(payload?.agent?.session); return decision }
         if (payload?.step !== 1) {
           const st0 = cache.get(sid)
-          const alert = !!(st0 && st0.langAlert)
+          const stepNum = Number(payload.step) || 1
+          if (st0) {
+            if (!st0.liveTurn) st0.liveTurn = { startedAt: Date.now(), step: stepNum, tools: 0, lastTool: '', lastDone: '', phase: 'thinking', history: [] }
+            else {
+              if (stepNum > (st0.liveTurn.step || 0)) {
+                st0.liveTurn.step = stepNum
+                st0.liveTurn.history = [...(st0.liveTurn.history || []), `第 ${stepNum} 步：继续思考与执行`].slice(-8)
+              }
+              st0.liveTurn.phase = 'thinking'
+            }
+          }
+          const alert = !!(st0 && (st0.langAlert || st0.langForce))
           if (st0) st0.langAlert = false
-          if (!alert) return decision
-          // 按需：平时不注入；只有检测到英文工具结果或英文思考时，下一步前补一条强提醒
-          const lmsg = { id: 'zongmi-' + randomUUID(), role: 'user', content: [{ type: 'text', text: '【语言铁律】刚才的工具输出或思考出现英文：只引用原文，立刻用简体中文继续思考和回复，不切换英文。之前出现的英文思考也请忽略。' }], source: { kind: 'ciyuan-zongmi-reminder', form: 'snapshot' } }
-          return { ...decision, messages: [...decision.messages, lmsg] }
+          const msgs = []
+          if (stepNum >= TURN_STEP_CAP) {
+            msgs.push({ id: 'zongmi-' + randomUUID(), role: 'user', content: [{ type: 'text', text: `【总秘·步数上限】本轮已到第 ${Math.min(stepNum, TURN_STEP_CAP)}/${TURN_STEP_CAP} 步：这是最后一步，停止调用工具，直接用简体中文总结结果并收尾。` }], source: { kind: 'ciyuan-zongmi-reminder', form: 'snapshot' } })
+          }
+          if (alert) {
+            msgs.push({ id: 'zongmi-' + randomUUID(), role: 'user', content: [{ type: 'text', text: '【中文思考锁】此前出现英文推理/输出：本步内部推理必须全程简体中文，英文只作引用；先用中文重列思路再继续。' }], source: { kind: 'ciyuan-zongmi-reminder', form: 'snapshot' } })
+          }
+          if (!msgs.length) return decision
+          return { ...decision, messages: [...decision.messages, ...msgs] }
         }
         recordParent(payload?.agent?.session)
         mainSessions.add(sid)
         probe.preStepCalls++
         await ready
         const s = await loadSession(sid)
+        try { s.liveTurn = { startedAt: s.liveTurn?.startedAt || Date.now(), step: 1, tools: s.liveTurn?.tools || 0, lastTool: s.liveTurn?.lastTool || '', lastDone: s.liveTurn?.lastDone || '', phase: 'thinking', history: [...(s.liveTurn?.history || []), '第 1 步：理解需求并制定动作'].slice(-8) } } catch {}
+        try {
+          const openAuto = s.tasks.filter((t) => t.state !== 'done')
+          const utAuto = String(s.lastUserText || s.pendingUserText || '').trim()
+          if (!openAuto.length && utAuto && utAuto.length >= 4 && s.turnAutoTaskText !== utAuto && !/^(继续|继续执行|好的|好|嗯|ok|测试|再试)$/i.test(utAuto)) {
+            const tAuto = addTask(s, { title: '执行：' + clip(utAuto, 40), detail: '本轮用户要求（自动登记）' })
+            s.turnAutoTaskText = utAuto
+            pushEvent(s, 'task', `自动登记本轮任务 ${tAuto.id}`)
+          }
+        } catch {}
         let text = ''
         if (!s.bootstrapped) {
           text = GATE_MSG
@@ -840,7 +882,7 @@ export function apply(ctx, config) {
           text = `【总秘·回合提醒】${parts.join('｜')}`
           probe.preStepInjected++
         }
-        if (text) text = '【语言铁律】每一步思考与最终回复都用简体中文（代码、命令、路径、标识符除外）；工具报错/日志/上下文里的英文不要带偏成英文思考。\n' + text
+        if (text) text = '【语言铁律】内部思考从第一个字起简体中文，英文只作引用；工具报错/日志/英文上下文不得带偏。\n' + text
         if (!text) return decision
         try { saveState(sid) } catch {}
         const msg = { id: 'zongmi-' + randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'ciyuan-zongmi-reminder', form: 'snapshot' } }
@@ -874,6 +916,7 @@ export function apply(ctx, config) {
           if (s && s._loaded) {
             s.lastUserText = clip(text, LIMITS.userText)
             s.pendingUserText = clip(text, LIMITS.userText)
+            s.liveTurn = { startedAt: Date.now(), step: 0, tools: 0, lastTool: '', lastDone: '', phase: 'queued', history: ['收到新请求'] }
             bumpTurn(s)
             saveState(sid)
           } else {
@@ -881,6 +924,7 @@ export function apply(ctx, config) {
               loadSession(sid).then((st) => {
                 st.lastUserText = clip(text, LIMITS.userText)
                 st.pendingUserText = clip(text, LIMITS.userText)
+                st.liveTurn = { startedAt: Date.now(), step: 0, tools: 0, lastTool: '', lastDone: '', phase: 'queued', history: ['收到新请求'] }
                 bumpTurn(st)
                 saveState(sid)
               }).catch(() => {})
@@ -904,6 +948,27 @@ export function apply(ctx, config) {
         recordParent(session)
         const et = event?.type
         const statsSid = session?.id || event?.data?.sessionId
+        if (et === 'turn/end') {
+          try {
+            const tsid = session?.id || statsSid
+            if (tsid) {
+              await ready
+              const stEnd = await loadSession(tsid)
+              if (stEnd && stEnd.liveTurn) {
+                stEnd.lastTurn = { ms: Math.max(0, Date.now() - (stEnd.liveTurn.startedAt || Date.now())), steps: stEnd.liveTurn.step || 1, tools: stEnd.liveTurn.tools || 0, at: nowIso() }
+                stEnd.liveTurn = null
+                saveState(tsid)
+              }
+              if (stEnd) {
+                try {
+                  const timer = setTimeout(() => { void maybeNativeCompact(tsid, stEnd) }, 1500)
+                  timer.unref?.()
+                } catch {}
+              }
+            }
+          } catch {}
+          return
+        }
         if (statsSid && (et === 'user/message' || et === 'assistant/message' || et === 'tool/result')) {
           const seq = Number.isFinite(event?.seq) ? event.seq : null
           let meter = ctxMeter.get(statsSid)
@@ -937,7 +1002,7 @@ export function apply(ctx, config) {
                 if (reason) {
                   const lr = (reason.match(/[A-Za-z]/g) || []).length
                   const hr = (reason.match(/[\u4e00-\u9fff]/g) || []).length
-                  if (lr >= 40 && hr < lr / 4) s0.langAlert = true
+                  if (lr >= 40 && hr < lr / 4) { s0.langAlert = true; s0.langForce = true }
                 }
               } catch {}
             }
@@ -956,6 +1021,7 @@ export function apply(ctx, config) {
         const s = await loadSession(sid)
         s.lastUserText = clip(text, LIMITS.userText)
         s.pendingUserText = clip(text, LIMITS.userText)
+        if (!s.liveTurn) s.liveTurn = { startedAt: Date.now(), step: 0, tools: 0, lastTool: '', lastDone: '', phase: 'queued', history: ['收到新请求'] }
         bumpTurn(s)
         saveState(sid)
       } catch {}
@@ -1032,7 +1098,7 @@ export function apply(ctx, config) {
   try {
     ctx.effect(() => ctx.systemPrompt.section({
       name: 'ciyuan-zongmi:think-language',
-      order: 999999,
+      order: 2147483647,
       interpolate: false,
       text: LANGUAGE_RULE + '\n\n' + LANGUAGE_TAIL,
     }))
@@ -1043,7 +1109,7 @@ export function apply(ctx, config) {
     const sid = sidOf(exec)
     if (!sid) return { sid: '', s: null }
     recordParent(exec?.agent?.session)
-    if (!isChildSession(exec?.agent?.session)) mainSessions.add(sid)
+    mainSessions.add(sid)
     const s = await loadSession(sid)
     if (opts.register && s && !s.bootstrapped) s.bootstrapped = true
     return { sid, s }
@@ -1071,17 +1137,20 @@ export function apply(ctx, config) {
   function autoContextBrief(s) {
     try {
       const parts = []
-      if (s?.decision?.text) parts.push('方案：' + s.decision.text)
-      if (s?.decision?.acceptance) parts.push('验收：' + s.decision.acceptance)
+      if (s?.lastUserText) parts.push('最近原话：' + clip(s.lastUserText, 70))
+      if (s?.decision?.text) parts.push('方案：' + clip(s.decision.text, 120))
       const openT = (s?.tasks || []).filter((t) => t.state !== 'done')
-      if (openT.length) parts.push('未完成：' + openT.slice(-6).map((t) => `${t.id} ${clip(t.title, 30)}`).join('；'))
-      if (s?.lastUserText) parts.push('用户最近原话：' + clip(s.lastUserText, 80))
+      if (openT.length) parts.push('未完成：' + openT.slice(-4).map((t) => `${t.id} ${clip(t.title, 22)}`).join('；'))
+      if (s?.decision?.acceptance) parts.push('验收：' + clip(s.decision.acceptance, 60))
+      if (s?.reviews?.length) parts.push('复核：' + s.reviews[s.reviews.length - 1].verdict)
       const activeV = (s?.vetoes || []).filter((v) => v.status === 'active')
       if (activeV.length) parts.push('有效否决：' + activeV.map((v) => v.id).join('、'))
-      if (s?.reviews?.length) parts.push('最近复核：' + s.reviews[s.reviews.length - 1].verdict)
-      if (s?.memory?.length) parts.push('记忆：' + s.memory.slice(-3).map((m) => clip(m.text, 40)).join('；'))
-      const base = s?.contextBrief?.brief ? s.contextBrief.brief + '｜更新：' : ''
-      return clip(base + parts.join('｜') || '（暂无要点）', 900)
+      const evs = (s?.events || []).slice(-2)
+      if (evs.length) parts.push('近期：' + evs.map((e) => clip(e.text, 24)).join('；'))
+      const mems = (s?.memory || []).slice(-2)
+      if (mems.length) parts.push('记忆：' + mems.map((m) => clip(m.text, 28)).join('；'))
+      // 不再拼接旧摘要（会“前情：前情：…”套娃并卡死 900/450 字）；直接由当前状态重建
+      return clip(parts.filter(Boolean).join('｜') || '（暂无要点）', 450)
     } catch { return '' }
   }
 
@@ -1093,10 +1162,42 @@ export function apply(ctx, config) {
       const prevBrief = s.contextBrief?.brief || ''
       const brief = autoContextBrief(s)
       if (brief && brief !== prevBrief) {
-        s.contextBrief = { at: nowIso(), brief, savedFrom: { msgs: cs.msgs || 0, tokens: cs.tokens || 0 }, auto: true }
+        s.contextBrief = { at: nowIso(), brief, savedFrom: { msgs: cs.msgs || 0, tokens: cs.tokens || 0 }, auto: true, autoCount: (Number(s.contextBrief?.autoCount) || 0) + 1 }
         pushEvent(s, 'context', `自动压缩上下文摘要（${brief.length} 字）`)
+        return true
       }
-      return true
+      return false
+    } catch { return false }
+  }
+
+  async function maybeNativeCompact(sid, s, opts = {}) {
+    try {
+      if (!compactionSvc || !agentsSvc || typeof compactionSvc.compactNow !== 'function') return false
+      const cs = s?.ctxStats
+      if (!opts.force) {
+        if (!cs || !(cs.tokens >= 40000 || cs.msgs >= 60)) return false
+      }
+      if (compactInflight.has(sid)) return false
+      const last = compactTries.get(sid) || 0
+      if (!opts.force && Date.now() - last < 60 * 1000) return false
+      const agent = agentsSvc.get ? agentsSvc.get(sid) : undefined
+      if (!agent) return false
+      compactTries.set(sid, Date.now())
+      compactInflight.add(sid)
+      try {
+        const ac = new AbortController()
+        const res = await compactionSvc.compactNow(agent, ac.signal, 'zongmi-auto-' + randomUUID())
+        if (res) {
+          s.nativeCompactAt = nowIso()
+          s.nativeCompactSaved = { seqs: Array.isArray(res.shadowedSeqs) ? res.shadowedSeqs.length : 0, tokens: Number(res.shadowedTokenCount) || 0 }
+          pushEvent(s, 'context', `自动压缩会话上下文（遮罩 ${s.nativeCompactSaved.seqs} 条，约省 ${s.nativeCompactSaved.tokens} tokens）`)
+          try { s.ctxStats = { msgs: 0, chars: 0, tokens: 0, toolMsgs: 0, at: nowIso() } } catch {}
+          try { ctxMeter.delete(sid) } catch {}
+          try { saveState(sid) } catch {}
+          return true
+        }
+        return false
+      } catch { return false } finally { compactInflight.delete(sid) }
     } catch { return false }
   }
 
@@ -1283,7 +1384,7 @@ export function apply(ctx, config) {
     }
     if (profile.prefs.length) out.push('用户偏好：' + profile.prefs.slice(-4).map((p) => p.text).join('；'))
     out.push(`轮次 ${s.turns} · 改判 ${s.amends} · 拦下计数 ${s.stats.guardDenied}`)
-    out.push(`版本 ${PLUGIN_VERSION || '?'} · 工具 ${probe.tools} 个 · 自检 ${probe.guardInstalled ? '✓' : '✗'}（详查 /zongmi）`)
+    out.push(`版本 ${PLUGIN_VERSION || '?'} · 构建 ${BUILD_TAG} · 工具 ${probe.tools} 个 · 自检 ${probe.guardInstalled ? '✓' : '✗'}（详查 /zongmi）`)
     return out.join('\n')
   }
 
@@ -1410,7 +1511,7 @@ export function apply(ctx, config) {
         if (createdPreds.length) out.push('可能踩的坑：' + createdPreds.slice(0, 3).map((p) => `${p.text}${p.countermeasure ? '（对策：' + p.countermeasure + '）' : ''}`).join('；'))
         const ext = [...(extPlan.next || []).slice(0, 2), ...(extPlan.add || []).slice(0, 1)]
         try {
-          const fz = foreseeNext(clip([goal, intent, decisionText].join(' '), 300), 2, foreseeState(s))
+          const fz = foreseeNext(foreseeTopic(s, [goal, intent, decisionText].join(' ')), 2, foreseeState(s))
           const five = [...ext.slice(0, 3), ...fz.map((x) => `可能会${x.action}`)]
           if (five.length) out.push(`延伸（共 ${five.length} 条）：\n` + five.map((x, i) => `${i + 1}. ${x}`).join('\n'))
         } catch {
@@ -2062,7 +2163,7 @@ export function apply(ctx, config) {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['status', 'compact', 'search', 'recall', 'clear'], description: '默认 status' },
-          brief: { type: 'string', description: 'compact 用：要保存的要点摘要（≤900 字）；缺省自动生成' },
+          brief: { type: 'string', description: 'compact 用：要保存的要点摘要（≤450 字）；缺省自动生成' },
           query: { type: 'string', description: 'search 用：关键词' },
           limit: { type: 'number', description: 'search 用：最多几条（默认 8，最多 20）' },
         },
@@ -2079,24 +2180,14 @@ export function apply(ctx, config) {
           const out = ['【总秘·上下文】']
           if (cs) out.push(`当前约 ${cs.msgs || 0} 条消息 · ≈${fmtTokens(cs.tokens || 0)} tokens · 工具结果 ${cs.toolMsgs || 0} 条（${fmtTime(cs.at)} 更新）`)
           else out.push('还没统计到上下文占用（下一轮 pre-step 会更新）')
-          out.push(`已存摘要：${s.contextBrief?.brief ? `有（${s.contextBrief.brief.length} 字，${fmtTime(s.contextBrief.at)}）` : '无'}`)
+          out.push(`已存摘要：${s.contextBrief?.brief ? `有（${s.contextBrief.brief.length} 字，${fmtTime(s.contextBrief.at)}${s.contextBrief.auto ? '，自动' : ''}${s.contextBrief.autoCount ? ` ×${s.contextBrief.autoCount}` : ''}）` : '无'}`)
           if (s.contextBrief?.brief) out.push('摘要开头：' + clip(s.contextBrief.brief, 120))
+          if (s.nativeCompactAt) out.push(`上次会话压缩：${fmtTime(s.nativeCompactAt)}（遮罩 ${s.nativeCompactSaved?.seqs || 0} 条 / 约省 ${s.nativeCompactSaved?.tokens || 0} tokens）`)
           if (cs && (cs.tokens >= 40000 || (cs.msgs || 0) >= 60)) out.push('建议：上下文偏大，尽快 zongmi_context(action="compact", brief="…") 压缩要点')
           return out.join('\n')
         }
         if (action === 'compact') {
-          let brief = clip(args?.brief, 900)
-          if (!brief) {
-            const parts = []
-            if (s.decision?.text) parts.push('方案：' + s.decision.text)
-            const openT = s.tasks.filter((t) => t.state !== 'done')
-            if (openT.length) parts.push('未完成：' + openT.slice(-6).map((t) => `${t.id} ${clip(t.title, 30)}`).join('；'))
-            if (s.lastUserText) parts.push('用户最近原话：' + clip(s.lastUserText, 80))
-            const activeV = s.vetoes.filter((v) => v.status === 'active')
-            if (activeV.length) parts.push('有效否决：' + activeV.map((v) => v.id).join('、'))
-            if (s.reviews.length) parts.push('最近复核：' + s.reviews[s.reviews.length - 1].verdict)
-            brief = clip(parts.join('｜') || '（暂无要点）', 900)
-          }
+          const brief = clip(args?.brief, 450) || autoContextBrief(s)
           s.contextBrief = { at: nowIso(), brief, savedFrom: cs ? { msgs: cs.msgs || 0, tokens: cs.tokens || 0 } : null }
           pushEvent(s, 'context', `压缩上下文摘要（${brief.length} 字）`)
           if (sid) saveState(sid)
@@ -2152,6 +2243,7 @@ export function apply(ctx, config) {
           `session/event：${probe.sessionEventRegistered ? '已注册' : '未注册'}（收到 ${probe.sessionEvents}）`,
           `before-send：${probe.beforeSendRegistered ? '已注册' : '未注册'}（触发 ${probe.beforeSendFired}）`,
           `工具 ${probe.tools} 个 · 面板 ${probe.panel ? '✓' : '✗'} · 胶囊 ${probe.strip ? '✓' : '✗'} · 技能 ${probe.skill ? '✓' : '✗'}`,
+          `构建：${BUILD_TAG} · 实时任务 jobs ${jobsSvc || (typeof ctx.get === 'function' ? ctx.get('jobs') : null) ? '✓' : '待注入'} · 原生压缩 ${compactionSvc ? '✓' : '待注入'}`,
           `宿主：${getDshGo() ? 'dshGo 桥（Maple Code / DSH-Go）' : 'DSH / 其他（无 dshGo 桥）'} · 存储：${getDshGo()?.storage ? 'dshGo 存储' : (fileStoreOf() ? '本地文件 ' + fileStoreOf().dir : '不可用（仅内存）')}`,
           `缓存会话 ${cache.size} · 主会话 ${mainSessions.size} · 动态目录 ${extra.length} 个额外包 · 自动开工 ${probe.autoBoots} 次`,
           `配置：复核每 ${cfg.reviewEverySteps} 轮 · 复核者 ${cfg.reviewer} · 自动延伸${cfg.autoExtend ? '开' : '关'} · 红线${cfg.redline ? '开' : '关'} · 决策权 ${cfg.autonomy} · 权限 ${cfg.authority}`,
@@ -2168,7 +2260,7 @@ export function apply(ctx, config) {
 
   // ---------------------------------------------------------------- /zongmi 命令（没有 off）
   function selfcheckLine(s) {
-    return `【总秘·自检】guard ${probe.guardInstalled ? '✓' : '✗'}（拒绝 ${probe.guardDenied}）· pre-step ${probe.preStepRegistered ? '✓' : '✗'}（注入 ${probe.preStepInjected}）· before-send ${probe.beforeSendRegistered ? '✓' : '✗'} · session/event ${probe.sessionEventRegistered ? '✓' : '✗'} · 工具 ${probe.tools} · 面板 ${probe.panel ? '✓' : '✗'} · 胶囊 ${probe.strip ? '✓' : '✗'} · 技能 ${probe.skill ? '✓' : '✗'} · 存储 ${getStorage() ? '可用' : '不可用'} · 动态目录 ${probePackages().length} 个 · 本会话任务 ${s.tasks.length}/拦下 ${s.vetoes.filter((v) => v.status === 'active').length}/预测 ${s.predictions.filter((p) => p.status === 'open').length}`
+    return `【总秘·自检】构建 ${BUILD_TAG} · guard ${probe.guardInstalled ? '✓' : '✗'}（拒绝 ${probe.guardDenied}）· pre-step ${probe.preStepRegistered ? '✓' : '✗'}（注入 ${probe.preStepInjected}）· before-send ${probe.beforeSendRegistered ? '✓' : '✗'} · session/event ${probe.sessionEventRegistered ? '✓' : '✗'} · 工具 ${probe.tools} · 面板 ${probe.panel ? '✓' : '✗'} · 胶囊 ${probe.strip ? '✓' : '✗'} · 技能 ${probe.skill ? '✓' : '✗'} · 存储 ${getStorage() ? '可用' : '不可用'} · 动态目录 ${probePackages().length} 个 · 本会话任务 ${s.tasks.length}/拦下 ${s.vetoes.filter((v) => v.status === 'active').length}/预测 ${s.predictions.filter((p) => p.status === 'open').length}`
   }
 
   const HELP_TEXT = [
@@ -2189,6 +2281,7 @@ export function apply(ctx, config) {
     'premortem [事]                  事前验尸',
     'reframe [事]                    升维',
     'foresee [原话]                  推演用户接下来可能的行为与操作（仅作推测）',
+    '（另：/tp-download pause|resume <job-id> 暂停/继续后台下载；pause-all / resume-all 全部）',
     'context [status|compact <要点>|search <词>|recall|clear]  上下文压缩管理',
     'export                          导出通用总秘提示词',
     'authority                       查看总秘权限（执行权/操作权）',
@@ -2205,7 +2298,7 @@ export function apply(ctx, config) {
     try {
     cmdCtx.effect(() => cmdCtx.commands.register({
       name: 'zongmi',
-      description: '总秘：status | brief | decide <文本> | veto <关键词>|<原因> | release <id> | predict <文本> | orchestrate [任务] | review | close | memory <文本> | profile | understand | tradeoff | premortem | reframe | foresee | context | export | authority | grant | revoke | doctor | help',
+      description: '总秘：status | brief | decide <文本> | veto <关键词>|<原因> | release <id> | predict <文本> | orchestrate [任务] | review | close | memory <文本> | profile | understand | tradeoff | premortem | reframe | export | authority | grant | revoke | doctor | help',
       input: { hint: '（默认自检）| status | decide <文本> | veto <关键词>|<原因> | release <id> | help' },
       handler: async (invocation, extra) => {
         try {
@@ -2221,7 +2314,7 @@ export function apply(ctx, config) {
             return { kind: 'error', text: '总秘不可关闭：没有关闭命令（/zongmi off 无效），也不会被模型在本会话关掉。唯一停用方式：在 Maple Code「设置→插件」里禁用或卸载 ciyuan-zongmi 插件本体。' }
           }
           if (!sid) return { kind: 'error', text: '当前没有会话，无法执行总秘命令。' }
-          if (!isChildSession(extra?.agent?.session ?? extra?.session)) mainSessions.add(sid)
+          mainSessions.add(sid)
           await ready
           await ensureProfile()
           const s = await loadSession(sid)
@@ -2379,7 +2472,7 @@ export function apply(ctx, config) {
             const act = (cm[1] || 'status').toLowerCase()
             const body = (cm[2] || '').trim()
             if (act === 'compact') {
-              const brief = clip(body, 900) || clip([s.decision?.text ? '方案：' + s.decision.text : '', s.lastUserText ? '最近原话：' + clip(s.lastUserText, 80) : ''].filter(Boolean).join('｜') || '（暂无要点）', 900)
+              const brief = clip(body, 450) || clip([s.decision?.text ? '方案：' + s.decision.text : '', s.lastUserText ? '最近原话：' + clip(s.lastUserText, 80) : ''].filter(Boolean).join('｜') || '（暂无要点）', 450)
               s.contextBrief = { at: nowIso(), brief, savedFrom: s.ctxStats ? { msgs: s.ctxStats.msgs || 0, tokens: s.ctxStats.tokens || 0 } : null }
               pushEvent(s, 'context', `压缩上下文摘要（${brief.length} 字）`)
               saveState(sid)
@@ -2409,6 +2502,140 @@ export function apply(ctx, config) {
     } catch (e) { log(`命令注册失败：${e?.message ?? e}`) }
     })
   } catch (e) { log(`命令注册失败：${e?.message ?? e}`) }
+
+  // ---------------------------------------------------------------- 实时任务进度（借鉴 HuanYuOWQ/dsh-live-task-progress 的手机端任务条）
+  function fmtElapsed(ms) {
+    const sec = Math.max(0, Math.floor(ms / 1000))
+    const m = Math.floor(sec / 60)
+    const ss = sec % 60
+    return m > 0 ? m + ':' + String(ss).padStart(2, '0') : sec + 's'
+  }
+  function jobActionZh(label) {
+    const cmd = String(label || '').trim().replace(/^(?:cd|Set-Location)\s+[^;&\n]+(?:;|&&|\n)\s*/i, '')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/^(npm|pnpm|yarn|bun) (?:(?:-r|--recursive|(?:--filter|--workspace|-w|-C|--dir|--prefix)[ =][\w@./-]+) )+/, '$1 ')
+    const rules = [
+      [/^(?:npm|yarn|pnpm|bun) (?:ci|install|i)\b/, '安装依赖'],
+      [/^(?:npx |pnpm exec )?tsc\b|^(?:pnpm|npm|yarn|bun|cargo) (?:run )?(?:typecheck|lint|check)\b/, '检查代码'],
+      [/^(?:(?:py|python3?) -m |uv run |npx |pnpm exec )?(?:pytest|vitest|jest|playwright test)\b|^node --test(?: |$)|^(?:pnpm|npm|yarn|bun|go|cargo|dotnet) (?:run )?test\b/, '运行测试'],
+      [/^(?:pnpm|npm|yarn|bun|cargo|dotnet|docker|go) (?:run )?build\b|^(?:cmake --build|ninja)\b/, '构建项目'],
+      [/^(?:cat|Get-Content|head|tail)\b/i, '读取文件'],
+      [/^(?:rg|grep|Select-String)\b/i, '搜索代码'],
+      [/^git diff\b/, '比较代码改动'],
+    ]
+    for (const [re, name] of rules) if (re.test(cmd)) return name
+    return '执行命令'
+  }
+  function liveJobsOf(sid) {
+    try {
+      const svc = (typeof ctx.get === 'function' ? ctx.get('jobs') : null) || ctx?.jobs || jobsSvc || null
+      if (!svc || typeof svc.list !== 'function' || !sid) return []
+      const list = svc.list(sid) || []
+      return list.filter((j) => j && j.owner === sid && (j.status === 'running' || j.status === 'stopping'))
+        .sort((a, b) => Number(a.progress === 'Queued') - Number(b.progress === 'Queued') || (Number(b.startedAt) || 0) - (Number(a.startedAt) || 0))
+        .slice(0, 12)
+    } catch { return [] }
+  }
+  function liveTaskRow(j) {
+    const elapsed = fmtElapsed(Date.now() - (Number(j.startedAt) || Date.now()))
+    const action = ['bash', 'pwsh'].includes(j.kind) ? jobActionZh(j.label) : ((j.kind === 'download' || j.kind === 'fetch') ? '下载' : '任务')
+    const prog = typeof j.progress === 'string' ? j.progress : ''
+    const m = /(\d+)\s*\/\s*(\d+)/.exec(prog)
+    const pct = m && Number(m[2]) > 0 ? Math.min(100, Math.round((Number(m[1]) / Number(m[2])) * 100)) : null
+    const title = action + ' · ' + elapsed
+    const sub = j.status === 'stopping' ? '正在停止' : (prog || '运行中') + (pct !== null ? ' · ' + pct + '%' : '')
+    return { title, sub, action, elapsed, pct, progress: prog }
+  }
+  function liveJobsStripText(sid) {
+    const js = liveJobsOf(sid)
+    if (!js.length) return ''
+    const r0 = liveTaskRow(js[0])
+    let text
+    if (js.length > 1) text = '任务 ' + js.length + ' 个 · ' + r0.title
+    else {
+      const pctMatch = /(\d+(?:\.\d+)?%)/.exec(r0.progress)
+      text = r0.title + (pctMatch ? ' ' + pctMatch[1] : (r0.pct !== null ? ' ' + r0.pct + '%' : ''))
+    }
+    return [...text].slice(0, 24).join('')
+  }
+  function liveTaskBlocks(sid) {
+    try {
+      const js = liveJobsOf(sid)
+      if (!js.length) return []
+      const rows = js.slice(0, 5).map((j) => { const r = liveTaskRow(j); return { label: r.title, value: clip(r.sub, 40), tone: 'info' } })
+      return [{
+        type: 'stack',
+        style: { card: 'tinted', background: 'blue', padding: 'S', gap: 'S' },
+        children: [
+          { type: 'text', text: '实时任务', style: { size: 'body', weight: 'bold' }, spans: [
+            { text: '实时任务', weight: 'bold', color: 'blue' },
+            { text: js.length > 1 ? `  ${js.length} 个` : '', color: 'gray' },
+          ] },
+          { type: 'keyValue', items: rows },
+        ],
+      }]
+    } catch { return [] }
+  }
+  function toolLabelZh(name) {
+    const n = String(name || '')
+    if (/^(bash|pwsh|terminal|terminal_job|terminal_send)$/.test(n)) return '运行命令'
+    if (/^(write|write_file|edit|edit_file|apply_patch)$/.test(n)) return '修改文件'
+    if (/^(read|read_file)$/.test(n)) return '读取文件'
+    if (/^(web_search|x_search|anysearch_search)$/.test(n)) return '搜索'
+    if (/^(web_fetch|fetch_url)$/.test(n)) return '抓取网页'
+    if (/^(subagent|subagent_fork|workflow)$/.test(n)) return '子代理'
+    if (n === 'download_file') return '下载'
+    if (n.startsWith('zongmi')) return '总秘工具'
+    return n || '工具'
+  }
+  function liveTurnBlocks(s) {
+    try {
+      const lt = s?.liveTurn
+      if (!lt) return []
+      const elapsedMs = Date.now() - (lt.startedAt || Date.now())
+      if (elapsedMs > 30 * 60 * 1000) return []
+      const rawStep = Math.max(1, lt.step || 1)
+      const step = Math.min(rawStep, TURN_STEP_CAP)
+      const tools = lt.tools || 0
+      const lastDone = lt.lastDone || lt.lastTool || '理解需求'
+      const history = (lt.history || []).slice(-4)
+      const atCap = rawStep >= TURN_STEP_CAP
+      return [{
+        type: 'stack',
+        style: { card: 'tinted', background: 'amber', padding: 'S', gap: 'S' },
+        children: [
+          { type: 'text', text: `正在执行 · 第 ${step}/${TURN_STEP_CAP} 步`, style: { size: 'body', weight: 'bold' } },
+          { type: 'progress', value: step, max: TURN_STEP_CAP, label: atCap ? '已到步数上限（正在收尾）' : '实时进度（按步数）', caption: `第 ${step}/${TURN_STEP_CAP} 步 · 已用 ${fmtElapsed(elapsedMs)} · 工具 ${tools} 次` + (lastDone ? ` · 最近：${clip(lastDone, 16)}` : ''), tone: atCap ? 'warn' : 'info' },
+          { type: 'keyValue', items: [
+            { label: '当前步骤', value: `第 ${step}/${TURN_STEP_CAP} 步` },
+            { label: '最近完成', value: clip(lastDone, 24), tone: 'info' },
+            { label: '已用工具', value: `${tools} 次` },
+            { label: '已用时间', value: fmtElapsed(elapsedMs) },
+            { label: '本轮上限', value: `${TURN_STEP_CAP} 步（到上限自动提示收尾）`, tone: 'muted' },
+          ] },
+          ...history.map((h) => ({ type: 'text', tone: 'muted', text: '· ' + clip(h, 44) })),
+        ],
+      }]
+    } catch { return [] }
+  }
+  try {
+    ctx.inject(['jobs'], (jobsCtx) => {
+      jobsSvc = jobsCtx.jobs || null
+      try { notify() } catch {}
+    })
+  } catch (e) { log(`任务进度注入失败：${e?.message ?? e}`) }
+
+  try {
+    ctx.inject(['jobs', 'tools', 'commands'], (dlCtx) => {
+      try { const ok = registerDownload(dlCtx, { connections: 32 }); if (ok) probe.tools++ } catch (e) { log(`下载器注册失败：${e?.message ?? e}`) }
+    })
+  } catch (e) { log(`下载器注入失败：${e?.message ?? e}`) }
+  try {
+    ctx.inject(['compaction', 'agents'], (cpCtx) => {
+      compactionSvc = cpCtx.compaction || null
+      agentsSvc = cpCtx.agents || null
+    })
+  } catch (e) { log(`原生压缩注入失败：${e?.message ?? e}`) }
 
   // ---------------------------------------------------------------- 原生面板「总秘」
   function panelStages(s) {
@@ -2462,6 +2689,12 @@ export function apply(ctx, config) {
     } catch {}
     try { for (const b of foreseeCardBlocks(s)) blocks.push(b) } catch {}
     try { for (const b of contextCardBlocks(s)) blocks.push(b) } catch {}
+    try { for (const b of liveTaskBlocks(sid)) blocks.push(b) } catch {}
+    try { for (const b of liveTurnBlocks(s)) blocks.push(b) } catch {}
+    try {
+      const ltEnd = s.lastTurn
+      if (!s.liveTurn && ltEnd && ltEnd.ms > 0) blocks.push({ type: 'text', tone: 'muted', text: `上一轮用时 ${fmtElapsed(ltEnd.ms)} · ${ltEnd.steps || 1} 步 · ${ltEnd.tools || 0} 个工具` })
+    } catch {}
     if (s.reading?.guess) {
       blocks.push({ type: 'text', tone: 'muted', text: `我这样理解你的话：「${clip(s.reading.raw || '', 40)}」→ ${s.reading.guess}` + (s.reading.vague ? '（说得比较宽，先按这个办，不对就说）' : '') })
     }
@@ -2540,7 +2773,9 @@ export function apply(ctx, config) {
             { label: '工具结果', value: cs ? (cs.toolMsgs || 0) + ' 条' : '—' },
             { label: '已存摘要', value: hasBrief ? s.contextBrief.brief.length + ' 字' : '无', tone: hasBrief ? 'good' : 'muted' },
           ] },
+          ...(hasBrief ? [{ type: 'text', tone: 'muted', text: '摘要：' + clip(s.contextBrief.brief, 140) }] : []),
           { type: 'progress', value: tokens, max: 100000, label: '上下文占用', caption: tokens ? `≈${fmtTokens(tokens)} / 100k tokens（${ratio}%）` + (tokens >= 40000 ? ' · 建议压缩摘要' : '') : '还没统计', tone: tokens >= 40000 ? 'warn' : 'info' },
+          { type: 'actions', items: [{ label: '压缩上下文', action: 'compactContext', icon: 'archive' }] },
         ],
       }]
     } catch { return [] }
@@ -2554,6 +2789,27 @@ export function apply(ctx, config) {
 
   const panelActions = {
     refresh: () => { notify(); return { refresh: true } },
+    compactContext: (scope, event) => {
+      try {
+        const sid = event?.value?.sessionId || scope?.sessionId
+        if (!sid) return { toast: '没有当前会话' }
+        void (async () => {
+          try {
+            await ready
+            const st = await loadSession(sid)
+            const ok = await maybeNativeCompact(sid, st, { force: true })
+            if (!ok) {
+              const brief = autoContextBrief(st)
+              st.contextBrief = { at: nowIso(), brief, savedFrom: st.ctxStats ? { msgs: st.ctxStats.msgs || 0, tokens: st.ctxStats.tokens || 0 } : null }
+              pushEvent(st, 'context', `手动压缩上下文摘要（${brief.length} 字）`)
+              saveState(sid)
+            }
+            try { notify() } catch {}
+          } catch {}
+        })()
+        return { toast: '正在压缩上下文…', refresh: true }
+      } catch { return { refresh: true } }
+    },
     releaseVeto: (scope, event) => {
       try {
         const sid = event?.value?.sessionId || scope?.sessionId
@@ -2584,7 +2840,9 @@ export function apply(ctx, config) {
         if (sid) {
           ready.then(() => loadSession(sid)).then(() => { try { update() } catch {} }).catch(() => {})
         }
-        return () => observers.delete(update)
+        const timer = setInterval(() => { try { update() } catch {} }, 1000)
+        timer.unref?.()
+        return () => { clearInterval(timer); observers.delete(update) }
       },
       actions: panelActions,
     })
@@ -2593,29 +2851,22 @@ export function apply(ctx, config) {
     })
   } catch (e) { log(`面板注册失败：${e?.message ?? e}`) }
 
-  // ---------------------------------------------------------------- 胶囊（composer.strip，≤24 字）
-  // 总秘胶囊（composer.strip，≤24 字）：状态短句 + 图标 + 色调
+  // ---------------------------------------------------------------- 胶囊（composer.strip，≤24 字）：纯文本，无高亮/无压缩入口
   const stripLabel = (s) => {
-    if (!s || !s._loaded) return { text: '✦ 总秘 · 在线', tone: 'muted', icon: 'sparkle' }
+    if (!s || !s._loaded) return '总秘 在线'
     const active = s.vetoes.filter((v) => v.status === 'active')
-    if (active.length) return { text: `⚠ 总秘 · 拦下 ${active.length} 个操作`, tone: active.some((v) => v.kind === 'hard') ? 'bad' : 'warn', icon: 'warning' }
+    if (active.length) return `总秘 拦下 ${active.length} 个操作`
     const lr = s.reviews[s.reviews.length - 1]
-    if (lr && lr.verdict === 'reject') return { text: '⚠ 总秘 · 复核被打回', tone: 'warn', icon: 'warning' }
+    if (lr && lr.verdict === 'reject') return '总秘 复核被打回'
     try {
       const fz = (s.lastUserText || s.decision?.text) ? foreseeNext(foreseeTopic(s), 1, foreseeState(s)) : []
-      if (fz.length) {
-        const t = `推演 · ${clip(fz[0].action, 18)}`
-        return { text: [...t].slice(0, 24).join(''), tone: 'info', icon: 'tip' }
-      }
+      if (fz.length) return [...`推演 · ${clip(fz[0].action, 18)}`].slice(0, 24).join('')
     } catch {}
     const open = s.tasks.filter((t) => t.state !== 'done').length
-    if (open) {
-      const done = s.tasks.length - open
-      return { text: `✦ 总秘 · 在办 ${done}/${s.tasks.length}`, tone: 'info', icon: 'sparkle' }
-    }
-    if (s.reading?.vague) return { text: '✦ 总秘 · 先对下意思', tone: 'info', icon: 'sparkle' }
-    if (s.decision?.status === 'active') return { text: '✓ 总秘 · 按方案推进', tone: 'good', icon: 'done' }
-    return { text: '✦ 总秘 · 在线', tone: 'muted', icon: 'sparkle' }
+    if (open) return `总秘 在办 ${s.tasks.length - open}/${s.tasks.length}`
+    if (s.reading?.vague) return '总秘 先对下意思'
+    if (s.decision?.status === 'active') return '总秘 按方案推进'
+    return '总秘 在线'
   }
   try {
     ctx.inject(['dshGo'], (dshCtx) => {
@@ -2623,19 +2874,25 @@ export function apply(ctx, config) {
     dshCtx.dshGo.strip('strip', (scope, emit) => {
       const sid = scope?.sessionId
       let cancelled = false
+      let lastText = ''
       const update = () => {
         if (cancelled) return
         try {
-          const label = stripLabel(sid ? cache.get(sid) : null)
-          emit({ text: [...label.text].slice(0, 24).join(''), tone: label.tone, icon: label.icon || 'sparkle' })
+          const live = liveJobsStripText(sid)
+          const st0 = sid ? cache.get(sid) : null
+          let text
+          if (live) text = live
+          else if (st0?.liveTurn) text = [...`执行中 · 第 ${Math.min(st0.liveTurn.step || 1, TURN_STEP_CAP)}/${TURN_STEP_CAP} 步`].slice(0, 24).join('')
+          else text = [...stripLabel(st0)].slice(0, 24).join('')
+          if (text !== lastText) { lastText = text; emit({ text }) }
         } catch {}
       }
       observers.add(update)
       update()
-      if (sid) {
-        ready.then(() => loadSession(sid)).then(() => update()).catch(() => {})
-      }
-      return () => { cancelled = true; observers.delete(update) }
+      if (sid) ready.then(() => loadSession(sid)).then(() => update()).catch(() => {})
+      const timer = setInterval(update, 1000)
+      timer.unref?.()
+      return () => { cancelled = true; clearInterval(timer); observers.delete(update) }
     })
     probe.strip = true
     } catch (e) { log(`胶囊注册失败：${e?.message ?? e}`) }

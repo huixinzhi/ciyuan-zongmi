@@ -11,7 +11,7 @@
 - `lib/catalog.mjs`：插件调度目录
 - `PORTABLE.md` + `adapters/`：跨 Agent 软件接入
 
-## 工具（19 个）
+## 工具（20 个）
 
 - 开工：`zongmi_brief`（自动补全理解/判断/拍板/任务/做完的标准/可能踩的坑/延伸）、`zongmi_status`、`zongmi`（自检）
 - 决策：`zongmi_decide`、`zongmi_veto`（soft/hard + 内置红线 + guard）
@@ -22,15 +22,45 @@
 
 ## 版本记录
 
-### 7.5.0-ciyuan.1：7.2.0 复查 + 收紧
+- **手动压缩胶囊**：总秘胶囊 6 秒轮播「原视图 ↔ 上下文占用%（或 ≈tokens）· 点按压缩」；manifest 的 `composer.strip` 去掉 `panel`，点按走 `dshGo.on('strip')`（pending→result）：优先 `compaction.compactNow(...,{force:true})` 原生压缩，失败/无 compaction 服务则写 450 字摘要并记「手动压缩上下文摘要」事件；成功/失败用 toast 报告
+- **任务完成后刷新**：`liveJobsOf` 动态回退 `ctx.get('jobs')`（jobs 服务重载后不再拿旧引用）；pre-step step>1 若缺 liveTurn 就补建，任务完成后的下一轮执行进度卡/胶囊能重新出现；面板/胶囊每秒重算 jobs 与 liveTurn
+- **多色彩高亮**：上下文管理卡新增摘要行，用 v2 `text` 的 `spans` 按「｜」分段着蓝/绿/橙/紫/青/灰 6 色（“语法高亮”只在面板 spans 层实现；聊天里代码块的真正语法高亮由 App/Web 客户端 Markdown 渲染器负责，插件改不了宿主渲染器）
+- **面板可见的手动压缩按钮**：上下文管理卡加 v2 actions「压缩上下文」→ panelActions.compactContext（同步返回 toast，后台 force 原生 compaction；失败写 450 字摘要并保存）；自检/`zongmi` 输出加 \`构建 cap-b3\` 与实时任务/原生压缩状态，重启后可直接确认新版已加载
+- liveJobsOf 再回退 `ctx.jobs`；实测面板卡按钮 + 自检构建标记
+### 7.5.2-ciyuan.1 构建 cap-c4：胶囊去高亮/压缩入口、任务进度步骤化、中文思考锁
 
-- 复查所有权：LICENSE / package.json / index.js / lib / README / 安装脚本 / plugin-entry 全部是 huixinzhi，无第三方作者字段。第三方仅思路与写法参考、不含其源码：上下文分层思路借鉴 billion-context（MIT），中文思考规则参考 dsh-zh-think-expand（MIT，Luoyur0）后由本插件重写。
-- 版本号统一 7.5.0-ciyuan.1（package.json / plugin-entry / index.js 头注释 / README）
-- 修：`agent/pre-step` 与 `withSession` 把带 `header.parentSession` 或 `header.origin: 'subagent'` 的子会话当成主会话登记，导致「子代理继承主会话门禁/否决/权限」失效；改回：子会话不登记为主会话、不注入总秘提醒，只记父子关系，guard 沿血缘继承
-- 修：`zongmi_brief` 的延伸推演改用本次 goal，不再被旧 `lastUserText` 带偏
-- 修：plugin-entry 的 schema / publicConfig 缺 `autonomy`（配置页看不到）
-- 文档：README / PORTABLE / adapters 的「1-3 条延伸」统一为 5 条（3 延伸 + 2 推演）；README-电脑端工具数 17→19；`/zongmi` 命令说明补 foresee / context
-- 测试：test-host 全量更新到 19 工具与新行为（子代理血缘、上下文压缩、推演、语言提醒）
+- **胶囊收缩**：去掉胶囊轮播、压缩点按、tone/icon 高亮、emoji；只输出纯文本短句（≤24 字），manifest 恢复 `panel: ciyuan-zongmi`，点胶囊打开总秘面板；压缩上下文只在面板按钮与 `/zongmi context compact`
+- **移除伪高亮**：去掉上下文管理卡里的多色 spans，恢复普通摘要文本；AI 聊天正文的代码语法高亮由宿主 Markdown 渲染器/主题控制，zongmi 插件不能直接改聊天渲染器
+- **任务进度刷新与步骤化**：liveJobsOf 优先动态 `ctx.get('jobs')`/`ctx.jobs`；liveTurn 记录 history（收请求→第1步→每步继续→完成某工具），面板「正在执行」卡显示「当前步骤/最近完成/已用工具/已用时间/预计完成=无定时限（按实际步骤）」+ 最近动作历史行，去掉伪百分比粗估进度条
+- **中文思考自适应锁**：语言规则新增第 0 条（reasoning 第一个可见字符必须是简体中文汉字，英文草稿作废重写）、order 2147483647、ARG 为【语言铁律·中文思考锁】；检测到英文 reasoning 后开 `langForce`，此后每步注入短中文锁（无需每步常驻，省 token）
+- 构建标记更新 cap-c4，自检与 `/zongmi status` 可见，便于确认重启已加载新代码
+### 7.5.2-ciyuan.1 构建 cap-c5：实时进度条（8 步上限）+ 任务进度随新要求刷新
+
+- **回合实时进度条恢复并定限**：`TURN_STEP_CAP = 8`；「正在执行」卡恢复 v2 `progress`（value=当前步，max=8，caption 第 x/8 步 · 已用时间 · 工具次数 · 最近完成），keyValue 增加「本轮上限 8 步（到上限自动提示收尾）」；胶囊显示「执行中 · 第 x/8 步」。
+- **步数上限真实生效**：pre-step 到第 8 步注入「步数上限」提醒（停止调用工具、直接总结收尾）；guard 对主会话 GATED 工具在 `liveTurn.step >= 8` 时返回步数上限拒绝，避免无限步骤；turn/end 清空后下轮恢复。
+- **任务进度随用户新要求更新**：pre-step step1 当任务清单没有未完成项、用户原话是新的实质要求（非继续/好的/测试等短词）且未自动登记过时，自动 addTask「执行：<原话>」并写 task 事件（任务进度 1/1 → 0/1，清单/进度条/胶囊同步刷新）；可被 zongmi_brief 沿用，不重复建任务。
+- 构建标记 cap-c5（自检与 `/zongmi status` 可见）。
+
+### 7.5.2-ciyuan.1：修复自动压缩摘要饱和不更新 + 接 DSH 原生压缩
+
+- **摘要上限 450 字**（用户要求）：`autoContextBrief` 改为按当前状态重建：最近原话→方案→未完成→验收→复核→否决→近期事件→记忆，超过 450 字截断；不再拼接旧摘要（修“前情：前情：…”套娃）。
+- **接入 DSH 原生上下文压缩**：注入 `['compaction','agents']`；在回合结束（`turn/end`）后 1.5 秒且上下文阈值（≥40k tokens 或 ≥60 条）满足时，调用 `ctx.compaction.compactNow(agent, signal, 'zongmi-auto-…')` 真正遮罩旧历史、减少 token；成功后记录 `nativeCompactAt`/`nativeCompactSaved`、重置本地计数器并写 context 事件；失败（agent 忙/无服务）静默跳过，60 秒冷却后再试。
+- README 描述同步；测试 mock `compaction.compactNow` 断言达到阈值后会调用原生压缩。
+### 7.5.2-ciyuan.1：修复自动压缩摘要饱和不更新
+
+- **根因**：`autoContextBrief` 把旧摘要整段拼上新要点再 `clip(900)`；摘要一旦到 900 字就永远相同 → `maybeAutoCompact` 的 `brief !== prevBrief` 永远 false → 自动压缩不再更新摘要（表现为“没有自动压缩”，已存摘要仍是旧的）
+- **修**：摘要改为“旧摘要只留 120 字前情 + 当前状态重建”（方案/验收/未完成/最近原话/否决/复核/记忆/最近动态），≤900 字；内容变化才更新，记 `autoCount` 并写事件；`maybeAutoCompact` 只在真的更新时返回 true（session/event 只在变化时 saveState）
+- 手动 `zongmi_context(compact)` 缺省摘要也复用 `autoContextBrief`；`context status` 显示摘要是否自动、更新时间与自动压缩次数
+- 测试：70 条事件触发自动压缩后，再发新用户消息 + 事件，`zongmi_context recall` 的摘要必须变化且包含新原话；版本 7.5.2-ciyuan.1
+
+### 7.5.1-ciyuan.1：实时任务进度（借鉴 dsh-live-task-progress）
+
+- 借鉴 HuanYuOWQ/dsh-live-task-progress（MIT）的手机端任务条（`lib/dsh-go.js`）：通过 `ctx.inject(['jobs'])` 读取 DSH 任务注册表，只按当前会话的 owner 过滤 `running`/`stopping` 任务，不转发命令、路径、日志原文
+- **胶囊**：有运行任务时优先显示「动作 · 已用时间 · 百分比」（多任务显示「任务 N 个 · 动作 · 时间」），≤24 字，icon `running`；无任务时退回原有总秘状态/推演胶囊；每秒刷新（仅在订阅期间）
+- **面板**：新增 tinted 蓝卡「实时任务」（最多 5 条，动作 · 已用时间 / 进度文本 · 百分比；动作中文映射：安装依赖、检查代码、运行测试、构建项目、读取文件、搜索代码、比较代码改动、执行命令、下载、任务）；面板数据与胶囊按秒刷新，任务变化立即反映
+- **普通对话的回合执行进度**：`beforeSend`/`pre-step`/`tools/result`/`turn/end` 追踪 `liveTurn`（开始时间、第几步、工具次数、最近工具）；面板加「正在执行」card（tinted amber：已用时长、粗估进度条 value=min(95,10+step*15)、第 N 步/工具次数/最近工具）；胶囊在无 jobs 时显示「执行中 · 用时」；`turn/end` 收尾记录 `lastTurn`，面板显示「上一轮用时 x 秒 · n 步 · m 个工具」
+- **下载器/暂停恢复并入了（第 20 个工具 `download_file`）**：移植 dsh-live-task-progress 的 downloader.js / transfer.js / scheduler.js / proxy.js / working-directory-compat.js（MIT，lib/dl/LICENSE-dsh-live-task-progress）：后台下载 HTTP(S)、并行分段（默认 32 连接，1-256）、断点续传（resume + .part/.resume.json）、SHA-256 校验、覆盖保护、进度回写 jobs（实时任务卡/胶囊可见）；`/tp-download pause|resume <job-id>`、`pause-all|resume-all` 控制下载；依赖宿主 jobs 服务（`ctx.inject(['jobs','tools','commands'])`）
+- 版本号 `7.5.1-ciyuan.1`（对应你说的 7.5.1.ciyuan.1；npm 要求三段 + `-prerelease` 才算合法版本）
 
 ### 7.2.0-ciyuan.1：上下文压缩（借鉴 billion-context）+ 子代理任意深度继承 + 胶囊/面板美化
 
