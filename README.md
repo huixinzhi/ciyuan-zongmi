@@ -38,7 +38,7 @@
 | 预判 | 记预测、事后对答案、推演下一步 | `zongmi_predict`、`zongmi_foresee` |
 | 延伸 | 每轮 5 条收尾；备忘、偏好、摘要 | `zongmi_context`、`zongmi_memory`、`zongmi_profile`、`zongmi_export` |
 | 调度 | 调度插件、按需派 AgentTeams、下载 | `zongmi_orchestrate`、`zongmi_agents`、`download_file` |
-| 工程技能 | pstack 60 个技能 + 24 条原则；常驻原则，查全文 | `zongmi_skill` |
+| 工程技能 | pstack 60 个技能（含 24 条原则）；常驻原则，查全文 | `zongmi_skill` |
 
 共 23 个工具；`zongmi_status`（状态总览）与 `zongmi`（自检）未列入上表。内置 pstack 60 个技能（含 24 条原则）（MIT，来源见 `pstack/UPSTREAM.md`），每轮提醒自动带常驻原则，全文用 `zongmi_skill` 取。
 
