@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
-import { makeStorage, makeHost } from '../scripts/test-host.mjs'
+import { makeStorage, makeHost } from '../scripts/mock-host.mjs'
 
 function boot(sid, state = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'zongmi-review-trace-'))

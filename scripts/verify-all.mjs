@@ -18,7 +18,7 @@ function runNode(args, env = {}) {
 const num = (out, re) => { const m = re.exec(out); return m ? Number(m[1]) : null }
 
 // 1) 静态检查
-const st = runNode(['scripts/test-static.mjs'])
+const st = runNode(['scripts/verify-static.mjs'])
 const sm = /STATIC:\s*(\d+)\s*pass\s*\/\s*(\d+)\s*fail/.exec(st.out)
 const staticPass = sm ? Number(sm[1]) : 0
 const staticFail = sm ? Number(sm[2]) : (st.status === 0 ? 0 : 1)

@@ -17,9 +17,9 @@
 
 ## 四层体系
 
-1. **静态检查**：`scripts/test-static.mjs`，只读，不改生产代码。
+1. **静态检查**：`scripts/verify-static.mjs`，只读，不改生产代码。
 2. **核心模块测试**：`test/core.test.mjs`、`test/guard.test.mjs`、`test/review.test.mjs`（叠加已有的 `test/*.test.mjs`，全部使用真实项目模块）。
-3. **模拟运行测试**：`test/mock-runtime.test.mjs` + 假宿主 `scripts/test-host.mjs`。真实调用 `apply(ctx)` 注册的 pre-step / guard / 工具 / 命令；不调用真实模型 API，不执行真实危险操作。覆盖：正常工具调用、参数错误、权限撤回与恢复、危险操作拦截、弱证据不能自判成功、复核打回与结项缺口、任务中断后新实例读回。
+3. **模拟运行测试**：`test/mock-runtime.test.mjs` + 假宿主 `scripts/mock-host.mjs`。真实调用 `apply(ctx)` 注册的 pre-step / guard / 工具 / 命令；不调用真实模型 API，不执行真实危险操作。覆盖：正常工具调用、参数错误、权限撤回与恢复、危险操作拦截、弱证据不能自判成功、复核打回与结项缺口、任务中断后新实例读回。
 4. **真实 API 集成测试**：`test/api-integration.test.mjs`，可选、默认关闭。
 
 ## 隔离与安全
