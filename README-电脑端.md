@@ -2,7 +2,7 @@
 
 这个 `-pc.zip` 里是 DSH 电脑端能直接用的总秘插件（和 Maple Code 手机版同一份代码），外加安装脚本和其它 AI 软件的接入提示词。
 
-> 如果你是 DSH-Go 手机 App「从本地导入」选文件：那个入口只认 `ciyuan-zongmi-7.1.0-ciyuan.14.tgz`（npm pack 打的包），**不是这个 zip**。先回 release 页下载那个 `.tgz`。
+> 如果你是 DSH-Go 手机 App「从本地导入」选文件：那个入口只认 `ciyuan-zongmi-7.1.0-ciyuan.15.tgz`（npm pack 打的包），**不是这个 zip**。先回 release 页下载那个 `.tgz`。
 
 ## 最快：跑安装脚本
 

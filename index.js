@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；7.1.0-ciyuan.14）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；7.1.0-ciyuan.15）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -305,7 +305,10 @@ export function apply(ctx, config) {
   const liveConfig = () => {
     // Maple Code：设置页改完即时生效（ctx.settings）；DSH 0.3 没有这个服务时自动跳过
     try {
-      const live = ctx.settings?.get?.(NS)
+      let settingsSvc
+      try { settingsSvc = typeof ctx.get === 'function' ? ctx.get('settings') : undefined } catch {}
+      if (!settingsSvc) { try { settingsSvc = ctx.settings } catch {} }
+      const live = settingsSvc?.get?.(NS)
       if (live && typeof live === 'object' && CONFIG_KEYS.some((k) => live[k] !== undefined)) return normCfg(live)
     } catch {}
     try {
@@ -605,6 +608,7 @@ export function apply(ctx, config) {
             probe.guardDenied++
             s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
             s.gateHits = (s.gateHits || 0) + 1
+            try { saveState(sid) } catch {}
             // 第一次照常门禁；模型硬闯第二次 → 自动补一张开工单再放行，避免卡死
             if (s.gateHits >= 2) {
               const boot = autoBootstrap(s, sid)
@@ -1368,8 +1372,8 @@ export function apply(ctx, config) {
           '【总秘·独立复核任务单】',
           `会话已进行 ${s.turns || 0} 轮；交付前用 subagent 完成独立第二模型复核（只复核、不动手）。`,
           '',
-          '第 1 步：调用 subagent（run_in_background=false）：',
-          `  - subagent_type: "${reviewer}"`,
+          '第 1 步：调用 subagent（DSH 主机：description + prompt，可选 name/provider/model；Maple Code 主机：subagent_type）：',
+          `  - subagent_type: "${reviewer}"（仅 Maple Code 主机；DSH 没有这个参数，忽略即可）`,
           '  - description: "总秘独立复核"',
           '  - prompt: 下面「复核提示」全文 + 复核材料',
           '',
@@ -1451,7 +1455,7 @@ export function apply(ctx, config) {
         if (!ent.isDirectory() || ent.name.startsWith('workspaces-') || ent.name.startsWith('.')) continue
         try {
           const pkg = JSON.parse(readFileSync(join(dir, ent.name, 'package.json'), 'utf8'))
-          if (!pkg?.name || pkg.name === name) continue
+          if (!pkg?.name || pkg.name === name || pkg.name === 'dsh-zongmi') continue
           if (PLUGIN_CATALOG.some((x) => x.name === pkg.name) || extras.some((x) => x.name === pkg.name)) continue
           extras.push({
             name: pkg.name, title: clip(pkg.dshGo?.title || pkg.title || pkg.name, 30),

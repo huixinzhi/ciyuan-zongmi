@@ -22,6 +22,17 @@
 
 ## 版本记录
 
+### 7.1.0-ciyuan.15：并入 6 个修复（红线引号漏拦 / 调度单漏动态插件 / 旧包误列 / 设置热读取 / 门禁计数不落盘 / 复核单 DSH 写法）
+
+- **内置红线带引号漏拦（安全）**：`arguments` 是 JSON 文本，引号被转义成 `\"`；`matchRedline` 同时匹配原文与反转义文本，并把 `rm -rf "/"` 这类引号包围根目录的写法也纳入（`["'`]?\/`）
+- **`zongmi_orchestrate` 动态发现的插件不出现在调度单**：`formatOrchestration` 把 `extras` 里未在目录中的包也列进顺序
+- **旧包 dsh-zongmi 被当已装插件列出**：`probePackages()` 跳过同源旧包
+- **设置热读取在没 inject settings 时永远失效**：`liveConfig()` 先用 `ctx.get('settings')`（cordis 免 inject 读取），再回退 `ctx.settings` / config
+- **门禁计数 `gateHits` 不落盘**：第一次被拦后保存状态，重启后「第二次硬闯自动补开工单」仍生效
+- **`zongmi_review` 复核单只教 Maple Code 的 subagent_type**：同时写明 DSH 主机用 description + prompt（无 subagent_type）
+- 测试 204 → 208（红线路引号、DSH 复核单、extras 调度、gateHits 落盘）
+
+
 ### 7.1.0-ciyuan.14：把「台账 / 账本」这类词从提示词和文档里清掉
 
 - 系统提示、PORTABLE、adapters、README、DESIGN 里所有「台账 / 账本」字眼删掉，换成大白话（任务清单 / 任务进度）；不改任何行为
