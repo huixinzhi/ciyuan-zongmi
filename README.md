@@ -6,7 +6,7 @@
 
 同一份包，四个地方能用：**Maple Code（手机）**、**DSH-Go App（手机）**、**DSH 桌面 / CLI（电脑）**，以及任何别的 AI 软件（用 `PORTABLE.md` 提示词）。
 
-当前版本：`8.0.0-ciyuan.1` · 许可：MIT
+当前版本：`8.0.0-ciyuan.2` · 许可：MIT
 
 ---
 
@@ -14,7 +14,7 @@
 
 ### 手机：Maple Code / DSH-Go App
 
-1. 下载安装包 [ciyuan-zongmi-8.0.0-ciyuan.1.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.0.0-ciyuan.1/ciyuan-zongmi-8.0.0-ciyuan.1.tgz)，或在仓库根目录执行 `npm pack` 生成。
+1. 下载安装包 [ciyuan-zongmi-8.0.0-ciyuan.2.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.0.0-ciyuan.2/ciyuan-zongmi-8.0.0-ciyuan.2.tgz)，或在仓库根目录执行 `npm pack` 生成。
    - **Maple Code**：设置 → 插件 → **导入插件包** → 选它。
    - **DSH-Go App**：设置 → 插件 → 已安装 页顶部 **从本地导入** → 选它（只认 npm pack 生成的 `.tgz`，不要选 zip）。
 2. 重启（Maple Code 重启 App；DSH-Go 按提示重启本机引擎）。
@@ -28,7 +28,7 @@
 
 | 你在哪用 | 安装包 | 怎么装 |
 |---|---|---|
-| Maple Code（手机） | `ciyuan-zongmi-8.0.0-ciyuan.1.tgz` | 设置 → 插件 → 导入插件包 |
+| Maple Code（手机） | `ciyuan-zongmi-8.0.0-ciyuan.2.tgz` | 设置 → 插件 → 导入插件包 |
 | DSH-Go App（手机） | 同一个 `.tgz` | 设置 → 插件 → 已安装 → 从本地导入 |
 | DSH 桌面 / CLI（电脑） | 解压后的 `package/` | `install-dsh.sh` / `install-dsh.ps1` |
 
@@ -66,7 +66,7 @@
 ### 4. 上下文与记忆
 
 - `zongmi_context`：看占用（`status`）、保存摘要（`compact`，≤450 字）、检索摘要 / 记忆 / 任务（`search`）、读回（`recall`）、清空（`clear`）。
-- 上下文占用达到 100k tokens（`warnTokens` 可配置）时，每轮结尾的「延伸」会额外提醒用 `/compact` 压缩。
+- 上下文占用达到 300k tokens（`warnTokens` 可配置）时，每轮结尾的「延伸」会额外提醒用 `/compact` 压缩。
 - 压缩入口：会话空闲时点面板的「压缩上下文（/compact）」按钮直接走宿主 `/compact` 指令；开始后自动防重复点击，完成后重新测量占用，显示「上一占用 → 新占用」与「第 N 次」。
 - `/zongmi context compact` 只保存本地摘要，不缩短历史；要真正缩减上下文，用宿主 `/compact`。
 - `zongmi_memory` 记会话备忘；`zongmi_profile` 记长期偏好（跨会话生效）；`zongmi_export` 导出通用提示词。
@@ -187,7 +187,7 @@
      "active": true,
      "local": true,
      "name": "ciyuan-zongmi",
-     "version": "8.0.0-ciyuan.1",
+     "version": "8.0.0-ciyuan.2",
      "settings": { "authority": "full" }
    }
    ```
@@ -239,6 +239,11 @@ A：能。把 `PORTABLE.md` 的通用提示词贴过去，或按 `adapters/` 里
 
 ## 版本记录
 
+### 8.0.0-ciyuan.2
+
+- 上下文压缩提醒阈值 `warnTokens` 默认从 `100000` 改为 `300000`：上下文占用达到 300k 才在「延伸」里额外提醒用 `/compact`，300k 以下不催压缩。
+- 测试补 300k 边界、自定义阈值、100k 不提前触发的回归用例；`node --test test/*.mjs` 16/16 通过。
+
 ### 8.0.0-ciyuan.1
 
 - 新增 `zongmi_agents` 工具（`list` / `plan` / `learn`）：总秘可单独给 AgentTeams agents 下指令派遣干活；`plan` 生成 `agent_teams_create(approval="required")` 可执行派遣单（成员阵容 + 任务分工），内置派遣纪律：任务 ≤2 件或简单任务不建议派，任务 ≥3 件、复杂任务或用户明确要求并行分工才派，避免白耗 tokens；`learn` 把 agent 产出/做法写进总秘记忆，`zongmi_brief` 带出已学能力。
@@ -260,7 +265,7 @@ A：能。把 `PORTABLE.md` 的通用提示词贴过去，或按 `adapters/` 里
 - 新增内嵌提问引导工具 `zongmi_clarify`（`ask` / `answer` / `show` / `skip`），确认后的任务说明自动进入 `zongmi_brief`。
 - 衔接 AgentTeams：`zongmi_orchestrate` 收录 `@nanmicoder/dsh-agent-teams` 与 `dsh-help-me-to-ask`；复杂任务提示先审后跑，安装检测后自动提示。
 - 面板「压缩上下文（/compact）」按钮直接走宿主 `/compact`，开始后防重复点击，完成后重新测量占用。
-- 上下文达到 100k tokens（`warnTokens`）时，在每轮「延伸」外额外提醒用 `/compact`。
+- 上下文达到 300k tokens（`warnTokens`）时，在每轮「延伸」外额外提醒用 `/compact`。
 - 测试：`node --test test/*.mjs` 7/7 通过。
 
 ### 7.7.0-ciyuan.2

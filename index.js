@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.1）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.2）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -27,7 +27,7 @@ const BUILD_TAG = 'cap-c8'
 const TURN_STEP_CAP = 8
 const PANEL_ID = 'ciyuan-zongmi'
 const PACKAGES_DIR = '/root/.maple-plugins/packages'
-const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto', authority: 'full', warnTokens: 100000 }
+const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto', authority: 'full', warnTokens: 300000 }
 const CONFIG_KEYS = ['reviewEverySteps', 'reviewer', 'instructions', 'autoExtend', 'redline', 'autonomy', 'authority', 'warnTokens']
 
 // 不依赖 @deepseek-ai/schemastery：本地链接安装的插件解析不到宿主的 node_modules，

@@ -204,27 +204,49 @@ test('外部 /compact 完成会重算，摘要工具不冒充压缩', async t =>
   assert.match((await h.command('context compact 自定义摘要')).text, /未压缩历史/)
 })
 
-test('100k 阈值在延伸处额外提醒，阈值可配置', async t => {
-  let tokens = 105000
+test('300k 阈值在延伸处额外提醒，阈值可配置', async t => {
+  let tokens = 295000
   const h = host(t, new Map(), { tokenMeter: { measure: () => ({ totalTokens: tokens }) } })
   h.session.deriveMessages = () => [{ role: 'user', content: '保留' }]
   await h.call('zongmi_brief', { goal: '测试提醒' })
   const d = await h.step(1, '继续', 'b')
   const tip = d.messages.find(m => m.source?.kind === 'ciyuan-zongmi-reminder')?.content?.[0]?.text || ''
-  assert.match(tip, /100\.0k/)
-  assert.match(tip, /\/compact/)
-  assert.match(tip, /延伸/)
+  assert.doesNotMatch(tip, /达到 300\.0k|\/compact/)
+
+  tokens = 305000
+  const d0 = await h.step(1, '继续', 'c')
+  const tip0 = d0.messages.find(m => m.source?.kind === 'ciyuan-zongmi-reminder')?.content?.[0]?.text || ''
+  assert.match(tip0, /300\.0k/)
+  assert.match(tip0, /\/compact/)
+  assert.match(tip0, /延伸/)
 
   const quiet = host(t, new Map(), {
-    tokenMeter: { measure: () => ({ totalTokens: 105000 }) },
-    settings: { get: () => ({ warnTokens: 120000 }) },
+    tokenMeter: { measure: () => ({ totalTokens: 305000 }) },
+    settings: { get: () => ({ warnTokens: 320000 }) },
   })
   quiet.session.deriveMessages = () => [{ role: 'user', content: '保留' }]
   await quiet.call('zongmi_brief', { goal: '测试可配置阈值' })
   const d2 = await quiet.step(1, '继续', 'b')
   const tip2 = d2.messages.find(m => m.source?.kind === 'ciyuan-zongmi-reminder')?.content?.[0]?.text || ''
-  assert.doesNotMatch(tip2, /达到 120\.0k|100\.0k/)
-  tokens = 105000
+  assert.doesNotMatch(tip2, /达到 320\.0k|300\.0k/)
+})
+
+test('上下文占用 300k 以下不催压缩', async t => {
+  const h = host(t, new Map(), { tokenMeter: { measure: () => ({ totalTokens: 120000 }) } })
+  h.session.deriveMessages = () => [{ role: 'user', content: '保留' }]
+  await h.call('zongmi_brief', { goal: '测试不催压缩' })
+  const d = await h.step(1, '继续', 'b')
+  const tip = d.messages.find(m => m.source?.kind === 'ciyuan-zongmi-reminder')?.content?.[0]?.text || ''
+  assert.doesNotMatch(tip, /\/compact/)
+})
+
+test('旧 100k 阈值不再提前触发（回归）', async t => {
+  const h = host(t, new Map(), { tokenMeter: { measure: () => ({ totalTokens: 105000 }) } })
+  h.session.deriveMessages = () => [{ role: 'user', content: '保留' }]
+  await h.call('zongmi_brief', { goal: '测试旧阈值不触发' })
+  const d = await h.step(1, '继续', 'b')
+  const tip = d.messages.find(m => m.source?.kind === 'ciyuan-zongmi-reminder')?.content?.[0]?.text || ''
+  assert.doesNotMatch(tip, /\/compact/)
 })
 
 test('内嵌提问引导与 AgentTeams 衔接', async t => {

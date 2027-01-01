@@ -24,6 +24,16 @@
 
 ## 版本记录
 
+### 8.0.0-ciyuan.2：压缩提醒阈值改 300k
+
+- `warnTokens` 默认值 `100000` → `300000`：上下文达到 300k 才在「延伸」外额外提醒 `/compact`，300k 以下不催压缩，阈值仍可用插件配置调整。
+- 测试补 300k 边界、自定义阈值、100k 不提前触发回归；`node --test test/*.mjs` 16/16 通过。
+
+### 8.0.0-ciyuan.1：总秘派遣 AgentTeams + 学习沉淀
+
+- 新增 `zongmi_agents`（`list` / `plan` / `learn`）与 `lib/agents.mjs`：`plan` 生成 `agent_teams_create(approval="required")` 派遣单，任务 ≤2 件劝退、≥3 件或复杂任务才建议派；`learn` 把 agent 产出写进总秘记忆，`zongmi_brief` 带出已学能力。
+- `zongmi_brief` / pre-step / `zongmi_orchestrate` 的 AgentTeams 衔接统一走 `zongmi_agents(action="plan")`。
+
 ### 7.7.0-ciyuan.4：测试隔离 + 文档补漏（不改功能）
 
 - 回归测试不再依赖机器上真实的 `~/.dsh`：测试启动时把 `DSH_HOME` 指到临时目录并登记 AgentTeams / 提问引导，干净环境 7/7 全过（之前没有 ~/.dsh 时「内嵌提问引导与 AgentTeams 衔接」会挂）
