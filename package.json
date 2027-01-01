@@ -1,6 +1,6 @@
 {
   "name": "ciyuan-zongmi",
-  "version": "8.0.0-ciyuan.10",
+  "version": "8.0.0-ciyuan.11",
   "description": "总秘（ciyuan-zongmi）：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；Maple Code / DSH 双宿主，执行权 + 操作权全授。",
   "keywords": [
     "dsh-plugin",
@@ -19,6 +19,10 @@
   "license": "MIT",
   "author": "huixinzhi",
   "type": "module",
+  "scripts": {
+    "test": "node --test test/*.mjs",
+    "check": "node --check index.js && node --check lib/*.mjs"
+  },
   "main": "index.js",
   "exports": {
     ".": "./index.js",

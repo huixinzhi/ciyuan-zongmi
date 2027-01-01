@@ -6,7 +6,7 @@
 
 同一份包可用于 **Maple Code（手机）**、**DSH-Go App（手机）**、**DSH 桌面 / CLI（电脑）**；其他 AI 软件可用 `PORTABLE.md` 的提示词。
 
-当前版本：`8.0.0-ciyuan.10` · 许可：MIT
+当前版本：`8.0.0-ciyuan.11` · 许可：MIT
 
 ---
 
@@ -15,9 +15,16 @@
 - 这是作者自用的总秘工作方式：默认全授执行权与操作权（`authority: full`），不提供「只读观察模式」；`/zongmi off` 无效，停用只能禁用或卸载插件。
 - 每轮结尾 5 条「延伸」是固定的输出约定，不能关闭；`autoExtend` 开关只控制开工单时是否自动生成预测，不影响这 5 条。
 - `PORTABLE.md` 是给别的 AI 软件的独立提示词，可自行修改；插件内置的 5 条延伸规则本身不读取它。
+- 文档用词说明：文中出现的「插件」「开关」「观察模式」「配置项」等词，是宿主应用菜单名与产品术语的原文引用（如「设置 → 插件」路径），不属于总秘对用户输出与新增说明的禁用词清单；新增说明不使用这些词。
 - 认同这套方式欢迎使用；想按自己的习惯改，请 fork。
 
 ---
+
+## 运行上限（当前版）
+
+- 步数上限：12 步（原 8 步）；到上限后本回合共可加 5 个小步收尾，跨步累计、不重置。
+- 自动压缩：上下文达到 128000 tokens 触发（原 70000）。
+- 上下文提醒：达到 650000 tokens 时提醒一次（原 300000）；回落到阈值以下后重置，再次达到会再提醒。
 
 ## 它干活是什么样
 
@@ -41,7 +48,7 @@
 | 交付靠不靠谱 | 出复核任务单交给第二个模型，再记录结论；任务验收只认实际产物 |
 | 不放心进度 | 每轮结尾 5 条「延伸」：下一步、还能加什么、可能踩的坑，以及你现在可能想做什么 |
 | 判断靠不靠谱 | 预测记下、到点对答案，输出命中率与跨会话校准；未验证的 premortem 预测在结项前提醒 |
-| 上下文越来越长 | 到 70k tokens 自动压缩；到 300k 额外提醒；面板有 /compact 按钮 |
+| 上下文越来越长 | 到 128k tokens 自动压缩；到 650k 额外提醒；面板有 /compact 按钮 |
 | 活多人少 | 装了 AgentTeams 时，按任务量给派遣单（3-4 件 2 人、每 4 件 +1 人、封顶 7），先看计划、下一轮批准才执行 |
 
 做不到的也写清楚：
@@ -57,7 +64,7 @@
 
 ### 手机：Maple Code / DSH-Go App
 
-1. 下载安装包 [ciyuan-zongmi-8.0.0-ciyuan.10.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.0.0-ciyuan.10/ciyuan-zongmi-8.0.0-ciyuan.10.tgz)，或在仓库根目录执行 `npm pack` 生成。
+1. 下载安装包 [ciyuan-zongmi-8.0.0-ciyuan.11.tgz](https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.0.0-ciyuan.11/ciyuan-zongmi-8.0.0-ciyuan.11.tgz)，或在仓库根目录执行 `npm pack` 生成。
    - **Maple Code**：设置 → 插件 → **导入插件包** → 选它。
    - **DSH-Go App**：设置 → 插件 → 已安装 页顶部 **从本地导入** → 选它（只认 npm pack 生成的 `.tgz`，不要选 zip）。
 2. 重启（Maple Code 重启 App；DSH-Go 按提示重启本机引擎）。
@@ -71,7 +78,7 @@
 
 | 你在哪用 | 安装包 | 怎么装 |
 |---|---|---|
-| Maple Code（手机） | `ciyuan-zongmi-8.0.0-ciyuan.10.tgz` | 设置 → 插件 → 导入插件包 |
+| Maple Code（手机） | `ciyuan-zongmi-8.0.0-ciyuan.11.tgz` | 设置 → 插件 → 导入插件包 |
 | DSH-Go App（手机） | 同一个 `.tgz` | 设置 → 插件 → 已安装 → 从本地导入 |
 | DSH 桌面 / CLI（电脑） | 解压后的 `package/` | `install-dsh.sh` / `install-dsh.ps1` |
 
@@ -90,6 +97,8 @@
 | 延伸 | 每轮 5 条收尾；记备忘、长期偏好、摘要 | `zongmi_context`、`zongmi_memory`、`zongmi_profile`、`zongmi_export` |
 | 调度 | 调度已装插件、按需派 AgentTeams、下载 | `zongmi_orchestrate`、`zongmi_agents`、`download_file` |
 
+共 22 个工具；`zongmi_status`（状态总览）与 `zongmi`（自检）未列入上表。
+
 ---
 
 ## 命令速查
@@ -102,7 +111,7 @@
 | `brief [目标]` | 记下目标，让助手先开工 |
 | `decide <文本>` | 你直接拍板，覆盖当前方案 |
 | `veto <关键词>\|<原因>` | 添加用户硬否决（含关键词的工具调用会被拦下） |
-| `release <Vn\|redline:id>` | 解除某条否决 / 单次放行内置红线（本会话） |
+| `release <Vn\|redline:id\|An>` | 解除某条否决 / 单次放行内置红线或意图否决（本会话） |
 | `predict <文本>` | 记一条预测，事后回来对答案 |
 | `orchestrate [任务]` | 看这类活该用哪些已装插件 |
 | `review` | 最近一次独立复核的结论 |
@@ -128,35 +137,6 @@
 
 ---
 
-## 工具一览（22 个）
-
-| 工具 | 一句话 |
-|---|---|
-| `zongmi_brief` | 开工单：听懂、判断、拍板、任务、做完的标准 |
-| `zongmi_clarify` | 需求确认：`ask` 出问题与任务说明草稿，`answer` 确认，`show` / `skip` |
-| `zongmi_status` | 当前状态（第一行是「下一步」） |
-| `zongmi_decide` | 改方案（留痕） |
-| `zongmi_veto` | 拦操作 / 解除拦操作 |
-| `zongmi_task` | 任务清单与验收（只凭实际产物） |
-| `zongmi_review` | 交独立第二模型复核 |
-| `zongmi_predict` | 记预测、事后对答案；输出本会话命中率与跨会话校准 |
-| `zongmi_premortem` | 事前验尸；可落成预测并到点提醒验证 |
-| `zongmi_tradeoff` | 多方案打分 |
-| `zongmi_reframe` | 升维 |
-| `zongmi_understand` | 读懂你的话 |
-| `zongmi_foresee` | 用户下一步推演 |
-| `zongmi_context` | 上下文：占用、摘要、检索 |
-| `zongmi_memory` | 会话备忘 |
-| `zongmi_profile` | 长期偏好（跨会话） |
-| `zongmi_agents` | AgentTeams 派遣：list / plan 生成先审后跑的派遣单 / learn 沉淀能力 |
-| `zongmi_orchestrate` | 调度其它插件 |
-| `zongmi_close` | 结项检查 |
-| `zongmi_export` | 导出通用提示词 |
-| `zongmi` | 自检 |
-| `download_file` | 后台下载 HTTP(S) 文件：并行分段、断点续传、SHA-256、实时进度 |
-
----
-
 ## 权限与红线
 
 总秘默认拿到**执行权**（拍板并直接动手）和**操作权**（改文件、跑命令、改插件与配置、联网、任务清单）。它不会把「要不要做」抛回给你；只有不可逆或对外生效的动作（发布、删除、付款、公开）才先问一句。
@@ -171,6 +151,34 @@
 ```
 
 根级删除、格式化、刷机分区等不可逆操作有内置硬红线拦截；也可用 `/zongmi veto <关键词>` 禁止某类操作。
+
+---
+
+## 验收与复核（四道门 + 三手法）
+
+原则：复核只能证明「未发现违反已检查项的问题」，不能证明「无 bug」；不得以「复核通过」宣称「完全正确」；不得由执行者自判「复核误报」；未找到任务单原句或验收记录时写「未找到」，禁止推理补全。
+
+### 四道门（缺一不可）
+
+- **门 1 机器门**：全量测试、`node --check`（无独立 lint/类型检查）、冷启动脚本全部执行，完整命令与原始输出存文件并给路径；「手动验证通过」不算，必须退出码 + 原始输出。
+- **门 2 断言门**：对每条关键测试回答「删掉它或改成恒真是否仍通过」，能则判假测试；每个关键约束补一条反例测试（故意喂错，确认真失败/拦截）。
+- **门 3 边界门**：空输入、超长输入、并发、重启、换宿主、无 dshGo 桥、存储目录不存在/只读、中途杀进程——每个边界一条命令或脚本，输出存证并给路径。
+- **门 4 反向门**：复核者只看任务单原文 + diff + 测试输出，不看执行者解释；只输出「违反/未违反 + 引用条款 + 证据」，不给修改建议；执行者不得自判误报，差异交作者裁决。
+
+### 三手法（缺一不可）
+
+- **手法 1 先报盲区再复查**：复查前列不少于 5 条覆盖不到的盲区，逐条说明原因与补测命令/边界测试；列不出视为未复查。
+- **手法 2 交失败证据**：每个关键约束配一条反例输入 + 确认真被拦下/失败的原始输出；无失败证据的约束视为未验证。
+- **手法 3 双链隔离只比差异**：链 A 执行者自检（三问 + diff + 原始输出）；链 B 复核者盲审（任务单原文 + diff + 测试输出，无 A 解释）；作者只裁决差异处；一致通过不等于无问题。
+
+### 交付要求
+
+- 所有「已改/已过/已修」必须附 diff 或原始命令输出，否则视为未做。
+- 每条结论标 证实 / 未证实 / 存疑。
+- 一次只改一个点，改完立刻交 diff + 测试输出；每步给出回退命令。
+- 复核不通过时，禁止执行者自行解释为误报后继续交付。
+
+工具内置把关：`zongmi_task` 验收通过必须挂可核验证据（只写「已修/已过/通过」会被拒）；`zongmi_close` 对只写结论的弱证据列为「不可交付」缺口；`zongmi_review(brief)` 的复核提示自带四道门 + 三手法全文。
 
 ---
 
@@ -211,10 +219,10 @@
 |---|---|---|
 | `authority` | `full` | `full`=执行权+操作权全授；`ask`=动手前先请示 |
 | `autoExtend` | `true` | 开工单时是否自动生成预测 |
-| `redline` | `true` | 内置硬红线开关 |
+| `redline` | `true` | 内置硬红线默认值 |
 | `reviewEverySteps` | `4` | 每几轮提醒一次复核 |
 | `reviewer` | `team-reviewer` | 复核子代理名 |
-| `warnTokens` | `300000` | 上下文达到多少 tokens 时额外提醒 `/compact` |
+| `warnTokens` | `650000` | 上下文达到多少 tokens 时额外提醒 `/compact` |
 
 例：`"settings": { "authority": "ask" }`。
 
@@ -236,7 +244,7 @@
      "active": true,
      "local": true,
      "name": "ciyuan-zongmi",
-     "version": "8.0.0-ciyuan.10",
+     "version": "8.0.0-ciyuan.11",
      "settings": { "authority": "full" }
    }
    ```
@@ -260,26 +268,17 @@ A：看三处任意一处：输入框上方出现「总秘」胶囊（带任务�
 **Q：装完没变化，或者导入时被拒？**
 A：先重启（Maple Code 重启 App，DSH-Go 重启本机引擎）。DSH-Go 的「从本地导入」只认 `npm pack` 生成的 `.tgz`，不要选 zip 或其他压缩包。仍不行就发 `/zongmi doctor` 看自检摘要。
 
-**Q：它会不会不问我就改文件、跑命令？**
-A：默认全授执行权和操作权：可逆、代价小的直接做；发布、删除、付款、公开等不可逆或对外生效的操作仍先问你。根级删除、格式化这类破坏性操作有内置硬红线，直接拦下，要单次放行得由你发 `/zongmi release redline:<id>`。
-
 **Q：怎么收回权限或拦住某类操作？**
 A：`/zongmi revoke` 把执行权与操作权一起收回（`/zongmi revoke exec` 只收回执行权，`/zongmi revoke operate` 只收回操作权），`/zongmi grant` 恢复全部；`/zongmi authority` 看当前权限。`/zongmi veto <关键词>|<原因>` 一票否决某类操作，命中的工具调用会被拦下。
 
 **Q：想彻底停用总秘怎么办？**
 A：总秘没有关闭命令（`/zongmi off` 无效）。到「设置 → 插件」里禁用或卸载 `ciyuan-zongmi` 即可。没有 dshGo 桥的宿主（电脑 DSH）状态存在 `~/.dsh/ciyuan-zongmi/`，卸载后不会自动删除，要彻底清掉可手动删这个目录；带 dshGo 桥的宿主（Maple Code、DSH-Go App）由宿主保存，卸载后是否保留按宿主行为。
 
-**Q：会话状态、记忆和偏好存在哪？重启会不会丢？**
-A：没有 dshGo 桥的宿主（例如电脑 DSH 桌面 / CLI）把状态存在 `~/.dsh/ciyuan-zongmi/`，重启不丢；带 dshGo 桥的宿主（Maple Code、DSH-Go App）由宿主保存。会话摘要、任务、记忆、偏好都在里面。
-
 **Q：会和已装的 dsh-master（总管）、dsh-advisor（顾问）或其他插件冲突吗？**
 A：不会。总秘不调用也不依赖它们，各走各的；总秘工具以 `zongmi` 开头（如 `zongmi_status`），另有 `download_file`。装了 AgentTeams 时，复杂任务会提示用团队调度、先审后跑；没装就不提示。
 
 **Q：怎么更新、怎么卸载？**
 A：更新：下载新版本安装包，按安装步骤重新导入并重启；宿主提示已存在时，先禁用或卸载旧版再导入。卸载在「设置 → 插件」里操作。
-
-**Q：手机上没有胶囊和面板，电脑端也能用吗？**
-A：能。胶囊和面板要宿主带 dshGo 桥（Maple Code、DSH-Go App 有；纯 DSH 桌面 / CLI 没有），工具、门禁、否决、红线、命令都照常生效。电脑端安装看 [README-电脑端.md](README-电脑端.md)。
 
 **Q：能放到别的 AI 软件里用吗？**
 A：能。把 `PORTABLE.md` 的通用提示词贴过去，或按 `adapters/` 里对应软件的位置放置；也可用 `zongmi_export` 导出提示词。
@@ -288,90 +287,17 @@ A：能。把 `PORTABLE.md` 的通用提示词贴过去，或按 `adapters/` 里
 
 ## 版本记录
 
+### 8.0.0-ciyuan.11
+
+- 并入「枢」四器官（守枢 / 判枢 / 敛枢 / 校枢）：守枢三约束与硬红线检查、判枢纯函数与文案、敛枢三类经宿主既有存储接口存取（改判 / 预测对账 / 结项回放；无宿主存储时落 `~/.dsh/ciyuan-zongmi/`）、校枢只读校准。
+- 工具层接入：`zongmi_brief` / `zongmi_decide` 守枢拦截 + 判枢输出 + 改判写入；`zongmi_veto` 意图否决结构化；`zongmi_review` 收敛复核（缺证或违规自动把 pass 降为 reject）；`zongmi_predict` 命中/证伪写入；`zongmi_close` 缺证进缺口、回放与结项；`zongmi_premortem` / `zongmi_foresee` 附校枢校准；`zongmi_export` 支持收敛包导出导入；`/zongmi release <An>` 支持意图否决单次放行；`zongmi_clarify` / `zongmi_understand` / `zongmi_tradeoff` / `zongmi_reframe` 附判枢输出。
+- 新增 `test/shu.test.mjs`（9 项）、`test/thresholds.test.mjs`、`test/turn-steps.test.mjs` 等，现共 51 项测试全过。
 ### 8.0.0-ciyuan.10
 
 - 预测校准加固：新增 `lib/predict.mjs`（统计 / premortem 检查点 / 结项行纯函数）与 `test/predict-check.test.mjs`（3 项，共 27 项测试全过）。
 - 终态预测禁止重复 hit/miss（不再重复累加 `predictCalib`）；读跨会话校准前先等保存队列。
 
-### 8.0.0-ciyuan.9
-
-- premortem 活检查点：每轮 pre-step 提醒未验证的事前验尸预测；`zongmi_close` 输出预测未验证数、已判定命中率，未验证的 premortem 预测计入交付缺口。
-
-### 8.0.0-ciyuan.8
-
-- 预测校准：`zongmi_predict` 的 `list` / `hit` / `miss` 输出本会话命中率与待验证数；每次判定累加全局 `predictCalib`，跨会话显示累计校准。
-
-### 8.0.0-ciyuan.7
-
-- 本地摘要文案统一为「已保存 N 字，未压缩历史」，对齐测试断言。
-
-### 8.0.0-ciyuan.6
-
-- Maple Code 宿主不再 inject / 探测缺失的 jobs、compaction、agents 服务（宿主会记「Unsupported injected services」告警）；DSH 宿主行为不变。
-- 其余同 8.0.0-ciyuan.5。
-
-### 8.0.0-ciyuan.5
-
-- AgentTeams 人数上限 4 → 7：`decideAgentCount` 按任务量（3-4 件 2 人，之后每 4 件 +1 人，≥21 件 7 人，含 lead 封顶 7）；复杂任务至少 3 人；用户明确要团队也按任务量派、不硬凑；`buildAgentPlan` 接收 `count` 裁剪成员，补 `writer` / `coder` / `helper` 角色用于补齐。
-- `dependsOn` 修复：自动编号 `t1/t2/...` 字符串可直接引用（之前只认标题 / 原始 id / 数字）。
-- `TEAM_ASK_RE` 去掉「并行」：不再把「并行改两个文件」当成用户明确要团队。
-- 提问引导改为插件原生内置：`pre-step` 与 `zongmi_brief` 直接给 `zongmi_clarify` 指引，不再检测外部 `dsh-help-me-to-ask` 插件；AgentTeams 派遣纪律与提问引导条款已在 `ROLE_PROMPT` 常驻。
-- `formatAgentPlan` 缺 `count` 时不再硬编码 `complex=true`；测试补 count 裁剪到 7、t 编号依赖、外部词判定等用例，`node --test test/*.mjs` 21/21 通过。
-
-### 8.0.0-ciyuan.4
-
-- 步数节奏：`ROLE_PROMPT` 与首轮 pre-step 提醒新增「每步合并多个小动作」条款，8 步上限内减少被截断。
-- AgentTeams 人数判定：新增 `decideAgentCount`（3-4 件 2 人、5-8 件或复杂 3 人、≥9 件或用户明确要团队 4 人，含 lead 封顶 4）；`shouldDispatch` 返回 `count`，`formatAgentPlan` 输出「本次建议派 N 个（含 lead）」。
-- `ROLE_PROMPT` 常驻「协作与提问」条款：AgentTeams 派遣纪律与提问引导用法不依赖会话记忆；profile 偏好精简到 140 字内避免截断。
-- `buildAgentPlan` 的 `dependsOn` 改为按标题/编号匹配（不再按下标），排除依赖自己；测试补人数边界与依赖错序用例，`node --test test/*.mjs` 19/19 通过。
-
-### 8.0.0-ciyuan.3
-
-- 自动压缩阈值从 40k tokens / 60 条改为按 70k tokens 触发（`needsCompaction` 去掉 60 条消息条件），压缩后仍以实际保留量为基准。
-- 上下文提醒阈值保持 300k（`warnTokens`）：达到 300k 才额外提醒 `/compact`。
-
-### 8.0.0-ciyuan.2
-
-- 上下文压缩提醒阈值 `warnTokens` 默认从 `100000` 改为 `300000`：上下文占用达到 300k 才在「延伸」里额外提醒用 `/compact`，300k 以下不催压缩。
-- 测试补 300k 边界、自定义阈值、100k 不提前触发的回归用例；`node --test test/*.mjs` 16/16 通过。
-
-### 8.0.0-ciyuan.1
-
-- 新增 `zongmi_agents` 工具（`list` / `plan` / `learn`）：总秘可单独给 AgentTeams agents 下指令派遣干活；`plan` 生成 `agent_teams_create(approval="required")` 可执行派遣单（成员阵容 + 任务分工），内置派遣纪律：任务 ≤2 件或简单任务不建议派，任务 ≥3 件、复杂任务或用户明确要求并行分工才派，避免白耗 tokens；`learn` 把 agent 产出/做法写进总秘记忆，`zongmi_brief` 带出已学能力。
-- `zongmi_brief` / pre-step / `zongmi_orchestrate` 的 AgentTeams 衔接统一走 `zongmi_agents(action="plan")`。
-- 新增 `lib/agents.mjs` 与 `test/agents.test.mjs`；`node --test test/*.mjs` 14/14 通过。
-
-### 7.8.0-ciyuan.1
-
-- 版本号升级：`7.7.0-ciyuan.4` → `7.8.0-ciyuan.1`，功能与代码行为无改动。
-
-### 7.7.0-ciyuan.4
-
-- 不改功能：回归测试启动时把 `DSH_HOME` 指到临时目录并登记 AgentTeams / 提问引导，干净环境 `node --test test/*.mjs` 7/7 全过（之前没装 AgentTeams 的机器会挂 1 项）。
-- README 工具表补上漏掉的 `zongmi_clarify`；工具数口径改为 21 个（20 个 zongmi_* + download_file，后者需 jobs 服务才注册）。
-- DESIGN 工具清单补 `zongmi_clarify` / `download_file`；index.js 头注释版本号对齐。
-
-### 7.7.0-ciyuan.3
-
-- 新增内嵌提问引导工具 `zongmi_clarify`（`ask` / `answer` / `show` / `skip`），确认后的任务说明自动进入 `zongmi_brief`。
-- 衔接 AgentTeams：`zongmi_orchestrate` 收录 `@nanmicoder/dsh-agent-teams` 与 `dsh-help-me-to-ask`；复杂任务提示先审后跑，安装检测后自动提示。
-- 面板「压缩上下文（/compact）」按钮直接走宿主 `/compact`，开始后防重复点击，完成后重新测量占用。
-- 上下文达到 300k tokens（`warnTokens`）时，在每轮「延伸」外额外提醒用 `/compact`；自动压缩按 70k tokens 触发。
-- 测试：`node --test test/*.mjs` 7/7 通过。
-
-### 7.7.0-ciyuan.2
-
-- 压缩入口改走 `/compact` 指令；100k 延伸提醒与多次压缩动态刷新。
-
-### 7.7.0-ciyuan.1
-
-- 修复跨轮任务进度和原生压缩结果反馈，增加回归测试。
-
-### 7.5.0-ciyuan.1
-
-- 上下文压缩 + 推演 + 子代理继承。
-
----
+更早版本记录见 git 历史。
 
 ## 开发与测试
 
@@ -381,7 +307,7 @@ node --test test/*.mjs
 npm pack
 ```
 
-版本号见 `package.json`、`plugin-entry.json`；构建标识 `BUILD_TAG` 当前为 `cap-c8`。
+版本号见 `package.json`、`plugin-entry.json`；构建标识 `BUILD_TAG` 当前为 `shu-1`。
 
 ---
 
