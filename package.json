@@ -45,6 +45,7 @@
     "install-dsh.ps1",
     "lib",
     "pstack",
+    "scripts",
     "plugin-entry.json"
   ],
   "dsh": {
