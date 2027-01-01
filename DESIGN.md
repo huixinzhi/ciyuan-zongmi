@@ -44,6 +44,14 @@
 
 ## 版本记录
 
+### 8.0.0-ciyuan.14：原文清单全量收口
+
+- 技能：SKILL_META 补齐 24 条原则；元数据统一字段（含 taskTypes/triggers）；WORKFLOWS（architecture: architect→arena→执行→interrogate→验证；prototype；review）经 routeTask/formatRoute 输出建议流程。
+- 任务：output 交付物字段；阶段摘要 zongmi_context(action="stage"|"stages")（已完成/状态/决策/未解决/下一步/证据，落 s.stageSummaries 供恢复）。
+- 复核：record 增 executor、originalTask；Agent：buildAgentPlan 任务 files 共享文件冲突检测（plan.conflicts + 派遣单警告）。
+- 结项：输出决策记录与复盘（经验待确认，不自动写长期规则）；新增 lib/reflect.mjs、scripts/verify-skills.mjs。
+- 验证：node --test 118 tests / 115 pass / 0 fail；verify-skills 9 项 ALL PASS。
+
 ### 8.0.0-ciyuan.13：P0 工程体系（S1–S5）
 
 - S1 技能路由：lib/skill-router.mjs（12 类任务 + 技能元数据）；zongmi_skill(route=) 只返回任务类型与建议技能名；zongmi_brief 输出技能路由与阶段模板；pstackHint 走路由。

@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.13）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.14）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -30,6 +30,7 @@ import { gateTurnStep, stepCapNotice } from './lib/turn-steps.mjs'
 import { pstackIndex, pstackSearch, pstackRead, pstackHint } from './lib/pstack.mjs'
 import { routeTask, formatRoute } from './lib/skill-router.mjs'
 import { canTaskTransition, taskTemplateFor, unmetDependencies } from './lib/task-flow.mjs'
+import { buildStageSummary, reflectReport, decisionRecord } from './lib/reflect.mjs'
 import { guardErrorFallback } from './lib/security.mjs'
 
 export const name = 'ciyuan-zongmi'
@@ -497,7 +498,7 @@ export function apply(ctx, config) {
       memory: [], nextMemory: 1,
       vetoes: [], nextVeto: 1,
       predictions: [], nextPred: 1,
-      reviews: [], nextReview: 1, reviewBriefs: [], nextBrief: 1, lastReviewAt: '', lastReviewTurn: 0,
+      reviews: [], nextReview: 1, reviewBriefs: [], nextBrief: 1, stageSummaries: [], lastReviewAt: '', lastReviewTurn: 0,
       releasedRedlines: [], releasedIntent: [], events: [], decisions: [], reading: null,
       ctxStats: null, contextBrief: null, compactResult: null, clarify: null,
       grant: { exec: true, operate: true, at: nowIso() },
@@ -582,6 +583,8 @@ export function apply(ctx, config) {
         subject: clip(r.subject || '', 200),
         materials: Array.isArray(r.materials) ? r.materials.slice(0, 10).map((x) => clip(x, 160)).filter(Boolean) : [],
         fixNote: clip(r.fixNote || '', 200),
+        executor: clip(r.executor || '', 80),
+        originalTask: clip(r.originalTask || '', 160),
         finalAccept: r.finalAccept === true,
       }
     }).filter(Boolean).slice(-MAX_REVIEWS)
@@ -591,6 +594,7 @@ export function apply(ctx, config) {
       return { id: typeof b.id === 'string' ? b.id : 'B?', at: b.at || nowIso(), focus: clip(b.focus || '', 200), goal: clip(b.goal || '', 120), taskIds: Array.isArray(b.taskIds) ? b.taskIds.slice(0, 20).map(String) : [] }
     }).filter(Boolean).slice(-20)
     out.nextBrief = Math.max(num(raw.nextBrief, 1), out.reviewBriefs.reduce((n, b) => Math.max(n, parseInt(String(b.id).replace(/^\D+/, ''), 10) || 0), 0) + 1)
+    out.stageSummaries = (Array.isArray(raw.stageSummaries) ? raw.stageSummaries : []).map((b) => (b && typeof b === 'object' && typeof b.text === 'string' ? { at: b.at || nowIso(), phase: clip(b.phase || '', 20), text: clip(b.text, 500) } : null)).filter(Boolean).slice(-20)
     out.reviewStart = Math.max(1, Math.min(num(raw.reviewStart, 1), out.nextReview))
     out.lastReviewAt = typeof raw.lastReviewAt === 'string' ? raw.lastReviewAt : ''
     out.lastReviewTurn = num(raw.lastReviewTurn, 0)
@@ -1586,7 +1590,7 @@ export function apply(ctx, config) {
     return `执行权${e} 操作权${o}${tail}`
   }
 
-  function addTask(s, { title, detail, assignee, evidence, phase, dependsOn, acceptance }) {
+  function addTask(s, { title, detail, assignee, evidence, phase, dependsOn, acceptance, output }) {
     const tTitle = clip(title, LIMITS.title)
     if (!tTitle) throw new Error('任务 title 不能为空')
     // 自动登记、显式开工、直接加任务都从这里开始新批次，历史仍可查询。
@@ -1602,7 +1606,7 @@ export function apply(ctx, config) {
     const task = {
       id: 'T' + s.nextTask++, title: tTitle, detail: clip(detail, LIMITS.detail),
       assignee: clip(assignee, LIMITS.assignee), state: 'todo', note: '', evidence: clip(evidence, 300),
-      phase: clip(phase || '', 20), dependsOn: Array.isArray(dependsOn) ? [...new Set(dependsOn.map(String))].slice(0, 8) : [], acceptance: clip(acceptance || '', 120),
+      phase: clip(phase || '', 20), dependsOn: Array.isArray(dependsOn) ? [...new Set(dependsOn.map(String))].slice(0, 8) : [], acceptance: clip(acceptance || '', 120), output: clip(output || '', 120),
       createdAt: nowIso(), updatedAt: nowIso(),
     }
     s.tasks.push(task)
@@ -1762,7 +1766,7 @@ export function apply(ctx, config) {
           intent: { type: 'string', description: '我的判断：真正要什么、哪里没说透（≤300 字）' },
           decision: { type: 'string', description: '拍板（一句话；不传自动给）' },
           options: { type: 'array', items: { type: 'string' }, description: '方案取舍（推荐放第一，≤6 条）' },
-          tasks: { type: 'array', description: '任务（字符串或 {title,detail,assignee,phase,dependsOn,acceptance}，≤12 条；不传自动建一条）', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' }, assignee: { type: 'string' }, phase: { type: 'string' }, dependsOn: { type: 'array', items: { type: 'string' } }, acceptance: { type: 'string' } }, required: ['title'] }] } },
+          tasks: { type: 'array', description: '任务（字符串或 {title,detail,assignee,phase,dependsOn,acceptance}，≤12 条；不传自动建一条）', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' }, assignee: { type: 'string' }, phase: { type: 'string' }, dependsOn: { type: 'array', items: { type: 'string' } }, acceptance: { type: 'string' }, output: { type: 'string' } }, required: ['title'] }] } },
           acceptance: { type: 'string', description: '做完的标准（≤200 字）' },
           forbidden: { type: 'array', items: { type: 'string' }, description: '不许碰的关键词（生效后 guard 会拦命中调用）' },
           plugins: { type: 'array', items: { type: 'string' }, description: '要衔接的插件/工具/技能名（可选）' },
@@ -1828,7 +1832,7 @@ export function apply(ctx, config) {
           try {
             createdTasks.push(addTask(s, {
               title, detail: typeof t === 'object' ? t?.detail : '', assignee: typeof t === 'object' ? t?.assignee : '',
-              phase: typeof t === 'object' ? t?.phase : '', dependsOn: typeof t === 'object' ? t?.dependsOn : undefined, acceptance: typeof t === 'object' ? t?.acceptance : '',
+              phase: typeof t === 'object' ? t?.phase : '', dependsOn: typeof t === 'object' ? t?.dependsOn : undefined, acceptance: typeof t === 'object' ? t?.acceptance : '', output: typeof t === 'object' ? t?.output : '',
             }))
           } catch {}
         }
@@ -2031,6 +2035,7 @@ export function apply(ctx, config) {
           phase: { type: 'string', description: '阶段（可选，如 理解/执行/验证/交付）' },
           dependsOn: { type: 'array', items: { type: 'string' }, description: '依赖的任务编号（可选）' },
           acceptance: { type: 'string', description: '验收标准（可选，≤120 字）' },
+          output: { type: 'string', description: '交付物（可选，≤120 字）' },
           verdict: { type: 'string', enum: ['accept', 'reject'], description: 'review 用：accept 通过 / reject 打回' },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         },
@@ -2043,7 +2048,7 @@ export function apply(ctx, config) {
         if (!s) throw new Error('当前没有会话 ID，无法操作任务')
         const action = ['add', 'update', 'list', 'review'].includes(args?.action) ? args.action : 'list'
         if (action === 'add') {
-          const t = addTask(s, { title: args?.title, detail: args?.detail, assignee: args?.assignee, evidence: args?.evidence, phase: args?.phase, dependsOn: args?.dependsOn, acceptance: args?.acceptance })
+          const t = addTask(s, { title: args?.title, detail: args?.detail, assignee: args?.assignee, evidence: args?.evidence, phase: args?.phase, dependsOn: args?.dependsOn, acceptance: args?.acceptance, output: args?.output })
           saveState(sid)
           return `【总秘·任务已建】${t.id} ${t.title}（待办）${t.detail ? ' — ' + t.detail : ''}${t.evidence ? ' · 证据：' + t.evidence : ''}`
         }
@@ -2066,6 +2071,7 @@ export function apply(ctx, config) {
           if (args?.phase !== undefined) t.phase = clip(args.phase, 20)
           if (args?.dependsOn !== undefined) t.dependsOn = Array.isArray(args.dependsOn) ? [...new Set(args.dependsOn.map(String))].slice(0, 8) : []
           if (args?.acceptance !== undefined) t.acceptance = clip(args.acceptance, 120)
+          if (args?.output !== undefined) t.output = clip(args.output, 120)
           t.placeholder = false
           t.updatedAt = nowIso()
           if (args?.state !== undefined) pushEvent(s, 'task', `${t.id} → ${STATE_LABEL[t.state]}`)
@@ -2124,6 +2130,7 @@ export function apply(ctx, config) {
           subject: { type: 'string', description: 'record 用：被复核对象（commit / 文件 / 任务编号）' },
           materials: { type: 'array', items: { type: 'string' }, description: 'record 用：实际交给复核者的材料（路径 / 任务单 / 命令输出）' },
           fixNote: { type: 'string', description: 'record 用：发现问题后的修复说明（可选）' },
+          executor: { type: 'string', description: 'record 用：执行者（被复核内容的作者/模型，可选）' },
         },
         additionalProperties: false,
       },
@@ -2149,11 +2156,13 @@ export function apply(ctx, config) {
           const subject = clip(args?.subject, 200) || briefRec?.goal || ''
           const materials = Array.isArray(args?.materials) ? args.materials.slice(0, 10).map((x) => clip(x, 160)).filter(Boolean) : []
           const fixNote = clip(args?.fixNote, 200)
+          const executor = clip(args?.executor, 80)
+          const originalTask = clip(briefRec?.goal || s.decision?.goal || '', 160)
           for (const it of conv.items) if (!items.includes(it)) items.push(it)
           if (conv.verdict === 'fail' && verdict === 'pass') verdict = 'reject'
           const durationMs = Number.isFinite(Number(args?.durationMs)) ? Math.max(0, Math.floor(Number(args.durationMs))) : null
           while (s.reviews.length >= MAX_REVIEWS) s.reviews.shift()
-          const rec = { id: 'R' + s.nextReview++, at: nowIso(), verdict, summary, reviewer, model, durationMs, items, briefId: briefRec?.id || '', subject, materials, fixNote, finalAccept: verdict === 'pass' }
+          const rec = { id: 'R' + s.nextReview++, at: nowIso(), verdict, summary, reviewer, model, durationMs, items, briefId: briefRec?.id || '', subject, materials, fixNote, executor, originalTask, finalAccept: verdict === 'pass' }
           s.reviews.push(rec)
           s.lastReviewAt = rec.at
           s.lastReviewTurn = s.turns || 0
@@ -2500,6 +2509,8 @@ export function apply(ctx, config) {
         if (args?.note) out.push('备注：' + clip(args.note, 200))
         if (replayLine) out.push('回放：' + replayLine)
         if (replayLine) out.push('敛枢结项：' + closeVerdict + '（回放与验收证据已并入敛枢）')
+        try { out.push('决策记录：' + decisionRecord(s)) } catch {}
+        try { out.push(reflectReport(s)) } catch {}
         out.push('结论：' + (gaps.length ? '还不能交付——先补齐：\n- ' + gaps.join('\n- ') : '可以交付（交付前对照用户原话逐条核对）'))
         return out.join('\n')
       },
@@ -2678,7 +2689,7 @@ export function apply(ctx, config) {
         properties: {
           action: { type: 'string', enum: ['list', 'plan', 'learn'], description: '默认：有 text 用 learn，有 tasks 用 plan，否则 list' },
           goal: { type: 'string', description: 'plan 用：任务目标（可省，用当前方案/用户原话）' },
-          tasks: { type: 'array', description: 'plan 用：任务数组（字符串或 {title,detail,dependsOn}；缺省用当前未完成任务）', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' }, input: { type: 'string' }, output: { type: 'string' }, acceptance: { type: 'string' }, dependsOn: { type: 'array', items: { type: 'string' } } }, required: ['title'] }] } },
+          tasks: { type: 'array', description: 'plan 用：任务数组（字符串或 {title,detail,dependsOn}；缺省用当前未完成任务）', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { title: { type: 'string' }, detail: { type: 'string' }, input: { type: 'string' }, output: { type: 'string' }, acceptance: { type: 'string' }, files: { type: 'array', items: { type: 'string' } }, dependsOn: { type: 'array', items: { type: 'string' } } }, required: ['title'] }] } },
           name: { type: 'string', description: 'plan 用：团队名（可省）' },
           description: { type: 'string', description: 'plan 用：团队目的（可省）' },
           complex: { type: 'boolean', description: 'plan 用：任务复杂但件数少时也可强制派' },
@@ -2804,7 +2815,7 @@ export function apply(ctx, config) {
       parameters: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['status', 'compact', 'search', 'recall', 'clear'], description: '默认 status' },
+          action: { type: 'string', enum: ['status', 'compact', 'search', 'recall', 'clear', 'stage', 'stages'], description: '默认 status；stage 生成阶段摘要，stages 读最近阶段摘要' },
           brief: { type: 'string', description: 'compact 用：要保存的要点摘要（≤450 字）；缺省自动生成' },
           query: { type: 'string', description: 'search 用：关键词' },
           limit: { type: 'number', description: 'search 用：最多几条（默认 8，最多 20）' },
@@ -2816,7 +2827,7 @@ export function apply(ctx, config) {
       execute: async (args = {}, exec) => {
         const { sid, s } = await withSession(exec)
         if (!s) throw new Error('当前没有会话 ID，无法操作上下文')
-        const action = ['status', 'compact', 'search', 'recall', 'clear'].includes(args?.action) ? args.action : 'status'
+        const action = ['status', 'compact', 'search', 'recall', 'clear', 'stage', 'stages'].includes(args?.action) ? args.action : 'status'
         const cs = s.ctxStats || null
         if (action === 'status') {
           const out = ['【总秘·上下文】']
@@ -2854,6 +2865,19 @@ export function apply(ctx, config) {
           return s.contextBrief?.brief
             ? `【总秘·上下文摘要】（${fmtTime(s.contextBrief.at)}）\n${s.contextBrief.brief}`
             : '【总秘·上下文】还没存过摘要。用 zongmi_context(action="compact") 生成一份。'
+        }
+        if (action === 'stage') {
+          const sum = buildStageSummary(s, clip(args?.brief, 450))
+          s.stageSummaries = [...(s.stageSummaries || []), sum].slice(-20)
+          pushEvent(s, 'context', `阶段摘要 ${sum.text.length} 字`)
+          saveState(sid)
+          return `【总秘·阶段摘要】${sum.text}`
+        }
+        if (action === 'stages') {
+          const list = s.stageSummaries || []
+          if (!list.length) return '【总秘·阶段摘要】还没有阶段摘要。先 zongmi_context(action="stage") 生成一份。'
+          const last = list[list.length - 1]
+          return `【总秘·阶段摘要·最近】${fmtTime(last.at)}${last.phase ? ' · ' + last.phase : ''}\n${last.text}`
         }
         s.contextBrief = null
         pushEvent(s, 'context', '清空上下文摘要')
