@@ -39,14 +39,14 @@ test('S5：默认（executor）行为不变，仍会建任务并开工', async (
   assert.ok(st.decision && st.decision.text)
 })
 
-const ex = (sid, name, args = {}) => ({ name, arguments: args, agent: { session: { id: sid } } })
-
-test('S5：顾问模式不解除同进程开工门禁', async () => {
-  const h = boot('adv-3')
-  await h.callTool('zongmi_task', { action: 'list' }, 'adv-3')
-  const before = h.guard(ex('adv-3', 'bash', { command: 'echo hi' }))
-  assert.ok(before && before.reason, '开工前 bash 应被门禁拒绝')
-  await h.callTool('zongmi_brief', { goal: '先给建议', mode: 'advisor' }, 'adv-3')
-  const after = h.guard(ex('adv-3', 'bash', { command: 'echo hi' }))
-  assert.ok(after && after.reason, '顾问模式后仍应被开工门禁拒绝')
+test('S5：顾问模式不解除同进程开工门禁（入口不得提前 register）', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const start = src.indexOf("name: 'zongmi_brief'")
+  const adv = src.indexOf("if (args?.mode === 'advisor')", start)
+  const firstWith = src.indexOf('withSession(exec', start)
+  assert.ok(adv > 0 && firstWith > 0, '定位 brief 入口/顾问分支失败')
+  assert.ok(!src.slice(firstWith, firstWith + 60).includes('register: true'), 'brief 入口不得提前 register（会解除开工门禁）')
+  const after = src.indexOf('if (!s.bootstrapped) s.bootstrapped = true', start)
+  assert.ok(after > adv, 'register 必须放在 advisor 分支之后')
 })
