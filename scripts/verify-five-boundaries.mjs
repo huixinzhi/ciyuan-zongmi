@@ -46,7 +46,7 @@ try {
 
 // 4) 换实例：按 index.js 真实存储接口形状（getStorage().session(sid) / zongmi:s:<sid>）验证换实例不继承与 liveTurn 不落盘
 try {
-  const idx = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const idx = readFileSync(new URL('../lib/apply.mjs', import.meta.url), 'utf8')
   check('接线：saveState 快照排除 liveTurn（步数/小步不跨实例）', /liveTurn: undefined/.test(idx))
   check('接线：真实持久化键（session scope / zongmi:s:)', /zongmi:s:/.test(idx) && /st\.session\(sid\)/.test(idx))
   const homeA = mkdtempSync(join(tmpdir(), 'dsh-hostA-'))

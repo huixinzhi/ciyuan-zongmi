@@ -45,7 +45,7 @@ test('到上限提示不再说「这是最后一步停止调用工具」，改�
 })
 
 test('index.js 真实接线：跨步不重置小步、调用 stepCapNotice 与 nextContextWarn', () => {
-  const idx = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const idx = readFileSync(new URL('../lib/apply.mjs', import.meta.url), 'utf8')
   assert.doesNotMatch(idx, /st0\.liveTurn\.substeps\s*=\s*0/)
   assert.match(idx, /stepCapNotice\(/)
   assert.match(idx, /nextContextWarn\(/)

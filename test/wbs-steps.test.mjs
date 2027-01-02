@@ -185,7 +185,7 @@ test('WBS：zongmi_steps 工具集成（add 新参数、update、list 12 一级�
 })
 
 test('WBS：单轮 12 步（AI 执行步数）不受 WBS 12 一级影响', () => {
-  const idx = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const idx = readFileSync(new URL('../lib/apply.mjs', import.meta.url), 'utf8')
   assert.match(idx, /const TURN_STEP_CAP\s*=\s*12\b/)
   assert.match(idx, /const SUBSTEP_CAP\s*=\s*5\b/)
   assert.equal(WBS_TOP_COUNT, 12)

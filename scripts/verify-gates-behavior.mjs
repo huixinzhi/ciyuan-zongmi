@@ -7,7 +7,7 @@ let fail = 0
 const check = (name, cond, detail = '') => { if (!cond) fail++; console.log((cond ? 'PASS' : 'FAIL') + ' | ' + name + (detail ? ' | ' + detail : '')) }
 
 // 1) 真实接线：index.js 调用 stepCapNotice / nextContextWarn，且不再每步重置小步
-const idx = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+const idx = readFileSync(new URL('../lib/apply.mjs', import.meta.url), 'utf8')
 check('接线：index.js 含 stepCapNotice 调用', /stepCapNotice\(/.test(idx))
 check('接线：index.js 含 nextContextWarn 调用', /nextContextWarn\(/.test(idx))
 check('接线：index.js 不再每步重置小步', !/st0\.liveTurn\.substeps\s*=\s*0/.test(idx))

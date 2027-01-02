@@ -71,7 +71,7 @@ check(`模块可导入（${importTargets.length} 个）`, badImport.length === 0
 check('index.js 插件导出完整', !!idxMod && typeof idxMod.apply === 'function' && typeof idxMod.name === 'string', idxMod ? `name=${idxMod.name}` : '未导入')
 
 // 6) 工具注册名称：唯一且关键工具齐全（内联 registerTool + lib/tools/ 工厂两处都算）
-const indexSrc = readFileSync(join(ROOT, 'index.js'), 'utf8')
+const indexSrc = readFileSync(join(ROOT, 'lib', 'apply.mjs'), 'utf8')
 let toolsSrc = ''
 try { for (const f of readdirSync(join(ROOT, 'lib', 'tools')).filter((x) => x.endsWith('.mjs'))) toolsSrc += readFileSync(join(ROOT, 'lib', 'tools', f), 'utf8') + '\n' } catch {}
 const names = [

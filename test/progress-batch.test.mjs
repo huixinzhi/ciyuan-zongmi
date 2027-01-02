@@ -18,7 +18,7 @@ process.on('exit', () => { try { rmSync(fakeDshHome, { recursive: true, force: t
 
 const entry = process.env.CIYUAN_ROOT
   ? pathToFileURL(resolve(process.env.CIYUAN_ROOT, 'index.js'))
-  : new URL('../index.js', import.meta.url)
+  : new URL('../lib/apply.mjs', import.meta.url)
 const { apply } = await import(entry.href)
 
 const BASELINE_DSH_HOME = process.env.DSH_HOME

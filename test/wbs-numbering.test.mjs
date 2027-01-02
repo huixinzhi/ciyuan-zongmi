@@ -132,7 +132,7 @@ test('编号重构：zongmi_agents 登记的新步骤挂到 1..12 之一（不�
 })
 
 test('编号重构：面板渲染用 collapsible 折叠子步骤，且无不带 parent 的顶层 addStep 调用', () => {
-  const idx = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const idx = readFileSync(new URL('../lib/apply.mjs', import.meta.url), 'utf8')
   assert.match(idx, /type: 'collapsible'/)
   assert.match(idx, /expanded: false/)
   assert.match(idx, /wbsPanelItems\(/)

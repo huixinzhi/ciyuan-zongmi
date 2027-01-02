@@ -34,7 +34,7 @@ test('当前技能无重复，重复检测能发现', () => {
 })
 
 test('index.js 已接入独立性判定与反向审查清单', () => {
-  const s = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const s = readFileSync(new URL('../lib/apply.mjs', import.meta.url), 'utf8')
   assert.match(s, /reviewIndependence\(/)
   assert.match(s, /INTERROGATE_CHECKS/)
 })

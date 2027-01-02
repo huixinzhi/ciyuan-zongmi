@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 test('阈值与步数上限默认值：128k/650k/12 步/小步 5 个', () => {
-  const idx = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const idx = readFileSync(new URL('../lib/apply.mjs', import.meta.url), 'utf8')
   const prompts = readFileSync(new URL('../lib/prompts.mjs', import.meta.url), 'utf8')
   const config = readFileSync(new URL('../lib/config.mjs', import.meta.url), 'utf8')
   const ctx = readFileSync(new URL('../lib/context.mjs', import.meta.url), 'utf8')

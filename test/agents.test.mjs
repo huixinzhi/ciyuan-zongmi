@@ -138,7 +138,7 @@ test('formatCapability / formatAgentList：能力沉淀与已学列表', () => {
 })
 
 test('总秘集成：zongmi_agents 的 list / plan / learn 与 brief 联动', async () => {
-  const { apply } = await import(pathToFileURL(resolve(new URL('../index.js', import.meta.url).pathname)).href)
+  const { apply } = await import(pathToFileURL(resolve(new URL('../lib/apply.mjs', import.meta.url).pathname)).href)
   const session = { id: 'agents-isolated' }
   const agent = { session, id: session.id }
   const storage = new Map()

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+const src = readFileSync(new URL('../lib/apply.mjs', import.meta.url), 'utf8')
 
 test('Maple 宿主不 inject 缺失的 jobs / compaction / agents', () => {
   assert.ok(!/ctx\.inject\(\s*\[\s*['"]jobs['"]/.test(src), '仍有 ctx.inject([jobs]) 直调')

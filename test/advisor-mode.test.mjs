@@ -41,7 +41,7 @@ test('S5：默认（executor）行为不变，仍会建任务并开工', async (
 
 test('S5：顾问模式不解除同进程开工门禁（入口不得提前 register）', async () => {
   const { readFileSync } = await import('node:fs')
-  const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../lib/apply.mjs', import.meta.url), 'utf8')
   const start = src.search(/name:\s*['"]zongmi_brief['"]/)
   assert.ok(start >= 0, '定位 brief 入口失败')
   const rel = src.slice(start)
