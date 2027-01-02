@@ -6,7 +6,7 @@
 - `index.js` 的 `zongmi_agents` 计划登记有两处 `addStep(s.steps, { title: subject })` 不带 parent：旧版会把计划子任务追加成 13+ 一级（新版会报「一级步骤已满」）。本次改为按任务标题归位到 1..12 的子步骤。
 - 旧数据里的 13+ 顶级步骤：`normalizeSteps` 原样保留，渲染时仍当作一级。本次新增 `migrateLegacySteps`，在状态加载时一次性迁到 1..12 下：按标题关键词归位（匹配不到归 5 执行实施）；原 13.x 变为 `<top>.k.1`，保留 `legacyId` 便于追溯；状态、证据、备注、验收全部保留；`dependsOn` 与 `tasks.stepId` 通过 `idMap` 重映射；再次执行 `changed=false`（幂等）。
 - 面板：原 `panelStages` 只有 6 个阶段，没有 12 一级与子步骤。本次新增 `wbsCardBlocks`：一级进度 x/12 + 12 个 `collapsible`（默认折叠，展开看子步骤；不拆分的标「工作包」）。
-- 说明：dsh-go 已部署目录的插件仍是 8.3.0 旧版（其 `lib/steps.mjs` 没有 `WBS_TOP_COUNT`），要在手机上看到新行为需要同步发布并重启（另行确认）。
+- 说明（R1 复核更正）：实测 /root/.dsh/dsh-go/plugins/dsh-zongmi/lib/steps.mjs 与 /root/.dsh/profiles/web/node_modules/ciyuan-zongmi/lib/steps.mjs 均含 WBS_TOP_COUNT（各 9 处），版本 8.3.0；未重启生效，交互冒烟未做。
 
 ## 2. 改动文件
 

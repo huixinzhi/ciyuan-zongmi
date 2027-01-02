@@ -6,6 +6,7 @@ plugins.orig.json
 *.tgz
 *.log
 !docs/8.3.0/logs/*.log
+!docs/wbs-12-steps/red-before.log
 /test-host.mjs
 smoke-real-host.mjs
 

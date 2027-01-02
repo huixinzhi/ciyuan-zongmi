@@ -138,3 +138,30 @@ test('编号重构：面板渲染用 collapsible 折叠子步骤，且无不带 
   assert.match(idx, /wbsPanelItems\(/)
   assert.doesNotMatch(idx, /addStep\(s\.steps, \{ title: subject \}\)/)
 })
+
+test('编号重构：旧三级成员压平口径（13.1.1 迁移为一级直接子级，legacyId 可追溯）', () => {
+  const raw = []
+  for (let i = 1; i <= 12; i++) raw.push({ id: String(i), title: '一级' + i, status: 'todo' })
+  raw.push({ id: '13', title: '调研现状补充', status: 'doing' })
+  raw.push({ id: '13.1', parent: '13', title: '子任务甲', status: 'todo' })
+  raw.push({ id: '13.1.1', parent: '13.1', title: '子任务甲一', status: 'todo' })
+  const mig = migrateLegacySteps(raw)
+  assert.deepEqual(validateSteps(mig.steps), [])
+  const deep = mig.steps.find((s) => s.legacyId === '13.1.1')
+  assert.ok(deep, '旧三级成员应保留（legacyId 可追溯）')
+  assert.equal(deep.id.split('.').length, 2, '当前口径：三级压平为一级直接子级')
+  assert.equal(deep.parent, mig.steps.find((s) => s.legacyId === '13').parent)
+})
+
+test('编号重构：旧数据缺 1..12 顶级时迁移补齐缺失一级（parent 不悬空）', () => {
+  const mig = migrateLegacySteps([
+    { id: '13', title: '调研现状补充', status: 'doing' },
+    { id: '13.1', parent: '13', title: '子任务', status: 'todo' },
+  ])
+  assert.equal(mig.changed, true)
+  assert.deepEqual(validateSteps(mig.steps), [])
+  const moved = mig.steps.find((s) => s.legacyId === '13')
+  assert.ok(moved)
+  assert.ok(mig.steps.some((s) => s.id === moved.parent && s.parent === ''), '迁移后的父一级应存在')
+  assert.equal(mig.steps.find((s) => s.id === moved.parent).title, '调研现状')
+})

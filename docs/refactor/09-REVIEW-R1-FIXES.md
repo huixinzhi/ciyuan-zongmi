@@ -14,11 +14,16 @@
 2. 10-REPORT.md：交付提交与测试数更新为 e03a151 / 365 / 362 / 3 / 0，index.js 3,864 行，部署描述标注 M4-2 之后未部署。
 3. 本轮 collect-evidence 四份证据覆盖 HEAD（全量/静态/lint/冷启动）。
 
-## 尚未处理（按复核意见待补）
+## 复核后已补（2027-01-02）
 
-- 门 3 存证：只读存储目录、无 dshGo 桥、存储目录不存在、写中途杀进程未在交付期留原始输出路径（ro-home-probe.mjs / kill-mid-write.mjs 需驱动参数）。
-- 迁移口径：migrateLegacySteps 对 13.1.1 这类三级成员压平为一级直接子级；缺 1..12 顶级时 parent 悬空。需确认口径并补测试。
-- 文档：docs/wbs-12-steps/NUMBERING.md 第 9 行称部署为旧版，与实测两处部署含 WBS_TOP_COUNT 矛盾。
-- 任务记录：T5 仍 doing 无 evidence；T8 note 称 red-before.log 已提交但被 .gitignore（*.log）忽略未入库。
-- agent-scaling 批准来源：T1–T10 无对应验收项，需作者说明。
+- 门 3 存证：docs/refactor/logs/r1-gate3.txt（ro-home-probe 只读存储目录 + 无 dshGo 桥：RO_PROBE roAllow=true、非只读被拒、exit 0；kill-mid-write 写中途 SIGKILL：files=1 bad=0，JSON 完整）。「存储目录不存在」与只读 store 场景未单独跑，留待。
+- 迁移口径：migrateLegacySteps 对旧三级成员压平为一级直接子级（现有口径，测试固定）；缺 1..12 顶级时补占位一级，parent 不悬空（lib/steps.mjs + test/wbs-numbering.test.mjs 2 条新测试）。
+- 文档：NUMBERING.md 第 9 行已按实测更正（两处部署均含 WBS_TOP_COUNT，各 9 处）。
+- red-before.log：.gitignore 加 !docs/wbs-12-steps/red-before.log 例外并入库。
+
+## 仍待处理
+
+- 任务记录：T5 仍 doing；复核后 T8 note 已更正（red-before.log 原未入库）。
+- agent-scaling 批准来源：未找到用户批准原句，待用户裁决。
 - 双链隔离第 3 手法：执行者链 A 自检记录未单独成文。
+- 门 3 剩余：存储目录不存在、只读 store 场景未单独跑。

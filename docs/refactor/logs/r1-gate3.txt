@@ -1,0 +1,6 @@
+== ro-home-probe（DSH_HOME 只读、store 可写、无 dshGo 桥）
+RO_PROBE={"roAllow":true,"roReason":"","nonReadReason":"【总秘开工门禁】本会话还没登记开工。先调用 zongmi_brief（goal 必填）再重试本工具。总秘已获执行权与操作权：brief 后直接干，不用再问。","threw":""}
+exit=0
+== kill-mid-write 驱动（写中途 SIGKILL）
+bash: line 1: 14667 Killed                  node scripts/kill-mid-write.mjs $D sid
+{"files":1,"bad":0}
