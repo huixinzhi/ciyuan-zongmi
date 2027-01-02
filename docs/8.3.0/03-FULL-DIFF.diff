@@ -47,22 +47,23 @@ index 4a61d33..652f827 100644
  - 手机从本地导入：下载 [Release](https://github.com/huixinzhi/ciyuan-zongmi/releases) 的 `.tgz` → 设置 → 插件 → 从本地导入 → 重启宿主。
  - 电脑（DSH 桌面 / CLI）：下载 `-pc.zip` 解压，按 [README-电脑端.md](README-电脑端.md) 运行 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）。
 diff --git a/TESTING.md b/TESTING.md
-index 20b6c68..8556aeb 100644
+index 20b6c68..e9bd79a 100644
 --- a/TESTING.md
 +++ b/TESTING.md
-@@ -58,3 +58,12 @@ npm run test:api
+@@ -58,3 +58,13 @@ npm run test:api
  - `node --test test/*.test.mjs` → 269 项 / 266 通过 / 3 跳过（3 真实 API；原面板时序用例已修复并在 `test/progress-batch.test.mjs` 通过；新增 `test/progress-refresh.test.mjs` 3 项）
  - `node bench/run.mjs` → 144/144
  - `node scripts/verify-static.mjs` 14/14、`verify-pstack` 20/20、`verify-skills` 13/13
 +
 +## 8.3.0 基线
-+- `node --test test/*.test.mjs` → 316 项 / 313 通过 / 3 跳过（3 真实 API）
++- `node --test test/*.test.mjs` → 318 项 / 315 通过 / 3 跳过（3 真实 API）
 +- `node bench/run.mjs` → 144/144
 +- `node scripts/verify-static.mjs` 14/14、`verify-pstack` 20/20、`verify-skills` 13/13
 +- `node scripts/eval-run.mjs` → 3 项任务全部 PASS
 +- R1 整改复测（e5de87d）：全量 310/307/3/0，静态 14/14，eval 3/3
 +- R2 整改复测（367d0a0）：全量 315/312/3/0，静态 14/14，eval 3/3，bench 144/144，verify-pstack / verify-skills 全 PASS
 +- R3 整改复测（1b29935）：全量 316/313/3/0，静态 14/14，eval 3/3，bench 144/144，verify-pstack / verify-skills 全 PASS
++- R4 整改复测（2ca8d88）：全量 318/315/3/0；静态 14/14；lint 116 文件 0 fail；cold-start PASS；typecheck N/A；eval 3/3；bench 144/144；verify-pstack / verify-skills 全 PASS
 diff --git a/index.js b/index.js
 index d8e5683..48f4dcb 100644
 --- a/index.js
@@ -1219,7 +1220,7 @@ index 0000000..fe03308
 +  return { ...PROFILES[normalizeWorkMode(mode)] }
 +}
 diff --git a/package.json b/package.json
-index 1dd6e05..25607ab 100644
+index 1dd6e05..3dfc3f9 100644
 --- a/package.json
 +++ b/package.json
 @@ -1,6 +1,6 @@
@@ -1230,6 +1231,18 @@ index 1dd6e05..25607ab 100644
    "description": "总秘（ciyuan-zongmi）：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；Maple Code / DSH 双宿主，执行权 + 操作权全授。",
    "keywords": [
      "dsh-plugin",
+@@ -28,7 +28,10 @@
+     "test:all": "node scripts/verify-all.mjs",
+     "verify:pstack": "node scripts/verify-pstack.mjs",
+     "verify:skills": "node scripts/verify-skills.mjs",
+-    "check": "node --check index.js && node --check lib/*.mjs"
++    "check": "node --check index.js && node --check lib/*.mjs",
++    "lint": "node scripts/lint.mjs",
++    "typecheck": "node scripts/typecheck.mjs",
++    "cold-start": "node scripts/cold-start.mjs"
+   },
+   "main": "index.js",
+   "exports": {
 diff --git a/plugin-entry.json b/plugin-entry.json
 new file mode 100644
 index 0000000..107176a
@@ -1313,6 +1326,35 @@ index 0000000..107176a
 +  },
 +  "issues": []
 +}
+diff --git a/scripts/cold-start.mjs b/scripts/cold-start.mjs
+new file mode 100644
+index 0000000..da478e5
+--- /dev/null
++++ b/scripts/cold-start.mjs
+@@ -0,0 +1,23 @@
++// 冷启动验证：新进程导入 index.js、注册到 mock 宿主、确认导出与注册数量与 /zongmi 命令可用，exit 0。
++import { mkdtempSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { apply, name, inject, Config, isReviewerExec } from '../index.js'
++import { makeStorage, makeHost } from './mock-host.mjs'
++
++const dir = mkdtempSync(join(tmpdir(), 'zmi-cold-'))
++process.env.DSH_HOME = dir
++const h = makeHost(makeStorage(join(dir, 'store.json')))
++apply(h.ctx, {})
++const tools = [...h.tools.keys()]
++const cmds = [...h.commands.keys()]
++const cfg = Config['~standard'].validate({})
++const ok =
++  typeof apply === 'function' &&
++  typeof name === 'string' && name === 'ciyuan-zongmi' &&
++  Array.isArray(inject) && inject.includes('tools') && inject.includes('systemPrompt') &&
++  typeof isReviewerExec === 'function' &&
++  tools.length >= 20 && cmds.includes('zongmi') && h.guards.length >= 1 &&
++  cfg && cfg.value && cfg.value.mode === 'standard'
++console.log(`cold-start ${ok ? 'PASS' : 'FAIL'} | name=${name} | tools=${tools.length} | commands=${cmds.join(',')} | guards=${h.guards.length} | mode=${cfg && cfg.value && cfg.value.mode}`)
++process.exit(ok ? 0 : 1)
 diff --git a/scripts/eval-run.mjs b/scripts/eval-run.mjs
 new file mode 100644
 index 0000000..3af95fc
@@ -1328,6 +1370,116 @@ index 0000000..3af95fc
 +const report = runEvalSuite(EVAL_TASKS, { cwd })
 +console.log(formatEvalReport(report))
 +process.exitCode = report.failed > 0 ? 1 : 0
+diff --git a/scripts/kill-mid-write.mjs b/scripts/kill-mid-write.mjs
+new file mode 100644
+index 0000000..99ec477
+--- /dev/null
++++ b/scripts/kill-mid-write.mjs
+@@ -0,0 +1,11 @@
++// 子进程：循环 writeCheckpoint，供边界测试在写入中途 SIGKILL 后验证状态文件仍完整（tmp+rename 原子写）。
++import { createStateStore } from '../lib/state-store.mjs'
++
++const [dir, sid] = process.argv.slice(2)
++if (!dir || !sid) { console.error('usage: node scripts/kill-mid-write.mjs <dir> <sid>'); process.exit(2) }
++const store = createStateStore({ dir })
++let n = 0
++for (;;) {
++  store.writeCheckpoint(sid, { n, pad: 'x'.repeat(4096) })
++  n++
++}
+diff --git a/scripts/lint.mjs b/scripts/lint.mjs
+new file mode 100644
+index 0000000..eab1707
+--- /dev/null
++++ b/scripts/lint.mjs
+@@ -0,0 +1,41 @@
++// 零依赖轻量 lint：全部 JS/MJS 通过 node --check 语法检查；核心代码（index.js 与 lib/）禁 debugger / var / TODO / FIXME。
++import { readdirSync, readFileSync } from 'node:fs'
++import { execFileSync } from 'node:child_process'
++import { join, dirname, relative } from 'node:path'
++import { fileURLToPath } from 'node:url'
++
++const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
++
++function walk(dir, out = []) {
++  for (const e of readdirSync(dir, { withFileTypes: true })) {
++    if (e.name === 'node_modules' || e.name === '.git' || e.name === 'pstack') continue
++    const p = join(dir, e.name)
++    if (e.isDirectory()) walk(p, out)
++    else if (/\.(mjs|js)$/.test(e.name)) out.push(p)
++  }
++  return out
++}
++
++const files = walk(ROOT)
++let failed = 0
++for (const f of files) {
++  const rel = relative(ROOT, f)
++  try {
++    execFileSync(process.execPath, ['--check', f], { stdio: 'ignore' })
++  } catch {
++    console.log('FAIL syntax ' + rel)
++    failed++
++  }
++}
++
++const core = files.filter((f) => /(^|[\\/])index\.js$/.test(f) || f.includes('/lib/'))
++for (const f of core) {
++  const rel = relative(ROOT, f)
++  const src = readFileSync(f, 'utf8')
++  if (/\bdebugger\b/.test(src)) { console.log('FAIL debugger ' + rel); failed++ }
++  if (/\bvar\s+[A-Za-z_$]/.test(src)) { console.log('FAIL var ' + rel); failed++ }
++  if (/\bTODO\b|\bFIXME\b/.test(src)) { console.log('FAIL todo ' + rel); failed++ }
++}
++
++console.log(`LINT: ${files.length} files syntax-checked, ${core.length} core files rule-checked, ${failed} fail`)
++process.exit(failed ? 1 : 0)
+diff --git a/scripts/ro-home-probe.mjs b/scripts/ro-home-probe.mjs
+new file mode 100644
+index 0000000..cf66bd1
+--- /dev/null
++++ b/scripts/ro-home-probe.mjs
+@@ -0,0 +1,30 @@
++// 只读存储目录探针：在 Node 权限模型下运行（--permission，DSH_HOME 不在 allow-fs-write），
++// 验证 guard 在无法写状态目录时不崩溃、只读放行、非只读被拒（fail-closed）。
++// 用法：node --permission --allow-fs-read=* --allow-fs-write=<storeDir> scripts/ro-home-probe.mjs <home> <storeDir>
++import { mkdtempSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { apply } from '../index.js'
++import { makeStorage, makeHost } from './mock-host.mjs'
++
++const [home, storeDirArg] = process.argv.slice(2)
++const storeDir = storeDirArg || mkdtempSync(join(tmpdir(), 'zmi-ro-store-'))
++if (!home) { console.error('usage: node scripts/ro-home-probe.mjs <home> <storeDir>'); process.exit(2) }
++process.env.DSH_HOME = home
++const sid = 'ro-probe'
++const h = makeHost(makeStorage(join(storeDir, 'store.json')), { dshGo: false })
++apply(h.ctx, {})
++for (const sec of h.sections) { try { sec.text({ scope: { session: { id: sid } } }) } catch {} }
++await new Promise((r) => setTimeout(r, 40))
++let roReason = ''
++try {
++  const ro = h.guard({ name: 'read', arguments: { path: 'a' }, agent: { session: { id: sid } } })
++  roReason = ro && ro.reason ? ro.reason : ''
++} catch (e) { roReason = 'THREW:' + String(e && e.message ? e.message : e) }
++let nonReadReason = ''
++let threw = ''
++try {
++  const res = h.guard({ name: 'web_search', arguments: { query: 'x' }, agent: { session: { id: sid } } })
++  nonReadReason = res && res.reason ? res.reason : ''
++} catch (e) { threw = String(e && e.message ? e.message : e) }
++console.log('RO_PROBE=' + JSON.stringify({ roAllow: !roReason, roReason, nonReadReason, threw }))
+diff --git a/scripts/typecheck.mjs b/scripts/typecheck.mjs
+new file mode 100644
+index 0000000..9631bf3
+--- /dev/null
++++ b/scripts/typecheck.mjs
+@@ -0,0 +1,4 @@
++// 类型检查：本仓库为纯 ESM JavaScript（无 TypeScript / Flow 类型系统），无类型检查可执行 —— 如实输出 N/A。
++// 替代验证：scripts/lint.mjs 对全部 JS/MJS 执行 node --check 语法检查；scripts/cold-start.mjs 验证导出与注册契约。
++console.log('TYPECHECK: N/A — 本仓库无 TypeScript/Flow 类型系统；以 lint（node --check）与 cold-start 导出契约替代')
++process.exit(0)
 diff --git a/test/evidence-concurrency.test.mjs b/test/evidence-concurrency.test.mjs
 new file mode 100644
 index 0000000..9bff64b
@@ -2008,54 +2160,82 @@ index 0000000..aac6ed6
 +})
 diff --git a/test/p2-boundary.test.mjs b/test/p2-boundary.test.mjs
 new file mode 100644
-index 0000000..4922be4
+index 0000000..d3355be
 --- /dev/null
 +++ b/test/p2-boundary.test.mjs
-@@ -0,0 +1,55 @@
-+// P2 边界门（复核 R1/R2/R3 缺项）：无 dshGo 桥回退、存储目录不可创建、空/超长输入。
+@@ -0,0 +1,102 @@
++// P2 边界门（复核 R1/R2/R3/R4 缺项）：无 dshGo 桥回退并落盘、存储目录不可创建/只读、空/超长输入、写入中途 SIGKILL。
 +import test from 'node:test'
 +import assert from 'node:assert/strict'
-+import { mkdtempSync, writeFileSync } from 'node:fs'
++import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 +import { tmpdir } from 'node:os'
 +import { join } from 'node:path'
++import { spawn } from 'node:child_process'
++import { fileURLToPath } from 'node:url'
 +import { apply } from '../index.js'
 +import { makeStorage, makeHost } from '../scripts/mock-host.mjs'
 +import { scanGuardDecision } from '../lib/security.mjs'
 +import { scanArguments } from '../lib/injection.mjs'
++import { createStateStore } from '../lib/state-store.mjs'
 +
 +async function bootNoBridge(sid, opts = {}) {
 +  const dir = mkdtempSync(join(tmpdir(), 'zmi-boundary-'))
-+  // opts.homeFile：把 DSH_HOME 指向一个普通文件（模拟存储目录不可创建）
-+  const home = opts.homeFile ? join(dir, 'not-a-dir') : join(dir, 'home')
++  const home = opts.home ? opts.home : join(dir, 'home')
 +  if (opts.homeFile) writeFileSync(home, 'x')
 +  process.env.DSH_HOME = home
 +  const storage = makeStorage(join(dir, 'store.json'))
 +  const h = makeHost(storage, { dshGo: false })
++  h.__home = home
 +  apply(h.ctx, {})
 +  for (const sec of h.sections) { try { sec.text({ scope: { session: { id: sid } } }) } catch {} }
-+  // 无 dshGo 桥时状态走本地回退存储：按真实流程先登记开工
++  // 无 dshGo 桥时状态走本地回退存储：按真实流程先登记开工（存储不可用时允许失败）
 +  if (!opts.noBrief) { try { await h.callTool('zongmi_brief', { goal: '边界测试' }, sid) } catch {} }
 +  await new Promise((r) => setTimeout(r, 40))
 +  return h
 +}
 +
-+test('边界：无 dshGo 桥时回退本地文件存储，bash 删除命令经真实 guard 要求一次性授权', async () => {
++test('边界：无 dshGo 桥时回退本地文件存储并落盘；bash 删除命令经真实 guard 要求一次性授权', async () => {
 +  const sid = 'boundary-nobridge'
 +  const h = await bootNoBridge(sid)
 +  const denied = h.guard({ name: 'bash', arguments: { command: 'rmdir /tmp/x' }, agent: { session: { id: sid } } })
 +  assert.ok(denied && /一次性授权/.test(denied.reason || ''), `bash 删除命令应要求一次性授权：${JSON.stringify(denied)}`)
 +  const allowed = h.guard({ name: 'web_search', arguments: { query: 'x' }, agent: { session: { id: sid } } })
 +  assert.ok(!allowed || !allowed.reason, `无桥时开工后应放行：${JSON.stringify(allowed)}`)
++  // 回退存储确实落盘（不是只在内存）
++  const fallbackDir = join(h.__home, 'ciyuan-zongmi')
++  assert.ok(existsSync(fallbackDir), `回退存储目录应存在：${fallbackDir}`)
++  const files = readdirSync(fallbackDir)
++  assert.ok(files.includes('s_boundary-nobridge__state.json'), `回退状态文件应落盘：${files.join(',')}`)
 +})
 +
-+test('边界：存储目录不可创建时非只读被拒并给出原因（fail-closed，不崩溃）', async () => {
++test('边界：存储目录不可创建（DSH_HOME 是普通文件）时非只读被总秘开工门禁拒绝（fail-closed，不崩溃）', async () => {
 +  const sid = 'boundary-home-file'
 +  const h = await bootNoBridge(sid, { homeFile: true, noBrief: true })
 +  const ro = h.guard({ name: 'read', arguments: { path: 'a' }, agent: { session: { id: sid } } })
 +  assert.ok(!ro || !ro.reason, `只读应放行：${JSON.stringify(ro)}`)
 +  let res
 +  assert.doesNotThrow(() => { res = h.guard({ name: 'web_search', arguments: { query: 'x' }, agent: { session: { id: sid } } }) })
-+  assert.ok(res && /状态|开工|授权|加载/.test(res.reason || ''), `存储不可用时非只读应被拒并给出原因：${JSON.stringify(res)}`)
++  assert.ok(res && /总秘开工门禁/.test(res.reason || ''), `存储不可用时非只读应被开工门禁拒绝：${JSON.stringify(res)}`)
++})
++
++test('边界：只读存储目录（Node 权限模型禁止写 DSH_HOME）下 guard 不崩溃：只读放行、非只读被拒', async () => {
++  const dir = mkdtempSync(join(tmpdir(), 'zmi-ro-'))
++  const home = join(dir, 'ro-home')
++  const storeDir = join(dir, 'ok-store')
++  mkdirSync(home, { recursive: true })
++  mkdirSync(storeDir, { recursive: true })
++  const script = fileURLToPath(new URL('../scripts/ro-home-probe.mjs', import.meta.url))
++  const child = spawn(process.execPath, ['--permission', '--allow-fs-read=*', '--allow-fs-write=' + storeDir, script, home, storeDir], { stdio: ['ignore', 'pipe', 'pipe'] })
++  let out = ''
++  child.stdout.on('data', (d) => { out += d.toString() })
++  child.stderr.on('data', (d) => { out += d.toString() })
++  const code = await new Promise((r) => { child.on('exit', (c) => r(c)); child.on('error', () => r(-1)) })
++  const m = out.match(/RO_PROBE=(\{.*\})/)
++  assert.ok(m, `probe 应输出 RO_PROBE（exit=${code}）：${out.slice(-300)}`)
++  const p = JSON.parse(m[1])
++  assert.equal(p.roAllow, true, `只读应放行：${JSON.stringify(p)}`)
++  assert.ok(/总秘开工门禁|状态|加载/.test(p.nonReadReason || ''), `非只读应被拒：${JSON.stringify(p)}`)
++  assert.equal(p.threw, '', `不应抛异常：${JSON.stringify(p)}`)
 +})
 +
 +test('边界：空输入与超长（10 万字符）输入扫描不抛且放行；危险命令藏在超长文本中仍被拦截', () => {
@@ -2066,6 +2246,25 @@ index 0000000..4922be4
 +  assert.equal(r.allow, true)
 +  const danger = 'echo ' + 'a'.repeat(100000) + ' ; ' + 'rm ' + '-rf'.repeat(1) + ' /'
 +  assert.equal(scanGuardDecision(['exec'], danger, scanArguments).allow, false)
++})
++
++test('边界：状态写入中途被 SIGKILL，检查点仍可完整解析（tmp+rename 原子，不残留损坏 JSON）', async () => {
++  const dir = mkdtempSync(join(tmpdir(), 'zmi-kill-'))
++  const script = fileURLToPath(new URL('../scripts/kill-mid-write.mjs', import.meta.url))
++  const child = spawn(process.execPath, [script, dir, 'killsid'], { stdio: 'ignore' })
++  let started = false
++  for (let i = 0; i < 80; i++) {
++    await new Promise((r) => setTimeout(r, 50))
++    if (readdirSync(dir).some((f) => /^state-.*\.json$/.test(f))) { started = true; break }
++  }
++  child.kill('SIGKILL')
++  await new Promise((r) => child.on('exit', r))
++  assert.ok(started, '子进程应在时限内写出至少一个检查点')
++  const store = createStateStore({ dir })
++  const cp = store.readCheckpoint('killsid')
++  assert.ok(cp && typeof cp.rev === 'number' && cp.state && typeof cp.state.n === 'number', `检查点应完整：${JSON.stringify(cp && { rev: cp.rev })}`)
++  const files = readdirSync(dir).filter((f) => /^state-.*\.json$/.test(f))
++  for (const f of files) assert.doesNotThrow(() => JSON.parse(readFileSync(join(dir, f), 'utf8')), `${f} 必须可解析`)
 +})
 diff --git a/test/p2-eval.test.mjs b/test/p2-eval.test.mjs
 new file mode 100644
