@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import {
   WBS_STEPS, WBS_TOP_COUNT, addStep, startStep, doneStep, requestVerify, verifyStep,
   normalizeSteps, validateSteps, ensureWbsSteps, wbsProgress, subtreeProgress,
-  stepProgress, checkpointSteps, restoreSteps, renderSteps, findStep,
+  stepProgress, checkpointSteps, restoreSteps, renderSteps, findStep, completeStepFromTask,
 } from '../lib/steps.mjs'
 import { apply } from '../index.js'
 import { makeStorage, makeHost } from '../scripts/mock-host.mjs'
@@ -190,4 +190,51 @@ test('WBS：单轮 12 步（AI 执行步数）不受 WBS 12 一级影响', () =>
   assert.match(idx, /const SUBSTEP_CAP\s*=\s*5\b/)
   assert.equal(WBS_TOP_COUNT, 12)
   assert.equal(wbsProgress([]).total, 12)
+})
+
+test('WBS：旧 done 动作结束后仍可补送验（一级进度可达 12/12）', () => {
+  let steps = addStep([], { title: '一级' }).steps
+  steps = startStep(steps, '1').steps
+  steps = doneStep(steps, '1').steps
+  assert.equal(findStep(steps, '1').verified, false)
+  assert.equal(wbsProgress(steps).done, 0)
+  steps = requestVerify(steps, '1').steps
+  assert.equal(findStep(steps, '1').status, 'verify')
+  steps = verifyStep(steps, '1', { pass: true, evidence: '补验证据' }).steps
+  assert.equal(findStep(steps, '1').verified, true)
+  assert.equal(wbsProgress(steps).done, 1)
+  assert.throws(() => requestVerify(steps, '1'), /已验收通过/)
+})
+
+test('WBS：任务验收联动可对 done 但未验收的步骤补验', () => {
+  let steps = addStep([], { title: '一级' }).steps
+  steps = startStep(steps, '1').steps
+  steps = doneStep(steps, '1').steps
+  const r = completeStepFromTask(steps, '1', { evidence: '任务验收通过' })
+  assert.equal(r.ok, true)
+  assert.equal(findStep(r.steps, '1').verified, true)
+  assert.equal(wbsProgress(r.steps).done, 1)
+})
+
+test('WBS：总节点上限 80 边界（80 可，81 被拒）', () => {
+  let steps = []
+  for (let i = 1; i <= 12; i++) steps = addStep(steps, { title: '一级' + i }).steps
+  for (let i = 1; i <= 68; i++) steps = addStep(steps, { title: '子' + i, parent: '1' }).steps
+  assert.equal(steps.length, 80)
+  assert.equal(validateSteps(steps).length, 0)
+  assert.throws(() => addStep(steps, { title: '再一个', parent: '2' }), /上限 80/)
+  const over = [...steps.map((x) => ({ ...x })), { id: '2.1', parent: '2', title: '多', status: 'todo' }]
+  assert.ok(validateSteps(over).some((e) => /上限 80/.test(e)))
+})
+
+test('WBS：verified 经 checkpoint/restore 不丢', () => {
+  let steps = addStep([], { title: '一级' }).steps
+  steps = startStep(steps, '1').steps
+  steps = doneStep(steps, '1').steps
+  const cp = checkpointSteps(steps)
+  assert.equal(findStep(restoreSteps(JSON.parse(JSON.stringify(cp))), '1').verified, false)
+  steps = requestVerify(steps, '1').steps
+  steps = verifyStep(steps, '1', { pass: true, evidence: 'e' }).steps
+  const cp2 = checkpointSteps(steps)
+  assert.equal(findStep(restoreSteps(JSON.parse(JSON.stringify(cp2))), '1').verified, true)
 })
