@@ -44,7 +44,7 @@ import { WORK_CATEGORIES, noteWork, currentStamp, buildEfficiencyReminder, stale
 import { summarizeToolResult, compactToolOutput } from './lib/lean-output.mjs'
 import { addStep, startStep, doneStep, requestVerify, verifyStep, failStep, retryStep, removeStep, renderSteps, stepProgress, normalizeSteps } from './lib/steps.mjs'
 import { assessTask, formatAssessment } from './lib/dispatch.mjs'
-import { detectPlatform } from './lib/platform.mjs'
+import { detectPlatform, adapterFor } from './lib/platform.mjs'
 
 export const name = 'ciyuan-zongmi'
 export const inject = ['tools', 'systemPrompt']
@@ -467,20 +467,18 @@ export function apply(ctx, config) {
   const compactInflight = new Set()
   const recentAgents = new Map()
   const hostPlatform = () => detectPlatform({ ctx })
-  const isMapleHost = () => { try { return Boolean(hostPlatform().hasDshGo) } catch { return false } }
-  // 平台适配层（lib/platform.mjs）识别 DSH-Go / Maple Code / DSH 桌面与 CLI；
-  // 有 dshGo 桥的宿主不提供 jobs / compaction / agents：对缺失服务的 inject / get 会被宿主记告警，
-  // 所以在这类宿主上不 inject、不探测这几个服务；DSH 桌面/CLI 照常 inject 等服务就绪。
-  const MAPLE_ABSENT_SERVICES = new Set(['jobs', 'compaction', 'agents'])
+  const hostAdapter = () => adapterFor(hostPlatform().platform)
+  // 平台适配层（lib/platform.mjs）识别 DSH-Go / Maple Code / DSH 桌面与 CLI，并给出各宿主缺失的服务；
+  // 缺失服务不 inject、不探测，避免宿主记「Unsupported injected services / host service」告警。
   const injectIfSupported = (names, fn) => {
     try {
-      if (isMapleHost() && names.some((n) => MAPLE_ABSENT_SERVICES.has(n))) return false
+      if (names.some((n) => hostAdapter().absentServices.includes(n))) return false
     } catch {}
     try { return ctx.inject(names, fn) } catch (e) { log(`inject(${names.join(',')}) 失败：${e?.message ?? e}`); return false }
   }
   const optional = (host, key) => {
     try {
-      if (host === ctx && MAPLE_ABSENT_SERVICES.has(key) && isMapleHost()) return ctx[key] ?? undefined
+      if (host === ctx && hostAdapter().absentServices.includes(key)) return ctx[key] ?? undefined
       return host?.get?.(key)
     } catch { return undefined }
   }
@@ -1309,6 +1307,15 @@ export function apply(ctx, config) {
           } catch {}
           if (s.decision?.status === 'active') parts.push(`定下的方案：${clip(s.decision.text, 70)}`)
           if (openTasks.length) parts.push(`未做完 ${openTasks.length} 件（${openTasks.slice(-3).map((t) => t.id + ' ' + clip(t.title, 18)).join('；')}）`)
+          try {
+            if (s.steps?.length) {
+              const sp = stepProgress(s.steps)
+              const cur = s.steps.find((x) => x.status === 'doing') || s.steps.find((x) => x.status === 'verify') || s.steps.find((x) => x.status === 'todo')
+              parts.push(`步骤进度：${sp.done}/${sp.total} 完成${cur ? `；当前 ${cur.id} ${clip(cur.title, 24)}（${cur.status}）` : '；全部完成'}`)
+              if (s.steps.some((x) => x.status === 'verify')) parts.push('有步骤待验证：用 zongmi_steps(action="verify", id="…", evidence="…") 验收')
+              if (s.steps.some((x) => x.status === 'failed')) parts.push('有步骤失败：用 zongmi_steps(action="retry", id="…") 重试')
+            }
+          } catch {}
           try {
             if (openTasks.length) {
               const touched = Math.max(0, ...openTasks.map((t) => Date.parse(t.updatedAt || t.createdAt || '') || 0))
@@ -2777,6 +2784,7 @@ export function apply(ctx, config) {
         const preds = s.predictions || []
         for (const g of closePredictGaps(preds)) gaps.push(g)
         if (open.length) gaps.push(`还有 ${open.length} 件没做完：` + open.slice(0, 6).map((t) => `${t.id} ${STATE_LABEL[t.state]} ${t.title}`).join('；'))
+        { const openSteps = (s.steps || []).filter((x) => x.status !== 'done'); if (openSteps.length) gaps.push(`还有 ${openSteps.length} 个步骤没完成：` + openSteps.slice(0, 6).map((x) => `${x.id} ${x.title}（${x.status}）`).join('；')) }
         if (lastReview?.verdict === 'reject') gaps.push(`最近复核 ${lastReview.id} 被打回，还没复验：` + clip(lastReview.summary, 80))
         if (lastReview && lastReview.verdict === 'conditional' && lastReview.independence && lastReview.independence !== 'independent') gaps.push(`最近复核 ${lastReview.id} 独立性不足（${lastReview.independence}）：模型身份不明/同模型，不能作为独立复核交付`)
         if (lastReview && lastReview.verdict === 'pass' && lastReview.independence && lastReview.independence !== 'independent') gaps.push(`最近复核 ${lastReview.id} 独立性不足（${lastReview.independence}）`)
@@ -3255,7 +3263,7 @@ export function apply(ctx, config) {
           `before-send：${probe.beforeSendRegistered ? '已注册' : '未注册'}（触发 ${probe.beforeSendFired}）`,
           `工具 ${probe.tools} 个 · 面板 ${probe.panel ? '✓' : '✗'} · 胶囊 ${probe.strip ? '✓' : '✗'} · 技能 ${probe.skill ? '✓' : '✗'}`,
           `构建：${BUILD_TAG} · 实时任务 jobs ${jobsSvc || optional(ctx, 'jobs') ? '✓' : '待注入'} · 原生压缩 ${compactionSvc ? '✓' : '待注入'}`,
-          `宿主：${getDshGo() ? 'dshGo 桥（Maple Code / DSH-Go）' : 'DSH / 其他（无 dshGo 桥）'} · 存储：${getDshGo()?.storage ? 'dshGo 存储' : (fileStoreOf() ? '本地文件 ' + fileStoreOf().dir : '不可用（仅内存）')}`,
+          `宿主：${getDshGo() ? 'dshGo 桥（Maple Code / DSH-Go）' : 'DSH / 其他（无 dshGo 桥）'} · 平台适配：${hostPlatform().label}（${hostPlatform().platform}）· 存储：${getDshGo()?.storage ? 'dshGo 存储' : (fileStoreOf() ? '本地文件 ' + fileStoreOf().dir : '不可用（仅内存）')}`,
           `缓存会话 ${cache.size} · 主会话 ${mainSessions.size} · 动态目录 ${extra.length} 个额外包 · 自动开工 ${probe.autoBoots} 次`,
           `配置：复核每 ${cfg.reviewEverySteps} 轮 · 复核者 ${cfg.reviewer} · 自动延伸${cfg.autoExtend ? '开' : '关'} · 红线${cfg.redline ? '开' : '关'} · 决策权 ${cfg.autonomy} · 权限 ${cfg.authority} · 延伸提醒 ${fmtTokens(cfg.warnTokens)}`,
         ]

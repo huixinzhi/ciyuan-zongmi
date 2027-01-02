@@ -26,7 +26,7 @@ export function makeHost(storage, extra = {}) {
   const warns = []
   const sections = []
   const base = {
-    get: (k) => (k === 'dshGo' ? { storage } : extra[k]),
+    get: (k) => (k === 'dshGo' ? (extra.dshGo === false ? undefined : { storage }) : extra[k]),
     on: (ev, fn) => { if (!handlers.has(ev)) handlers.set(ev, []); handlers.get(ev).push(fn); return () => {} },
     inject: (deps, fn) => {
       if (Array.isArray(deps) && deps.includes('commands') && typeof fn === 'function') {
