@@ -1,0 +1,46 @@
+# 8.3.0 修改文件清单
+
+基线：`7aa178b`（8.2.0-ciyuan.5）→ 版本提交 `a060a0a`。`git diff --shortstat 7aa178b..a060a0a`：**32 files changed, 1172 insertions(+), 203 deletions(-)**。
+
+## 修改（14）
+
+- `README.md`（版本 8.3.0、安装链接、工具数更正为 23）
+- `README-电脑端.md`（本地导入包名 `ciyuan-zongmi-8.3.0.tgz`）
+- `package.json`（version 8.3.0）
+- `index.js`（P0 guard/扫描，P1 reviewer 身份，P2 模式/一次性授权/分级授权接线，文件头版本注释）
+- `lib/evidence.mjs`（锁、回读校验、三级 tier）
+- `lib/memory-store.mjs`（provenance/confidence/status、全局来源限制、纠正链）
+- `lib/review-gates.mjs`（`reviewerIdentity` + `reviewerSource`）
+- `lib/security.mjs`（复用 tool-policy、`scanGuardDecision`、`evaluateScanResult`、`stateLoadFallback`）
+- `lib/state-store.mjs`（跨进程锁、锁内 rev、原子写）
+- `lib/tool-policy.mjs`（`todo_write`/`send_message`/`job_kill`、手机读写分类、`isPureReadCategories`、`isReviewerExecution`）
+- `test/guard.test.mjs`（boot 改 async，等待触发加载）
+- `test/metrics-memory.test.mjs`（全局记忆来源、normalize 字段断言）
+- `test/security-guard.test.mjs`（`web_search` high 分类）
+- `test/tool-policy.test.mjs`（移除 `todo_write` 纯只读断言，手机只读分支）
+
+## 新增（18）
+
+- `lib/authority.mjs`
+- `lib/eval-runner.mjs`
+- `lib/guard-helpers.mjs`
+- `lib/once-auth.mjs`
+- `lib/work-mode.mjs`
+- `scripts/eval-run.mjs`
+- `test/evidence-concurrency.test.mjs`
+- `test/p0-security.test.mjs`
+- `test/p1-evidence.test.mjs`
+- `test/p1-memory.test.mjs`
+- `test/p1-reviewer.test.mjs`
+- `test/p1-state.test.mjs`
+- `test/p2-authority.test.mjs`
+- `test/p2-eval.test.mjs`
+- `test/p2-exports-compat.test.mjs`
+- `test/p2-mode.test.mjs`
+- `test/p2-once-auth.test.mjs`
+- `test/security-p0.test.mjs`
+
+## 本地已改但未入 git
+
+- `plugin-entry.json`：`version` 升到 `8.3.0`，`publicConfig.mode`/`authority` 与 schema 同步。该文件在 `.gitignore` 中，修改只存在于工作区，未纳入提交（从 git 克隆构建或发布前必须确认其完整）。
+- `docs/8.3.0/*`：本次六件套文档（单独提交，不计入上面的 32 个文件）。

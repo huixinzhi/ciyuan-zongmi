@@ -1,0 +1,51 @@
+# 8.3.0 安全审计报告
+
+- 项目：`huixinzhi/ciyuan-zongmi`
+- 范围：`7aa178b`（8.2.0-ciyuan.5 基线）→ `a060a0a`（8.3.0 版本提交）
+- 审计日期：2027-01-02
+- 判定：P0 安全修复全部落地并通过回归测试；P1/P2 目标项已落地；未覆盖风险见文末。
+
+## 一、P0 安全修复（提交 b850930）
+
+| 编号 | 问题 | 位置 | 修复 |
+|---|---|---|---|
+| P0-1 | guard 状态未加载时放行非只读工具 | `index.js`（guard / `loadSession`） | 未加载时只读工具放行，非只读工具拒绝并触发 `loadSession`；`loadSession` 读取失败不再标记 `_loaded = true`，错误写入 `_loadError` |
+| P0-2 | 注入扫描器异常或返回无效结果时 fail-open | `index.js`、`lib/security.mjs` | 新增 `scanGuardDecision` / `evaluateScanResult`：扫描异常或无效结果一律拒绝；扫描范围限定在 `exec` 类工具 |
+| P0-3 | tool-policy 与 security 分类不一致 | `lib/security.mjs`、`lib/tool-policy.mjs` | `security.mjs` 复用 `tool-policy` 的 `getPolicy`，新增 `stateLoadFallback`；`todo_write` 定为非只读（`control` + `operate`）；`send_message` 加 `exec`；`job_kill` 加 `exec` + `operate` |
+| P0-4 | 手机工具读写不分 | `lib/tool-policy.mjs` | `mcp__phone__apps`、`mcp__phone__calendar_list`、`mcp__phone__diagnostics`、`mcp__phone__screen` 改为纯只读 `read`；其余手机工具保持 `device` + `exec`；新增 `isPureReadCategories`（允许 `read` 与 `device` 组合） |
+
+验证：`test/p0-security.test.mjs`、`test/security-p0.test.mjs`、`test/security-guard.test.mjs`、`test/tool-policy.test.mjs`、`test/guard.test.mjs` 全部通过。
+
+## 二、P1 证据与记忆
+
+| 项 | 提交 | 实现要点 |
+|---|---|---|
+| 证据跨进程互斥 | `b658aef`、`ba16b88` | `lib/evidence.mjs` 新增 `acquireFileLock`（`openSync(lock,'wx')`、15s 陈旧锁清理、8s 超时）；`record()` 在锁内读记录、生成 id/hash、append，写后回读最后一条核对 `id` 与 `hash`；写入失败抛出错误，不返回成功 |
+| 三级证据 | `b658aef` | `EVIDENCE_TIERS` = `execution` / `artifact` / `acceptance`，`tierForKind` 未传时按 `kind` 推断；`record` 接受 `tier` 并对非法值抛错，`verifyRecord` 校验合法性；临时文件名加随机串，失败时删除临时文件 |
+| 并发回归测试 | `ba16b88` | 6 进程 × 20 条并发记录，校验 id 唯一、链完整 |
+| 记忆元数据 | `85bfbc2` | `lib/memory-store.mjs` 新增 `MEMORY_STATUSES`、`GLOBAL_MEMORY_SOURCES`（`user` / `user_confirmed` / `host` / `host_confirmed`）、`normalizeConfidence`（0..1，默认 0.5）、`normalizeStatus`；`normalizeMemories` 与 `addMemory` 支持 `provenance`、`confidence`、`status` |
+| 全局记忆写入来源限制 | `85bfbc2` | 全局记忆（`projectId` 为空）只允许全局来源写入，否则抛错 |
+| 纠正链 | `85bfbc2` | `correctMemory` 新条目继承 `provenance`、`confidence`，`status: 'active'`；旧条写入 `supersededBy` 并置 `status: 'superseded'` |
+| 文件存储并发 | `0d30ac6` | `lib/state-store.mjs` 加入同类文件锁；`writeCheckpoint` 在锁内读 rev、校验 `expectedRev`、tmp + rename 原子写；8 worker × 40 次并发测试（320 次写入，最终 `rev = 320`） |
+| reviewer 身份 | `a58116c`、`7cca7f6` | `isReviewerExec` 只信宿主 preset 字段（`agent.preset`、`agent.agentPreset`、`session.header.preset`、`session.header.agentPreset`），不再按名字/角色/标题字符串匹配；`lib/review-gates.mjs` 的 `reviewerIdentity` 增加 `reviewerSource` 标记，宿主身份优先于参数自报 |
+
+## 三、P2 架构升级
+
+| 项 | 提交 | 实现要点 |
+|---|---|---|
+| light/standard/strict 工作模式 | `cba66b1` | 新增 `lib/work-mode.mjs`：`WORK_MODES`、`WORK_MODE_PROFILES`（`reviewEverySteps` 8/4/2）、`normalizeWorkMode`（默认 `standard`）、`workModeProfile`；`DEFAULTS.mode` 与 `CONFIG_KEYS` 增加 `mode`；未显式配置步数时按模式取默认，不改变高风险操作的安全门槛 |
+| 目标绑定一次性授权 | `1ce149e` | 新增 `lib/once-auth.mjs`：`ONCE_AUTH_KINDS`（`delete` / `publish` / `prod`）、`onceAuthNeed`、`onceAuthTarget`、`grantOnceAuth`、`checkOnceAuth`；授权必须绑定目标，匹配后从列表移除（用一次即消耗）；未授权时 `policy-deny` 审计 code `once-auth`；新增 `/zongmi authorize <kind> <target>` |
+| 分级授权 | `ad76a67` | 新增 `lib/authority.mjs`：`AUTHORITY_MODES`（`tiered` / `full` / `ask`）、`normalizeAuthority`（默认 `tiered`）、`authorityTier`（delete/prod→high；exec/device→exec；全 read→read；其余 operate）；`DEFAULTS.authority` 改为 `tiered` |
+| index.js 去重 | `d28de3f` | `isReviewerExec` 改为复用 `lib/tool-policy.mjs` 的 `isReviewerExecution`，保留导出名 |
+| 分模块 | `89af75f` | 新增 `lib/guard-helpers.mjs`：`textOfContent`、`matchAny`、`vetoToolMatch`、`shouShuPlanCheck` 从 `index.js` 抽出；新增 `test/p2-exports-compat.test.mjs` 锁定导出（`name`/`inject`/`Config`/`apply`/`isReviewerExec`）与 23 个工具、2 个命令、1 个 guard 的注册快照 |
+| 真实任务评测框架 | `518a417` | 新增 `lib/eval-runner.mjs`（`EVAL_TASKS` 三个真实任务、`runEvalTask`、`runEvalSuite`、`formatEvalReport`，用真实命令退出码与超时判定）、`scripts/eval-run.mjs` 入口、`test/p2-eval.test.mjs` |
+
+## 四、未覆盖风险与已知限制
+
+1. **注入扫描范围**只覆盖 `exec` 类工具（为兼容性收窄），其他类别工具的参数不自动扫描。
+2. **分级授权未闭环**：`authority` 默认值已改为 `tiered`，但 `authOf` 仍把 `tiered` 与 `full` 同等视为已授执行权与操作权；按档位逐操作拦截尚未实现，`tiered` 与 `full` 当前行为一致（`ask` 除外）。
+3. **一次性授权目标为 `*` 或空时可匹配任意目标**：`grantOnceAuth` 要求绑定目标，但运维若手工写入 `*` 授权会扩大放行范围，建议后续加约束。
+4. **真实宿主未实测**：Maple Code 与 DSH 两端尚未做真实宿主冒烟，全部测试基于 `scripts/mock-host.mjs` 的模拟宿主。
+5. **`plugin-entry.json` 被 `.gitignore` 忽略**：本次对 `version`、`publicConfig.mode`、`publicConfig.authority` 的修改只存在于本地工作区，未进入 git 历史；从 git 克隆构建或发布前必须确认该文件完整并随包分发。
+6. 状态/证据锁采用 15s 陈旧锁抢占策略，极端慢节点下的锁误抢风险未做压测评估。
+7. 完整交付物尚未经过独立第二模型复核（`zongmi_review`）。

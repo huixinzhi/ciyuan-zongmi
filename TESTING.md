@@ -58,3 +58,9 @@ npm run test:api
 - `node --test test/*.test.mjs` → 269 项 / 266 通过 / 3 跳过（3 真实 API；原面板时序用例已修复并在 `test/progress-batch.test.mjs` 通过；新增 `test/progress-refresh.test.mjs` 3 项）
 - `node bench/run.mjs` → 144/144
 - `node scripts/verify-static.mjs` 14/14、`verify-pstack` 20/20、`verify-skills` 13/13
+
+## 8.3.0 基线
+- `node --test test/*.test.mjs` → 308 项 / 305 通过 / 3 跳过（3 真实 API）
+- `node bench/run.mjs` → 144/144
+- `node scripts/verify-static.mjs` 14/14、`verify-pstack` 20/20、`verify-skills` 13/13
+- `node scripts/eval-run.mjs` → 3 项任务全部 PASS
