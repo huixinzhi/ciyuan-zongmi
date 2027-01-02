@@ -7,7 +7,7 @@
 | 命令 | 退出码 | 结果 |
 |---|---|---|
 | `node scripts/verify-static.mjs` | 0 | **14 pass / 0 fail** |
-| `node --test test/*.test.mjs` | 0 | **tests 308 / pass 305 / fail 0 / skipped 3 / cancelled 0**（约 7.8s） |
+| `node --test test/*.test.mjs` | 0 | **tests 310 / pass 307 / fail 0 / skipped 3 / cancelled 0**（约 6.4s） |
 | `node bench/run.mjs` | 0 | **144/144**（security 44/44、tool-policy 20/20、evidence 20/20、review-independence 15/15、dag 15/15、injection 20/20、efficiency 10/10） |
 | `node scripts/verify-pstack.mjs` | 0 | ALL PASS |
 | `node scripts/verify-skills.mjs` | 0 | ALL PASS |
@@ -23,4 +23,4 @@
 
 ## 结论
 
-P0 安全测试全部通过（先失败后修复的历史见对应提交）；全量测试、静态检查、bench、pstack/skills 校验全部通过。**真实宿主（Maple Code / DSH）未实测**，以上结果均来自 mock 宿主与离线测试，不构成真机验证。
+P0 安全测试全部通过（R1 整改后复测：`310 tests / 307 pass / 3 skipped / 0 fail`，静态 14/14，eval 3/3；R1 前后两个时点的原始日志见 `docs/8.3.0/logs/`，含 HEAD、命令与退出码）；全量测试、静态检查、bench、pstack/skills 校验全部通过。**真实宿主（Maple Code / DSH）未实测**，以上结果均来自 mock 宿主与离线测试，不构成真机验证。

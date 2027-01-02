@@ -60,7 +60,8 @@ npm run test:api
 - `node scripts/verify-static.mjs` 14/14、`verify-pstack` 20/20、`verify-skills` 13/13
 
 ## 8.3.0 基线
-- `node --test test/*.test.mjs` → 308 项 / 305 通过 / 3 跳过（3 真实 API）
+- `node --test test/*.test.mjs` → 310 项 / 307 通过 / 3 跳过（3 真实 API）
 - `node bench/run.mjs` → 144/144
 - `node scripts/verify-static.mjs` 14/14、`verify-pstack` 20/20、`verify-skills` 13/13
 - `node scripts/eval-run.mjs` → 3 项任务全部 PASS
+- R1 整改复测（e5de87d）：全量 310/307/3/0，静态 14/14，eval 3/3

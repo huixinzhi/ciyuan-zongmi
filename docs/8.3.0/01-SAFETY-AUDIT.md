@@ -3,7 +3,7 @@
 - 项目：`huixinzhi/ciyuan-zongmi`
 - 范围：`7aa178b`（8.2.0-ciyuan.5 基线）→ `a060a0a`（8.3.0 版本提交）
 - 审计日期：2027-01-02
-- 判定：P0 安全修复全部落地并通过回归测试；P1/P2 目标项已落地；未覆盖风险见文末。
+- 判定：P0 安全修复全部落地并通过回归测试；P1 已落地；P2 已全部落地（分级授权在 e5de87d 完成按档判权，full 保持旧行为）；未覆盖风险见文末。
 
 ## 一、P0 安全修复（提交 b850930）
 
@@ -35,17 +35,26 @@
 |---|---|---|
 | light/standard/strict 工作模式 | `cba66b1` | 新增 `lib/work-mode.mjs`：`WORK_MODES`、`WORK_MODE_PROFILES`（`reviewEverySteps` 8/4/2）、`normalizeWorkMode`（默认 `standard`）、`workModeProfile`；`DEFAULTS.mode` 与 `CONFIG_KEYS` 增加 `mode`；未显式配置步数时按模式取默认，不改变高风险操作的安全门槛 |
 | 目标绑定一次性授权 | `1ce149e` | 新增 `lib/once-auth.mjs`：`ONCE_AUTH_KINDS`（`delete` / `publish` / `prod`）、`onceAuthNeed`、`onceAuthTarget`、`grantOnceAuth`、`checkOnceAuth`；授权必须绑定目标，匹配后从列表移除（用一次即消耗）；未授权时 `policy-deny` 审计 code `once-auth`；新增 `/zongmi authorize <kind> <target>` |
-| 分级授权 | `ad76a67` | 新增 `lib/authority.mjs`：`AUTHORITY_MODES`（`tiered` / `full` / `ask`）、`normalizeAuthority`（默认 `tiered`）、`authorityTier`（delete/prod→high；exec/device→exec；全 read→read；其余 operate）；`DEFAULTS.authority` 改为 `tiered` |
+| 分级授权 | `ad76a67` | 新增 `lib/authority.mjs`：`AUTHORITY_MODES`（`tiered` / `full` / `ask`）、`normalizeAuthority`（默认 `tiered`）、`authorityTier`（delete/prod→high；exec/device→exec；全 read→read；其余 operate）；`DEFAULTS.authority` 改为 `tiered`；e5de87d 在 `tool-policy` 接入 tiered 分级判权（operate 级需操作权、exec 级需执行权、high 级需两者）并补纯函数与端到端测试 |
 | index.js 去重 | `d28de3f` | `isReviewerExec` 改为复用 `lib/tool-policy.mjs` 的 `isReviewerExecution`，保留导出名 |
 | 分模块 | `89af75f` | 新增 `lib/guard-helpers.mjs`：`textOfContent`、`matchAny`、`vetoToolMatch`、`shouShuPlanCheck` 从 `index.js` 抽出；新增 `test/p2-exports-compat.test.mjs` 锁定导出（`name`/`inject`/`Config`/`apply`/`isReviewerExec`）与 23 个工具、2 个命令、1 个 guard 的注册快照 |
 | 真实任务评测框架 | `518a417` | 新增 `lib/eval-runner.mjs`（`EVAL_TASKS` 三个真实任务、`runEvalTask`、`runEvalSuite`、`formatEvalReport`，用真实命令退出码与超时判定）、`scripts/eval-run.mjs` 入口、`test/p2-eval.test.mjs` |
 
-## 四、未覆盖风险与已知限制
+## 四、R1 复核整改（e5de87d）
 
-1. **注入扫描范围**只覆盖 `exec` 类工具（为兼容性收窄），其他类别工具的参数不自动扫描。
-2. **分级授权未闭环**：`authority` 默认值已改为 `tiered`，但 `authOf` 仍把 `tiered` 与 `full` 同等视为已授执行权与操作权；按档位逐操作拦截尚未实现，`tiered` 与 `full` 当前行为一致（`ask` 除外）。
-3. **一次性授权目标为 `*` 或空时可匹配任意目标**：`grantOnceAuth` 要求绑定目标，但运维若手工写入 `*` 授权会扩大放行范围，建议后续加约束。
-4. **真实宿主未实测**：Maple Code 与 DSH 两端尚未做真实宿主冒烟，全部测试基于 `scripts/mock-host.mjs` 的模拟宿主。
-5. **`plugin-entry.json` 被 `.gitignore` 忽略**：本次对 `version`、`publicConfig.mode`、`publicConfig.authority` 的修改只存在于本地工作区，未进入 git 历史；从 git 克隆构建或发布前必须确认该文件完整并随包分发。
-6. 状态/证据锁采用 15s 陈旧锁抢占策略，极端慢节点下的锁误抢风险未做压测评估。
-7. 完整交付物尚未经过独立第二模型复核（`zongmi_review`）。
+同模型盲审 R1 发现以下问题，已整改并补测试：
+
+1. **分级授权已落地**：`evaluateTool` / `evaluateToolPolicy` 在 `policy.auth` 检查后，对 `authority === 'tiered'` 追加等级检查——`operate` 级需操作权、`exec` 级需执行权、`high` 级需执行权+操作权；`full` 保持旧行为；默认 grant 全授时行为与 8.2.0 相同（只加严不放松，不降高风险门槛）。新增纯函数测试与 mock 宿主端到端测试（tiered 撤操作权后 `web_search` 被拒，full 仍放行）。
+2. **一次性授权严格绑定目标**：`checkOnceAuth` 改为 `t !== '' && g.target === t`，`*` 与空目标不再匹配任何目标；测试补 `*`、空目标、空请求目标三条反例。
+3. **扫描范围**：基线 `7aa178b` 同样只对 `exec` 类工具扫描（`/tmp/base-index.js` 第 1016-1018 行：`cats.includes('exec')` 才调 `scanArguments`），本版未收窄范围；新版在扫描异常/无效结果时失败关闭（基线 `catch {}` 吞错放行），不降门槛。
+4. **帮助文本**：`HELP_TEXT` 与 `/zongmi` 命令描述补 `authorize <kind> <target>`。
+5. **文档不实陈述已修正**（判定行、文件清单、测试报告、变更记录）。
+6. **证据链**：新增 `docs/8.3.0/logs/` 原始日志（含命令、HEAD、退出码）；新增基线 worktree 上 P0 测试先失败的原始输出（`logs/p0-red-on-base.log`）。
+
+## 五、未覆盖风险与已知限制
+
+1. **真实宿主未实测**：Maple Code 与 DSH 两端尚未做真实宿主冒烟，全部测试基于 `scripts/mock-host.mjs` 的模拟宿主。
+2. **`plugin-entry.json` 被 `.gitignore` 忽略**：本次对 `version`、`publicConfig.mode`、`publicConfig.authority` 的修改只存在于本地工作区，未进入 git 历史；从 git 克隆构建或发布前必须确认该文件完整并随包分发。
+3. 状态/证据锁采用 15s 陈旧锁抢占策略，极端慢节点下的锁误抢风险未做压测评估。
+4. **独立复核限制**：唯一可用子代理模型与本轮执行模型同为 `deepseek-flash`，R1 结论只能算同模型盲审，不满足「不同模型独立复核」的独立性要求。
+5. **边界门仍有缺项**：空/超长输入、只读/缺失存储目录、无 dshGo 桥、中途杀进程尚未逐项留「命令 + 输出」存证（并发 6×20、8×40 与重启续接已有测试）。

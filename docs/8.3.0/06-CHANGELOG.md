@@ -17,8 +17,8 @@
 ## 架构升级（P2）
 
 - 新增 `light` / `standard` / `strict` 工作模式（`reviewEverySteps` 8/4/2，默认 `standard`），不改变高风险操作安全门槛。
-- 新增目标绑定一次性授权：删除、发布、生产操作须匹配 `/zongmi authorize <kind> <target>` 发放的授权，使用一次即消耗。
-- 新增分级授权配置（`tiered` / `full` / `ask`，默认 `tiered`）及类别分级函数；按档位逐操作拦截尚未闭环（见审计报告）。
+- 新增目标绑定一次性授权：删除、发布、生产操作须匹配 `/zongmi authorize <kind> <target>` 发放的授权，使用一次即消耗；e5de87d 起严格绑定目标（`*` 与空目标不再匹配任意目标）。
+- 新增分级授权配置（`tiered` / `full` / `ask`，默认 `tiered`）及类别分级函数；按档位逐操作拦截已在 e5de87d 落地（tool-policy 追加等级检查，full 保持旧行为），并补纯函数与端到端测试。
 - `index.js` 分模块：抽出 `lib/guard-helpers.mjs`，`isReviewerExec` 复用 `lib/tool-policy.mjs`。
 - 新增真实任务评测框架：`lib/eval-runner.mjs`、`scripts/eval-run.mjs`、`test/p2-eval.test.mjs`。
 
@@ -30,10 +30,16 @@
 
 ## 测试
 
-- 全量：308 tests / 305 pass / 0 fail / 3 skipped；静态检查 14/14；bench 144/144；pstack 与 skills 校验全通过。
+- 全量：310 tests / 307 pass / 0 fail / 3 skipped（R1 整改后）；静态检查 14/14；bench 144/144；pstack 与 skills 校验全通过。
 - 真实宿主（Maple Code / DSH）尚未实测。
 
 ## 不受影响 / 兼容性
 
 - 所有原工具参数与外部 API 未改；原有导出 `name`、`inject`、`Config`、`apply`、`isReviewerExec` 保持；23 个工具、2 个命令、1 个 guard 的注册快照与 8.2.0 一致。
 - 未推送、未发布正式版本。
+
+## 复核（R1）整改
+
+- e5de87d：分级授权按档判权落地；一次性授权严格绑定目标（`*`/空不再匹配）；帮助文本补 `authorize <kind> <target>`；新增/扩展测试。
+- R1 为同模型盲审（deepseek-flash），按 reject 记录；已整改，独立模型复核仍受模型可用性限制。
+- 六件套中不实陈述（判定行、文件清单、测试数值）随本次整改更新。

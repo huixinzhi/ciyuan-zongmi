@@ -7,7 +7,7 @@
 - `README.md`（版本 8.3.0、安装链接、工具数更正为 23）
 - `README-电脑端.md`（本地导入包名 `ciyuan-zongmi-8.3.0.tgz`）
 - `package.json`（version 8.3.0）
-- `index.js`（P0 guard/扫描，P1 reviewer 身份，P2 模式/一次性授权/分级授权接线，文件头版本注释）
+- `index.js`（P0 guard/扫描，P1 reviewer 身份，P2 模式/一次性授权，分级授权接线见 e5de87d，文件头版本注释）
 - `lib/evidence.mjs`（锁、回读校验、三级 tier）
 - `lib/memory-store.mjs`（provenance/confidence/status、全局来源限制、纠正链）
 - `lib/review-gates.mjs`（`reviewerIdentity` + `reviewerSource`）
@@ -44,3 +44,12 @@
 
 - `plugin-entry.json`：`version` 升到 `8.3.0`，`publicConfig.mode`/`authority` 与 schema 同步。该文件在 `.gitignore` 中，修改只存在于工作区，未纳入提交（从 git 克隆构建或发布前必须确认其完整）。
 - `docs/8.3.0/*`：本次六件套文档（单独提交，不计入上面的 32 个文件）。
+
+## R1 整改（e5de87d）涉及文件
+
+- `lib/tool-policy.mjs`（tiered 分级判权）
+- `lib/once-auth.mjs`（严格目标绑定）
+- `index.js`（`evaluateTool` 传 `authority`、帮助文本补 authorize）
+- `test/p2-authority.test.mjs`、`test/p2-once-auth.test.mjs`
+- 文档提交另含：`TESTING.md`、`docs/8.3.0/*`、`docs/8.3.0/logs/*`、重新生成的 `03-FULL-DIFF.diff`
+- `a060a0a` 时点：32 files changed, 1172 insertions(+), 203 deletions(-)；e5de87d 在 5 个文件上改动，未新增文件
