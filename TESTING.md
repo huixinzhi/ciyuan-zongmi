@@ -54,7 +54,7 @@ npm run test:api
 在会话里输入 `/总秘自检`：检查核心文件、模块语法与配置、工具注册，运行离线测试（排除真实 API 集成测试），输出问题清单与修复建议。**只检查和报告，不自动修改生产代码**；自动修复需用户明确授权。
 
 
-## 8.2.0-ciyuan.1 基线
-- `node --test test/*.test.mjs` → 270 项 / 267 通过 / 3 跳过（3 真实 API；原面板时序用例已修复并在 `test/progress-batch.test.mjs` 通过）
+## 8.2.0-ciyuan.2 基线
+- `node --test test/*.test.mjs` → 271 项 / 268 通过 / 3 跳过（3 真实 API；原面板时序用例已修复并在 `test/progress-batch.test.mjs` 通过）
 - `node bench/run.mjs` → 154/154
 - `node scripts/verify-static.mjs` 14/14、`verify-pstack` 20/20、`verify-skills` 13/13

@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.2.0-ciyuan.1）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.2.0-ciyuan.2）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -3109,8 +3109,38 @@ export function apply(ctx, config) {
         const assessment = assessTask({ goal, tasks: list, complex: args?.complex === true })
         const decision = { use: assessment.use, count: assessment.count, reason: assessment.reason }
         const plan = buildAgentPlan({ goal, tasks: list, name: args?.name, description: args?.description, count: decision.count })
+        let registered = ''
+        if (decision.use && !plan.invalid) {
+          const idMap = new Map()
+          let added = 0
+          let addedSteps = 0
+          for (const pt of plan.plan.tasks) {
+            const subject = clip(pt.subject, LIMITS.title)
+            let t = s.tasks.find((x) => x.title === subject)
+            if (!t) {
+              const st = addStep(s.steps, { title: subject })
+              s.steps = st.steps
+              t = addTask(s, { title: subject, detail: pt.description, stepId: st.step.id })
+              added++
+              addedSteps++
+            } else if (!t.stepId) {
+              const st = addStep(s.steps, { title: subject })
+              s.steps = st.steps
+              t.stepId = st.step.id
+              addedSteps++
+            }
+            idMap.set(pt.id, t.id)
+          }
+          for (const pt of plan.plan.tasks) {
+            const t = s.tasks.find((x) => x.id === idMap.get(pt.id))
+            if (!t || !Array.isArray(pt.dependencies) || !pt.dependencies.length) continue
+            t.dependsOn = [...new Set(pt.dependencies.map((d) => idMap.get(d)).filter(Boolean))]
+          }
+          if (added || addedSteps) saveState(sid)
+          registered = `\n【已登记计划】新建 ${added} 个任务、${addedSteps} 个步骤（stepId 已关联）；审批后成员执行，每步用 zongmi_steps/zongmi_task 推进，验收通过自动完成步骤。`
+        }
         if (decision.use) pushEvent(s, 'agents', `派遣单：${clip(goal, 40)}`)
-        return formatAgentPlan({ plan, decision, goal, tasks: list }) + '\n' + formatAssessment(assessment)
+        return formatAgentPlan({ plan, decision, goal, tasks: list }) + '\n' + formatAssessment(assessment) + registered
       },
   })
 

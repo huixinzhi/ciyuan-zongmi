@@ -108,3 +108,17 @@ test('zongmi_task 验收通过/打回联动步骤状态', async () => withEnv(as
   const list2 = await h.callTool('zongmi_steps', { action: 'list' }, sid)
   assert.match(list2, /\[2\] 第二步（失败）/)
 }))
+
+test('zongmi_agents plan 把计划登记成总秘任务与步骤', async () => withEnv(async () => {
+  const sid = 'plat-plan'
+  const h = bootPlatform('dsh-go', sid)
+  const out = await h.callTool('zongmi_agents', { action: 'plan', goal: '整理三篇文档', tasks: ['调研', '写索引', '复核'] }, sid)
+  assert.match(out, /已登记计划/)
+  assert.match(out, /新建 3 个任务、3 个步骤/)
+  const tasks = await h.callTool('zongmi_task', { action: 'list' }, sid)
+  assert.match(tasks, /调研/)
+  assert.match(tasks, /写索引/)
+  const steps = await h.callTool('zongmi_steps', { action: 'list' }, sid)
+  assert.match(steps, /\[1\] 调研/)
+  assert.match(steps, /\[3\] 复核/)
+}))
