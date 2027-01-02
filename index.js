@@ -2931,7 +2931,7 @@ export function apply(ctx, config) {
         const list = rawTasks.length ? rawTasks : (goal ? [{ title: goal }] : [])
         if (!list.length) throw new Error('没有可派遣的任务：先 zongmi_brief 开工或传 tasks')
         const assessment = assessTask({ goal, tasks: list, complex: args?.complex === true })
-        const decision = { use: assessment.use, count: assessment.count, reason: assessment.reason }
+        const decision = { use: assessment.use, count: assessment.count, reason: assessment.reason, scaling: assessment.scaling }
         const plan = buildAgentPlan({ goal, tasks: list, name: args?.name, description: args?.description, count: decision.count })
         let registered = ''
         if (decision.use && !plan.invalid) {

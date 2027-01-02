@@ -57,7 +57,8 @@ evaluateAgentScaling({
 5. 依赖与冲突：strong deps → −1；fileConflicts>0 → 不再 +（并行写入不增员，计划串行）。
 6. 用户约束：maxCount → min(count, maxCount)；minCount → max(count, minCount)（仅当 use 且不违反 noAgents/noParallel）；maxCount=1 → use=false（单人=不派）；无约束时 count 上限 7。
 7. `use=false` 时 recommendedCount=0（简单任务不滥用；旧门槛保持：<3 且无 complex/asked → use=false）。
-8. tier 标签：0=direct/simple；2=light；3=medium；4-5=multi-domain；6-7=large（仅供参考展示）。
+8. 成员可支撑上限：显式传入 tasks 列表时，推荐人数 ≤ 任务数 + 1（lead 不占任务、非 lead 每个至少 1 个任务，不造空成员）；仅传 taskCount 的旧接口保持旧兼容值。
+9. tier 标签：0=direct/simple；2=light；3=medium；4-5=multi-domain；6-7=large（仅供参考展示）。
 
 透明化 `formatAgentPlan` 追加（保留旧子串）：
 - `推荐人数 N（含 lead；上限 7）`；`实际人数 M（含 lead）`；
@@ -101,7 +102,7 @@ evaluateAgentScaling({
 7. 用户人数上限优先（最多 N）；禁止用 Agent / 禁止并行 → 不派。
 8. 上限始终生效（≤7，即使给 9）。
 9. 推荐人数 = 实际成员数（count>0 时）。
-10. 评估角色 = 计划角色（统一 classifyTask）；非 lead 成员都有任务（无空成员）。
+10. 评估角色 = 计划角色（统一 classifyTask）：角色保留在成员里时 assignee 与评估角色一致；被人数截断的角色落到保留成员（assignee 必在成员内）；非 lead 成员都有任务（无空成员）。
 11. approval="required" 不变、旧输出关键子串保留。
 12. 旧行为回归：decideAgentCount 旧默认、assessTask 旧测试、buildAgentPlan 旧默认 4 人、zongmi_agents 旧集成测试。
 13. 透明化字段存在：推荐/实际/含 lead/复杂度/可并行/领域/理由/未增加理由/收益成本。

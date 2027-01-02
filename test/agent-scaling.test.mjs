@@ -141,7 +141,13 @@ test('扩缩容：角色识别与计划一致（统一 classifier）', () => {
   assert.equal(a.use, true)
   const plan = buildAgentPlan({ goal: '完成设计调研与验收', tasks, count: a.count })
   const pairs = tasks.map((t, i) => ({ role: a.rolePlan[i].role, assignee: plan.plan.tasks[i].assignee }))
-  for (const p of pairs) assert.equal(p.assignee, p.role, JSON.stringify(p))
+  const memberNames = new Set(plan.plan.members.map((m) => m.name))
+  assert.ok(pairs.some((p) => memberNames.has(p.role)), '至少一个评估角色应保留在成员里')
+  for (const p of pairs) {
+    // 统一 classifier：角色保留在成员里时必须一致；被人数截断的角色落到保留成员（assignee 必在成员内）
+    assert.ok(memberNames.has(p.assignee), JSON.stringify(p))
+    if (memberNames.has(p.role)) assert.equal(p.assignee, p.role, JSON.stringify(p))
+  }
 })
 
 test('扩缩容：透明化字段与旧输出兼容', () => {
@@ -163,6 +169,23 @@ test('扩缩容：透明化字段与旧输出兼容', () => {
   assert.match(text, /建议派 \d+ 个（含 lead/)
   assert.match(text, /"approval": "required"/)
   assert.match(text, /下一轮批准/)
+})
+
+test('扩缩容：任务数不足以支撑成员时不超编（推荐人数 ≤ 任务数+1，无空成员）', () => {
+  const tasks = [
+    { title: '架构设计评审', detail: '复杂系统多模块端到端重构设计' },
+    { title: '全面安全审计', detail: '复杂系统深度分析审计与复核' },
+    { title: '综合研究文档', detail: '跨领域综合研究与报告撰写' },
+  ]
+  const e = evaluateAgentScaling({ goal: '复杂系统全面审计 独立分析 并行', tasks, complex: true })
+  assert.ok(e.use)
+  assert.ok(e.recommendedCount <= tasks.length + 1, JSON.stringify({ count: e.recommendedCount }))
+  const plan = buildAgentPlan({ goal: '复杂系统全面审计', tasks, count: e.recommendedCount })
+  assert.equal(plan.plan.members.length, e.recommendedCount)
+  const nonLead = plan.plan.members.filter((m) => m.name !== 'lead')
+  for (const m of nonLead) {
+    assert.ok(plan.plan.tasks.some((t) => t.assignee === m.name), `${m.name} 没有实际任务（空成员）`)
+  }
 })
 
 test('扩缩容：旧默认行为兼容（decideAgentCount / assessTask）', () => {
