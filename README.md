@@ -1,31 +1,33 @@
 # 总秘 · ciyuan-zongmi
 
-**给 AI 会话装一套工程方法：判断 → 拍板 → 执行 → 验证 → 复核 → 延伸。**
+总秘是一个给 AI 会话加工作流程的 DSH 插件。它不提供模型，提供的是规则和工具：一轮对话里先复述目标、给出判断，再按定好的方案动手，做完用实际产物验证，交付前做独立复核，结尾留 5 条延伸。
 
-总秘是一个 DSH 插件，不是模型：提示词规则 + 24 个工具 + 60 个 pstack 技能。装上之后，每次对话都按这套方法走。
+插件包含提示词规则、24 个工具，以及 60 个来自 pstack 的工程技能。支持的宿主是 Maple Code、DSH-Go App、DSH 桌面与 CLI。当前版本 `8.2.0-ciyuan.5`，MIT 许可，免费使用。其他 Agent 软件可以照 [PORTABLE.md](PORTABLE.md) 接入。
 
-当前版本 `8.2.0-ciyuan.5` · MIT · 免费使用 · 适用 Maple Code / DSH-Go App / DSH 桌面与 CLI（其他软件见 [PORTABLE.md](PORTABLE.md)）。
+## 安装
 
-## 定位
+- 手机从链接导入：在 **设置 → 插件 → 从链接导入插件** 填入 `.tgz` 直链，不要填 Release 页面地址。当前版本链接：
 
-AI 很会写代码，但往往只负责「写」。真实工程里的麻烦，常常不是不会写，而是没人先说清楚要做什么、做完谁来验证、出了问题谁负责。
+  `https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.2.0-ciyuan.5/ciyuan-zongmi-8.2.0-ciyuan.5.tgz`
 
-总秘把这些补上：开工先复述目标、给判断再动手；方案定了再改，改判要留痕；任务有状态、验收挂证据；交付前独立复核，轮末留 5 条延伸。
+- 手机从本地导入：下载 [Release](https://github.com/huixinzhi/ciyuan-zongmi/releases) 的 `.tgz` → 设置 → 插件 → 从本地导入 → 重启宿主。
+- 电脑（DSH 桌面 / CLI）：下载 `-pc.zip` 解压，按 [README-电脑端.md](README-电脑端.md) 运行 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）。
 
-它不追求让 AI 多说一点，而是让这一轮**一次做对**——少返工、少绕弯、少让你盯着。
+## 使用
 
-## 突出点
+插件启用后自动生效，每轮按下面的流程走：
 
-- **先想清楚再动手**：每轮先复述「你要的是什么」，再给判断；需求含糊时先问清楚，不猜着干。
-- **证据说话**：验收必须挂可核验证据（路径 / 命令输出 / diff）；复核有任务单、独立性判定，不能口头通过。
-- **自带方法**：pstack 60 技能、24 原则，按 12 类任务自动路由，只读需要的技能，不塞满上下文。
-- **一套代码多宿主**：Maple Code、DSH-Go、DSH 桌面 / CLI；零依赖测试。
-- **可读源码**：运行时源码是可读版（index.js + lib + scripts），发布不靠单行压缩；技能说明与 playbook 原文保留。
-- **不让会话失控**：步数上限、上下文提醒、任务进度与面板实时刷新、复核水印防重复验证。
+1. 复述目标，确认「你要的是…，对吗？」。
+2. 给出判断：真正要什么、哪里没说透。
+3. 拍板并动手：可逆的直接做；不可逆或对外生效的动作先确认。
+4. 用实际产物验证，重大交付前做独立复核。
+5. 结尾给 5 条延伸：前 3 条带「动作 / 预计耗时 / 依赖」，后 2 条是用户下一步推演。
 
-## 能力
+需求含糊时先提问再开工；验收只凭实际产物（路径、命令输出、diff）；开工前自动生成开工单。查询状态用 `zongmi_status`，自检用 `zongmi`。默认授予执行权与操作权；`/zongmi off` 无效，要停用只能在宿主插件管理里禁用或卸载。
 
-| 能力 | 工具 |
+## 工具
+
+| 类别 | 工具 |
 |---|---|
 | 判断 | `zongmi_brief` `zongmi_clarify` `zongmi_understand` `zongmi_tradeoff` `zongmi_premortem` `zongmi_reframe` |
 | 拍板 | `zongmi_decide` `zongmi_task` `zongmi_review` `zongmi_close` `zongmi_steps` |
@@ -33,9 +35,17 @@ AI 很会写代码，但往往只负责「写」。真实工程里的麻烦，�
 | 预判 | `zongmi_predict` `zongmi_foresee` |
 | 延伸 | `zongmi_context` `zongmi_memory` `zongmi_profile` `zongmi_export` |
 | 调度 | `zongmi_orchestrate` `zongmi_agents` `download_file` |
-| 工程技能 | `zongmi_skill`（60 技能、24 原则、12 类路由、architect / arena / interrogate / reflect / correct） |
+| 工程技能 | `zongmi_skill`（60 技能、24 原则、12 类路由） |
+| 状态 | `zongmi_status`、`zongmi`（自检） |
 
-另有 `zongmi_status`（状态总览）与 `zongmi`（自检）。默认全授执行权与操作权；只有不可逆或对外生效的动作先确认。`/zongmi off` 无效，停用只能在宿主插件管理里禁用或卸载。
+## 验证
+
+```bash
+npm test          # 269 项：266 通过 / 3 跳过（真实 API）/ 0 失败
+npm run test:all  # 静态 14 项 + 离线测试
+npm run verify:pstack   # 20 项
+npm run verify:skills   # 13 项
+```
 
 ## 文档
 
@@ -48,24 +58,9 @@ AI 很会写代码，但往往只负责「写」。真实工程里的麻烦，�
 - [docs/STANDARDS.md](docs/STANDARDS.md)：文档标准
 - [docs/STRUCTURE.md](docs/STRUCTURE.md)：仓库结构地图
 
-## 安装
-
-- 手机从链接导入：在 **设置 → 插件 → 从链接导入插件** 填入 `.tgz` 直链。不要填 Release 页面地址，页面链接会被应用拒绝。当前版本直链：`https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.2.0-ciyuan.5/ciyuan-zongmi-8.2.0-ciyuan.5.tgz`。
-- 手机从本地导入：下载 [Release](https://github.com/huixinzhi/ciyuan-zongmi/releases) 的 `.tgz` → 设置 → 插件 → 从本地导入 → 重启宿主。
-- 电脑（DSH 桌面 / CLI）：下载 `-pc.zip` 解压，按 [README-电脑端.md](README-电脑端.md) 运行 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）。
-
-## 验证
-
-```bash
-npm test          # 269 项：266 通过 / 3 跳过（真实 API）/ 0 失败
-npm run test:all  # 静态 14 项 + 离线测试
-npm run verify:pstack   # 20 项
-npm run verify:skills   # 13 项
-```
-
 ## 来源与致谢
 
-总秘站在这些公开仓库的肩膀上，免费提供、不以此收费。用到的仓库与地址如下：
+总秘用了这些公开仓库的内容与做法，免费提供、不以此收费：
 
 | 来源 | 仓库地址 | 用到的内容 | 许可 |
 |---|---|---|---|
