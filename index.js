@@ -35,7 +35,7 @@ import { guardErrorFallback, scanGuardDecision } from './lib/security.mjs'
 import { normalizeWorkMode, workModeProfile } from './lib/work-mode.mjs'
 import { onceAuthNeed, onceAuthTarget, grantOnceAuth, checkOnceAuth } from './lib/once-auth.mjs'
 import { normalizeAuthority } from './lib/authority.mjs'
-import { evaluateTool, getPolicy } from './lib/tool-policy.mjs'
+import { evaluateTool, getPolicy, isReviewerExecution } from './lib/tool-policy.mjs'
 import { verifyTaskEvidence, summarizeEvidence, collectEvidence, gateTaskAcceptance, createEvidenceStore, sha256, evidenceSigningKey } from './lib/evidence.mjs'
 import { createEventLog } from './lib/event-log.mjs'
 import { readyTasks, validateDag, canStartTask, cancelTask } from './lib/task-graph.mjs'
@@ -354,18 +354,8 @@ function checkpointStoreFor() {
   } catch { return null }
 }
 const toolStarts = new WeakMap()
-export function isReviewerExec(exec) {
-  try {
-    const a = exec && typeof exec.agent === 'object' ? exec.agent : {}
-    const sess = a.session && typeof a.session === 'object' ? a.session : {}
-    const h = sess.header && typeof sess.header === 'object' ? sess.header : {}
-    const presets = [a.preset, a.agentPreset, h.preset, h.agentPreset]
-      .filter((x) => typeof x === 'string')
-      .map((x) => x.trim().toLowerCase())
-    if (!presets.length) return false
-    return presets.some((p) => p === 'reviewer' || /(^|[-_])reviewer($|[-_])|^review[-_]|[-_]reviewer[-_]/.test(p))
-  } catch { return false }
-}
+// 兼容导出：实现放在 lib/tool-policy.mjs，index.js 不再重复维护同一逻辑
+export const isReviewerExec = isReviewerExecution
 
 function matchAny(list, hay) {
   if (!Array.isArray(list) || !list.length) return ''
