@@ -18,7 +18,7 @@ test('P2 一次性授权：目标抽取优先级', () => {
   assert.equal(onceAuthTarget({ args: {}, text: 'kubectl apply -f x' }), 'kubectl apply -f x')
 })
 
-test('P2 一次性授权：目标不匹配拒绝、匹配一次消耗、通配支持', () => {
+test('P2 一次性授权：目标不匹配拒绝、匹配一次消耗、通配/空目标不再放行', () => {
   const list = grantOnceAuth([], { kind: 'delete', target: '/tmp/x' })
   assert.equal(checkOnceAuth(list, { kind: 'delete', target: '/tmp/y' }).ok, false)
   const hit = checkOnceAuth(list, { kind: 'delete', target: '/tmp/x' })
@@ -27,6 +27,10 @@ test('P2 一次性授权：目标不匹配拒绝、匹配一次消耗、通配�
   assert.equal(checkOnceAuth(hit.rest, { kind: 'delete', target: '/tmp/x' }).ok, false)
   const any = grantOnceAuth([], { kind: 'publish', target: 'prod-main' })
   assert.equal(checkOnceAuth(any, { kind: 'publish', target: 'prod-main' }).ok, true)
+  // 复核 R1：'*' 与空目标不得匹配任意目标
+  assert.equal(checkOnceAuth([{ id: 'A1', kind: 'delete', target: '*' }], { kind: 'delete', target: '/tmp/x' }).ok, false)
+  assert.equal(checkOnceAuth([{ id: 'A2', kind: 'delete', target: '' }], { kind: 'delete', target: '/tmp/x' }).ok, false)
+  assert.equal(checkOnceAuth([{ id: 'A3', kind: 'delete', target: '/tmp/x' }], { kind: 'delete', target: '' }).ok, false)
   assert.throws(() => grantOnceAuth([], { kind: 'bogus', target: 'x' }), /无效/)
   assert.throws(() => grantOnceAuth([], { kind: 'delete', target: '  ' }), /绑定目标/)
 })

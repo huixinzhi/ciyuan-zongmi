@@ -238,7 +238,7 @@ const SKILL_TEXT = [
   '',
   '## 命令',
   '/zongmi（不带子命令 = 自检 + 状态总览）| status | brief <目标> | decide <文本> | veto <关键词>|<原因> | release <Vn|redline:id> | predict <文本> | orchestrate [任务] | review | close | memory <文本> | profile add <文本>|list | understand [原话] | tradeoff a|b|c | premortem [事] | reframe [事] | foresee [原话] | context [status|compact|search|recall|clear] | export | doctor | help',
-  '权限：/zongmi authority | grant [exec|operate] | revoke [exec|operate]（默认已全授执行权与操作权）',
+  '权限：/zongmi authority | grant [exec|operate] | revoke [exec|operate] | authorize <kind> <target>（默认按 tiered 分级授权）',
   '（没有 off：总秘不可关闭，只能在设置→插件里禁用 ciyuan-zongmi 本体。）',
 ].join('\n')
 
@@ -987,7 +987,7 @@ export function apply(ctx, config) {
           // 统一权限引擎：所有登记工具按注册表判权；未登记工具默认拒绝；撤权覆盖所有登记工具
           const auth = authOf(s, cfg)
           const reviewerExec = isReviewerExec(exec)
-          let policyResult = evaluateTool({ name: exec.name, auth, bootstrapped: true, mainKnown: true })
+          let policyResult = evaluateTool({ name: exec.name, auth, authority: cfg?.authority, bootstrapped: true, mainKnown: true })
           if (policyResult.allow && reviewerExec) {
             const cats = policyResult.categories || []
             if (cats.some((c) => c !== 'read')) policyResult = { allow: false, code: 'reviewer-readonly', reason: `【总秘·工具权限】复核角色只读，不能调用需要权限的工具「${exec.name}」。` }
@@ -3414,7 +3414,7 @@ export function apply(ctx, config) {
     }))
     cmdCtx.effect(() => cmdCtx.commands.register({
       name: 'zongmi',
-      description: '总秘：status | brief | decide <文本> | veto <关键词>|<原因> | release <id> | predict <文本> | orchestrate [任务] | review | close | memory <文本> | profile | understand | tradeoff | premortem | reframe | export | authority | grant | revoke | doctor | help',
+      description: '总秘：status | brief | decide <文本> | veto <关键词>|<原因> | release <id> | predict <文本> | orchestrate [任务] | review | close | memory <文本> | profile | understand | tradeoff | premortem | reframe | export | authority | grant | revoke | authorize <kind> <target> | doctor | help',
       input: { hint: '（默认自检）| status | decide <文本> | veto <关键词>|<原因> | release <id> | help' },
       handler: async (invocation, extra) => {
         try {
