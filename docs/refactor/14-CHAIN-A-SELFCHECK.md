@@ -23,7 +23,7 @@
    - `_persistFailed` 字段随 saveState 快照落盘（状态文件多一个布尔字段，测试断言未依赖其缺失）。
 
 3. 怎么证明没改坏？
-   - 全量：`node --test test/*.test.mjs` → tests 370 / pass 367 / skipped 3 / fail 0，exit=0（/tmp/zmi-fulltest2.log）。
+   - 全量：`node --test test/*.test.mjs` → tests 370 / pass 367 / skipped 3 / fail 0，exit=0（/tmp/zmi-fulltest3.log）。
    - 边界：`node --test test/p2-boundary.test.mjs` → 6/6 pass（含只读存储目录、SIGKILL、空 / 超长输入、只读 store 下非 GATED、device 类与连续第二次调用被拒）。
    - `node scripts/verify-static.mjs` → STATIC: 14 pass / 0 fail。
    - `node scripts/lint.mjs` → LINT: 143 files syntax-checked, 57 core files rule-checked, 0 fail。
@@ -34,7 +34,7 @@
 
 - `git diff --stat 7aa178b..HEAD` 尾部：131 files changed, 15396 insertions(+), 4374 deletions(-)。
 - 提交清单（7aa178b..989fbdf）与工作区未提交清单见 logs/r1-chain-a-raw.txt。
-- 上述改动已随提交 ffdfaaf、bc1e394、17efd98 入库（工作区干净）。
+- 上述改动已随提交 ffdfaaf、bc1e394、17efd98、7b77a41、0b4a32b 入库（工作区干净）。
 
 ## 结论
 
