@@ -54,3 +54,23 @@ test('子代理采集的证据可在主会话验收（同会话族），不误�
   const r = await h.callTool('zongmi_task', { action: 'review', id: 'T1', verdict: 'accept', evidenceId: rec.id }, 'main-e')
   assert.match(r, /验收通过/)
 })
+
+test('验收提示只列本会话族可挂的 evidenceId，不列别的会话', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zongmi-progress-ev-'))
+  const h = boot(dir)
+  await h.callTool('zongmi_brief', { goal: '提示过滤' }, 'main-e')
+  const onResult = onResultHandler(h)
+  onResult({ name: 'bash', arguments: { command: 'echo ok' }, agent: { session: { id: 'main-e' } } }, { content: [{ type: 'text', text: 'ok' }], isError: false })
+  const evFile = join(dir, 'ciyuan-zongmi', 'evidence', 'evidence.jsonl')
+  const mainRec = JSON.parse(readFileSync(evFile, 'utf8').trim().split('\n').pop())
+  for (let i = 0; i < 3; i++) {
+    onResult({ name: 'bash', arguments: { command: 'echo x' + i }, agent: { session: { id: 'other-e' } } }, { content: [{ type: 'text', text: 'x' + i }], isError: false })
+  }
+  let err = ''
+  try { await h.callTool('zongmi_task', { action: 'review', id: 'T1', verdict: 'accept' }, 'main-e') } catch (e) { err = String(e.message) }
+  assert.match(err, /可挂证据/, '报错应列出本会话族可挂的 evidenceId')
+  const m = /可挂证据：([^（；]+)/.exec(err)
+  assert.ok(m, '提示里应有 evidenceId 列表')
+  const ids = m[1].split('、').map((x) => x.replace(/\(.*$/, '').trim())
+  assert.deepEqual(ids, [mainRec.id], '只应列本会话的记录，不列别的会话')
+})
