@@ -1,0 +1,2 @@
+dsh inspector: devtools://devtools/bundled/devtools_app.html?ws=127.0.0.1:9231/devtools/page/f4e47311-8ec0-44b2-b90d-19473efc0332&panel=elements&noJavaScriptCompletion=true
+dsh web: http://127.0.0.1:46173/?token=***

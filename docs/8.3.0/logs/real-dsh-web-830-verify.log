@@ -1,0 +1,11 @@
+date=2027-01-02T07:48:42.015Z
+dsh=0.3.0-rc.2
+node=v24.22.3
+url=http://127.0.0.1:35295/?token=***
+http_status=401
+body_bytes=12921
+raw_log<<EOF
+dsh inspector: devtools://devtools/bundled/devtools_app.html?ws=127.0.0.1:9231/devtools/page/69fb4d5c-8698-4c6c-b3f4-d7866fcde341&panel=elements&noJavaScriptCompletion=true
+dsh web: http://127.0.0.1:35295/?token=***
+
+EOF

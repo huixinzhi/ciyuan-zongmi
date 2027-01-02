@@ -32,3 +32,10 @@ P0 安全测试全部通过；R2 整改后复测：`315 tests / 312 pass / 3 ski
 - `test/p2-boundary.test.mjs`（新）：无 dshGo 桥回退本地文件存储并完成真实 `zongmi_brief` 开工流程；`DSH_HOME` 指向普通文件时目录不可创建不崩溃；空输入与 10 万字符超长输入扫描不抛且放行；危险命令在长文本中仍被拦截。
 - `test/tool-policy.test.mjs`：拒绝结果键集合断言更新为包含 `code`（并断言 `code === 'exec-revoked'`）。
 - 先失败后通过：新增用例在修复前实测为失败（`code` 为 undefined、删除命令识别为空），修复后 12 项专项测试全绿，全量 315/312/3/0。
+
+## 真实宿主加载验证（DSH web profile）
+
+- 环境：dsh 0.3.0-rc.2（Node v24.22.3）；profiles/web 备份旧 8.2.0-ciyuan.5 后装入 8.3.0（package.json / plugin-entry.json 版本均 8.3.0）。
+- `dsh --profile web --port 0 --no-open` 启动临时实例成功并打印本地 URL，无插件加载报错；Node fetch 根路径返回 HTTP 401（需 token 认证），实例随后终止。
+- 日志：`docs/8.3.0/logs/real-dsh-web-830-verify.log`（token 已打码）；旧版备份：/tmp/backup-zongmi-8.3.0/profile-web-zongmi。
+- 未做：/总秘自检、/zongmi authorize、撤权后 web_search 被拒的交互冒烟；Maple Code 未测。

@@ -60,3 +60,4 @@
 - 新增入库：`plugin-entry.json`（此前被 .gitignore 忽略；含 version 8.3.0、publicConfig.mode/authority 与 schema）
 - 新增：`test/p2-boundary.test.mjs`
 - 文档与日志：`docs/8.3.0/01-SAFETY-AUDIT.md`、`04-TEST-REPORT.md`、`06-CHANGELOG.md`、`README.md`、`logs/verify-r2fix.log`、`03-FULL-DIFF.diff`（排除 `docs/8.3.0`）
+- 真实宿主验证：`docs/8.3.0/logs/real-dsh-web-830-verify.log`、`docs/8.3.0/logs/real-dsh-web-830.log`（token 已打码）
