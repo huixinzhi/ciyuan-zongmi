@@ -70,11 +70,10 @@ test('closeGate：fresh 且无未完成 → skipReverify；否则需要复验', 
   assert.match(closeGate(rejected).reason, /打回/)
 })
 
-test('efficiencyStats：暴露水印、重复计数与复核新鲜度', () => {
-  const s = S({ workSeq: 2, reviews: [passRec(2)], dupTool: 3 })
+test('efficiencyStats：暴露水印与复核新鲜度', () => {
+  const s = S({ workSeq: 2, reviews: [passRec(2)] })
   const st = efficiencyStats(s)
   assert.equal(st.workSeq, 2)
-  assert.equal(st.dupTool, 3)
   assert.equal(st.freshReview, true)
   assert.equal(latestReview(s).id, 'R1')
 })

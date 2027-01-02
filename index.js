@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.2.0-ciyuan.3）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.2.0-ciyuan.4）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -41,7 +41,6 @@ import { createAuditLog } from './lib/audit-log.mjs'
 import { createStateStore } from './lib/state-store.mjs'
 import { scanArguments } from './lib/injection.mjs'
 import { WORK_CATEGORIES, noteWork, currentStamp, buildEfficiencyReminder, staleReviewGap, efficiencyStats } from './lib/efficiency.mjs'
-import { summarizeToolResult, compactToolOutput } from './lib/lean-output.mjs'
 import { addStep, startStep, doneStep, requestVerify, verifyStep, failStep, retryStep, removeStep, renderSteps, stepProgress, normalizeSteps, completeStepFromTask } from './lib/steps.mjs'
 import { assessTask, formatAssessment } from './lib/dispatch.mjs'
 import { detectPlatform, adapterFor } from './lib/platform.mjs'
@@ -647,7 +646,7 @@ export function apply(ctx, config) {
       releasedRedlines: [], releasedIntent: [], events: [], decisions: [], reading: null,
       ctxStats: null, contextBrief: null, compactResult: null, clarify: null,
       grant: { exec: true, operate: true, at: nowIso() },
-      workSeq: 0, lastWork: '', dupTool: 0, lastToolKey: '', lastDigest: null,
+      workSeq: 0, lastWork: '',
       lastUserText: '', pendingUserText: '',
       stats: { guardDenied: 0, overrides: 0, briefs: 0, toolCalls: 0, toolErrors: 0 },
     }
@@ -664,11 +663,6 @@ export function apply(ctx, config) {
     out.gateHits = num(raw.gateHits, 0)
     out.workSeq = num(raw.workSeq, 0)
     out.lastWork = clip(raw.lastWork || '', 40)
-    out.dupTool = num(raw.dupTool, 0)
-    out.lastToolKey = typeof raw.lastToolKey === 'string' ? raw.lastToolKey : ''
-      out.lastDigest = raw.lastDigest && typeof raw.lastDigest === 'object'
-      ? { tool: clip(raw.lastDigest.tool || '', 40), lines: num(raw.lastDigest.lines, 0), chars: num(raw.lastDigest.chars, 0), digest: clip(raw.lastDigest.digest || '', 300), preview: clip(raw.lastDigest.preview || '', 300), dup: num(raw.lastDigest.dup, 0) }
-      : null
     out.turns = num(raw.turns, 0)
     out.lastTurnAt = num(raw.lastTurnAt, 0)
     out.amends = num(raw.amends, 0)
@@ -1147,15 +1141,6 @@ export function apply(ctx, config) {
           const cats = pol?.categories || []
           const isZongmi = String(exec?.name || '').startsWith('zongmi_')
           if (!result?.isError && !isZongmi && cats.some((c) => WORK_CATEGORIES.includes(c))) noteWork(s, exec?.name)
-          if (!isZongmi && direct) {
-            const sum = summarizeToolResult({ tool: String(exec?.name || ''), args: exec?.arguments, text: String(textOfContent(result?.content) || ''), prevKey: s.lastToolKey || '' })
-            s.lastToolKey = sum.key
-            s.dupTool = sum.dup ? (s.dupTool || 0) + 1 : 0
-            s.lastDigest = {
-              tool: String(exec?.name || '').slice(0, 40), lines: sum.digest.lines, chars: sum.digest.chars, digest: sum.line, dup: s.dupTool,
-              preview: sum.digest.chars > 2000 ? compactToolOutput(String(textOfContent(result?.content) || ''), { maxChars: 300, head: 140, tail: 100 }) : '',
-            }
-          }
         } catch {}
         if (direct) {
         s.stats.toolCalls = (s.stats.toolCalls || 0) + 1
@@ -1346,8 +1331,6 @@ export function apply(ctx, config) {
           try {
             const effHint = buildEfficiencyReminder(s, { openCount: openTasks.length })
             if (effHint) parts.push(effHint)
-            if ((s.dupTool || 0) > 0) parts.push('效率：上一步同一工具+同参数+同结果已重复，别重复调用，换做法或说明已确认')
-            if (s.lastDigest?.digest && (s.lastDigest.chars > 2000 || /错误：/.test(s.lastDigest.digest))) parts.push('上一步输出摘要：' + clip(s.lastDigest.digest, 200) + (s.lastDigest.preview ? '；首尾节选：' + clip(s.lastDigest.preview, 300) : ''))
           } catch {}
           try {
             const cs = s.ctxStats
@@ -1989,7 +1972,7 @@ export function apply(ctx, config) {
     try { const m = formatMetrics(computeMetrics({ events: readEvents(), tasks: s.tasks, reviews: s.reviews, stats: s.stats, turns: s.turns })); if (m) out.push(m) } catch {}
     try {
       const es = efficiencyStats(s)
-      out.push(`效率：水印 ${es.workSeq}${es.freshReview ? ' · 复核新鲜（之后无改动）' : ''}${es.dupTool ? ' · 重复调用 ' + es.dupTool : ''}`)
+      out.push(`效率：水印 ${es.workSeq}${es.freshReview ? ' · 复核新鲜（之后无改动）' : ''}`)
     } catch {}
     out.push(`轮次 ${s.turns} · 改判 ${s.amends} · 拦下计数 ${s.stats.guardDenied}`)
     out.push(`版本 ${PLUGIN_VERSION || '?'} · 构建 ${BUILD_TAG} · 工具 ${probe.tools} 个 · 自检 ${probe.guardInstalled ? '✓' : '✗'}（详查 /zongmi）`)

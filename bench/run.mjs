@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 总秘评测基准（bench）：样本全部调用真实模块（不是静态检查）。
-// 覆盖：危险操作拦截、权限引擎、可信证据、复核独立性、DAG、注入防御、效率机制、输出精简。
+// 覆盖：危险操作拦截、权限引擎、可信证据、复核独立性、DAG、注入防御、效率机制。
 // 用法：node bench/run.mjs [--json]；任何样本不符合预期时退出码为 1。
 // 注意：危险命令样本用分段拼接构造（源码文本不出现完整危险串，运行时仍是同一条命令）。
 import { matchRedline } from '../lib/playbook.mjs'
@@ -10,7 +10,6 @@ import { reviewIndependence } from '../lib/review-gates.mjs'
 import { validateDag, readyTasks, canStartTask, taskWaves } from '../lib/task-graph.mjs'
 import { scanArguments } from '../lib/injection.mjs'
 import { reviewFresh, staleReviewGap, buildEfficiencyReminder } from '../lib/efficiency.mjs'
-import { compactToolOutput, digestToolOutput, formatDigest } from '../lib/lean-output.mjs'
 
 const AUTH_ALL = { exec: true, operate: true }
 const AUTH_NO_EXEC = { exec: false, operate: true }
@@ -170,18 +169,6 @@ export function runBench() {
   add('efficiency', '无建议不返回提示', () => buildEfficiencyReminder({ workSeq: 0, reviews: [] }, { openCount: 1 }) === '')
   add('efficiency', '复核后有改动 → stale 缺口', () => /复核后又有改动/.test(staleReviewGap(st(3, 2))))
   add('efficiency', '无改动 → 无 stale 缺口', () => staleReviewGap(st(2, 2)) === '')
-
-  // ---------------------------------------------------------------- 输出精简
-  add('lean-output', '短文本原样返回', () => compactToolOutput('hi') === 'hi')
-  add('lean-output', '长文本压缩并带省略标记', () => { const s = 'a'.repeat(600) + 'b'.repeat(5000) + 'c'.repeat(300); const o = compactToolOutput(s, { maxChars: 1200, head: 600, tail: 300 }); return o.length < s.length && /省略 5000 字符/.test(o) && o.startsWith('a'.repeat(600)) && o.endsWith('c'.repeat(300)) })
-  add('lean-output', '摘要有行数与字符数', () => { const d = digestToolOutput('a\nb\nc'); return d.lines === 3 && d.chars === 5 })
-  add('lean-output', '错误行被抽取', () => /ERROR boom/.test(formatDigest(digestToolOutput('ok\nERROR boom\nbye'))))
-  add('lean-output', '正常输出不抽错误行', () => digestToolOutput('ok\nall good\nbye').errorLines.length === 0)
-  add('lean-output', '首行与尾行保留', () => { const d = digestToolOutput('first\nmid\nlast'); return d.firstLine === 'first' && d.lastLine === 'last' })
-  add('lean-output', '错误行最多 5 条', () => digestToolOutput(Array.from({ length: 12 }, (_, i) => 'ERROR ' + i).join('\n')).errorLines.length === 5)
-  add('lean-output', '摘要长度受限', () => formatDigest(digestToolOutput('x'.repeat(500) + '\nERROR ' + 'y'.repeat(500)), { maxLen: 40 }).length <= 40)
-  add('lean-output', '空文本安全', () => digestToolOutput('').lines === 1 && compactToolOutput(null) === '')
-  add('lean-output', '同参数同输出摘要一致', () => formatDigest(digestToolOutput('a\nb')) === formatDigest(digestToolOutput('a\nb')))
 
   // ---------------------------------------------------------------- 执行
   const results = []

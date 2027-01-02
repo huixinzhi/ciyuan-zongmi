@@ -131,7 +131,6 @@
 - metrics / memory-store：可观测聚合；记忆分类、有效期、纠错、项目隔离。
 - injection：提示词注入 / 路径穿越 / 命令注入扫描（接入 guard 的 exec 类工具参数）。
 - efficiency（学自 dsh-flash-presets）：工作水印 workSeq、复核 stamp；已独立复核且无改动 → 不重复校验；复核后有改动 → 提示复验；多项验证合并提醒。
-- lean-output（学自 dsh-ops）：工具输出有界摘要（首尾截断、错误行 ≤5）、同工具同参数同结果重复检测；tools/result 记录摘要，pre-step 按需提示。
-- bench/：154 条样本（security/tool-policy/evidence/review-independence/dag/injection/efficiency/lean-output），`node bench/run.mjs`。
+- bench/：144 条样本（security/tool-policy/evidence/review-independence/dag/injection/efficiency），`node bench/run.mjs`。
 
 已修复：`test/progress.test.mjs` 的「发送前草稿…」「三字指令…」两用例曾因面板进度条读到旧批次而 test.skip；根因是多个测试 host 共用 DSH_HOME 与同 sid，`loadSession` 在宿主无状态时回退读检查点造成跨用例污染；现每个 host 使用独立 DSH_HOME，两用例已迁到 `test/progress-batch.test.mjs` 并通过。测试基线 241 项 / 238 通过 / 3 跳过（3 真实 API）。

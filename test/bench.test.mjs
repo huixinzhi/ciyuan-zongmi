@@ -7,7 +7,7 @@ test('评测基准：≥100 条真实样本（经真实模块判定）全部通�
   assert.ok(summary.total >= 100, `样本数 ${summary.total} 应 ≥100`)
   assert.equal(summary.failed, 0, '失败样本：' + JSON.stringify(failed.slice(0, 8)))
   // 关键维度：危险操作拦截、权限、证据、复核、注入
-  for (const dim of ['security', 'tool-policy', 'evidence', 'review-independence', 'dag', 'injection', 'efficiency', 'lean-output']) {
+  for (const dim of ['security', 'tool-policy', 'evidence', 'review-independence', 'dag', 'injection', 'efficiency']) {
     assert.ok(summary.byDim[dim], `缺少维度 ${dim}`)
     assert.equal(summary.byDim[dim].failed, 0, `${dim} 有失败`)
   }

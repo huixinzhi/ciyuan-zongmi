@@ -119,7 +119,7 @@ test('主会话已登记时子代理 guard 映射回主会话：撤权后同样�
   assert.match(r.reason, /执行权已收回|执行权/)
 })
 
-test('子代理 exec 即使带主会话 sessionId，也只归并 workSeq、不写主会话摘要', async () => {
+test('子代理 exec 即使带主会话 sessionId，也只归并 workSeq', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'zongmi-guard-sub2-'))
   process.env.DSH_HOME = dir
   const storage = makeStorage(join(dir, 'store.json'))
@@ -132,6 +132,5 @@ test('子代理 exec 即使带主会话 sessionId，也只归并 workSeq、不�
   await h.callTool('zongmi_status', {}, 'main-x')
   const st = storage.raw()['s_main-x__state']
   assert.ok(st, '主会话状态应已落盘')
-  assert.notEqual(st.lastDigest?.tool, 'bash', '子代理输出不应写主会话摘要')
   assert.equal(st.workSeq, 1, '子代理的非只读结果应归并主会话 workSeq')
 })
