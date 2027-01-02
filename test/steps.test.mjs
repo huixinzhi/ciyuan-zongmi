@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   addStep, startStep, doneStep, requestVerify, verifyStep, failStep, retryStep, removeStep,
-  renderSteps, stepProgress, normalizeSteps, validateSteps, checkpointSteps, restoreSteps, sortSteps, findStep,
+  renderSteps, stepProgress, normalizeSteps, validateSteps, checkpointSteps, restoreSteps, sortSteps, findStep, completeStepFromTask,
 } from '../lib/steps.mjs'
 
 test('树形步骤：顶层与子步骤编号 1 / 1.1 / 1.2 动态扩展', () => {
@@ -121,4 +121,22 @@ test('normalize / validate / checkpoint 恢复', () => {
   const restored = restoreSteps(cp)
   assert.deepEqual(restored.map((s) => s.id), ['1', '1.1'])
   assert.equal(validateSteps(restored).length, 0)
+})
+
+test('任务验收联动步骤：自动开始、送验、凭证据通过；父步骤等子步骤完成', () => {
+  let steps = addStep([], { title: '第一步' }).steps
+  steps = addStep(steps, { title: '子任务', parent: '1' }).steps
+  const blocked = completeStepFromTask(steps, '1', { evidence: 'x' })
+  assert.equal(blocked.ok, false)
+  assert.match(blocked.reason, /子步骤未完成/)
+  const r = completeStepFromTask(steps, '1.1', { evidence: 'node --test 通过' })
+  assert.equal(r.ok, true)
+  assert.equal(findStep(r.steps, '1.1').status, 'done')
+  assert.equal(findStep(r.steps, '1').status, 'doing')
+  const parent = completeStepFromTask(r.steps, '1', { evidence: 'x' })
+  assert.equal(parent.ok, true)
+  assert.equal(findStep(parent.steps, '1').status, 'done')
+  const missing = completeStepFromTask(r.steps, '9')
+  assert.equal(missing.ok, false)
+  assert.match(missing.reason, /不存在/)
 })

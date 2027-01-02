@@ -42,7 +42,7 @@ import { createStateStore } from './lib/state-store.mjs'
 import { scanArguments } from './lib/injection.mjs'
 import { WORK_CATEGORIES, noteWork, currentStamp, buildEfficiencyReminder, staleReviewGap, efficiencyStats } from './lib/efficiency.mjs'
 import { summarizeToolResult, compactToolOutput } from './lib/lean-output.mjs'
-import { addStep, startStep, doneStep, requestVerify, verifyStep, failStep, retryStep, removeStep, renderSteps, stepProgress, normalizeSteps } from './lib/steps.mjs'
+import { addStep, startStep, doneStep, requestVerify, verifyStep, failStep, retryStep, removeStep, renderSteps, stepProgress, normalizeSteps, completeStepFromTask } from './lib/steps.mjs'
 import { assessTask, formatAssessment } from './lib/dispatch.mjs'
 import { detectPlatform, adapterFor } from './lib/platform.mjs'
 
@@ -690,7 +690,7 @@ export function apply(ctx, config) {
         id: t.id, title: clip(t.title, LIMITS.title), detail: clip(t.detail || '', LIMITS.detail),
         placeholder: t.placeholder === true,
         assignee: clip(t.assignee || '', LIMITS.assignee), state: STATES.includes(t.state) ? t.state : 'todo',
-        note: clip(t.note || '', LIMITS.note), evidence: clip(t.evidence || '', 300), createdAt: t.createdAt || nowIso(), updatedAt: t.updatedAt || nowIso(),
+        note: clip(t.note || '', LIMITS.note), evidence: clip(t.evidence || '', 300), stepId: clip(t.stepId || '', 20), createdAt: t.createdAt || nowIso(), updatedAt: t.updatedAt || nowIso(),
         phase: clip(t.phase || '', 20), dependsOn: Array.isArray(t.dependsOn) ? t.dependsOn.slice(0, 8).map(String) : [], acceptance: clip(t.acceptance || '', 120), input: clip(t.input || '', 120), output: clip(t.output || '', 120),
       }
     }).filter(Boolean).slice(-MAX_TASKS)
@@ -1812,7 +1812,7 @@ export function apply(ctx, config) {
     return `执行权${e} 操作权${o}${tail}`
   }
 
-  function addTask(s, { title, detail, assignee, evidence, phase, dependsOn, acceptance, output }) {
+  function addTask(s, { title, detail, assignee, evidence, phase, dependsOn, acceptance, output, stepId }) {
     const tTitle = clip(title, LIMITS.title)
     if (!tTitle) throw new Error('任务 title 不能为空')
     // 自动登记、显式开工、直接加任务都从这里开始新批次，历史仍可查询。
@@ -1828,12 +1828,28 @@ export function apply(ctx, config) {
     const task = {
       id: 'T' + s.nextTask++, title: tTitle, detail: clip(detail, LIMITS.detail),
       assignee: clip(assignee, LIMITS.assignee), state: 'todo', note: '', evidence: clip(evidence, 300),
-      phase: clip(phase || '', 20), dependsOn: Array.isArray(dependsOn) ? [...new Set(dependsOn.map(String))].slice(0, 8) : [], acceptance: clip(acceptance || '', 120), output: clip(output || '', 120),
+      phase: clip(phase || '', 20), dependsOn: Array.isArray(dependsOn) ? [...new Set(dependsOn.map(String))].slice(0, 8) : [], acceptance: clip(acceptance || '', 120), output: clip(output || '', 120), stepId: clip(stepId || '', 20),
       createdAt: nowIso(), updatedAt: nowIso(),
     }
     s.tasks.push(task)
     pushEvent(s, 'task', `新增任务 ${task.id}：${clip(task.title, 40)}`)
     return task
+  }
+  function applyStepLinkOnDone(s, t, evText = '') {
+    if (!t?.stepId) return ''
+    const evidence = clip(evText || t.evidence || (t.evidenceId ? 'evidence:' + t.evidenceId : '') || '任务验收通过', 400)
+    const r = completeStepFromTask(s.steps || [], t.stepId, { evidence, note: '任务验收通过' })
+    s.steps = r.steps
+    return r.ok ? `；步骤 ${t.stepId} 已联动完成` : `；步骤 ${t.stepId} 未联动：${r.reason}`
+  }
+  function applyStepLinkOnReject(s, t, note = '') {
+    if (!t?.stepId) return ''
+    const st = (s.steps || []).find((x) => x.id === t.stepId)
+    if (!st || (st.status !== 'doing' && st.status !== 'verify')) return ''
+    try {
+      s.steps = failStep(s.steps, st.id, { note: '任务验收打回' + (note ? '：' + note : '') }).steps
+      return `；步骤 ${t.stepId} 已标失败（可 retry）`
+    } catch { return '' }
   }
   function findTask(s, id) {
     const key = String(id ?? '').trim().toUpperCase()
@@ -2260,7 +2276,7 @@ export function apply(ctx, config) {
   // ---------------------------------------------------------------- 工具 5：zongmi_task
   registerTool({
       name: 'zongmi_task',
-      description: '总秘任务：action=add（title/detail/assignee/phase/output/acceptance/dependsOn）| update（id/state/note/assignee/title/detail/phase/output/acceptance/dependsOn）| list（state 可选）| review（id + verdict=accept|reject + note）。验收只凭实际产物。',
+      description: '总秘任务：action=add（title/detail/assignee/phase/output/acceptance/dependsOn/stepId）| update（id/state/note/assignee/title/detail/phase/output/acceptance/dependsOn/stepId）| list（state 可选）| review（id + verdict=accept|reject + note）。验收只凭实际产物。任务带 stepId 时：验收通过自动联动步骤完成，打回把步骤标失败可 retry。',
       parameters: {
         type: 'object',
         properties: {
@@ -2277,6 +2293,7 @@ export function apply(ctx, config) {
           phase: { type: 'string', description: '阶段（可选，如 理解/执行/验证/交付）' },
           dependsOn: { type: 'array', items: { type: 'string' }, description: '依赖的任务编号（可选）' },
           acceptance: { type: 'string', description: '验收标准（可选，≤120 字）' },
+          stepId: { type: 'string', description: '关联步骤编号（可选，如 "1.1"）：任务验收通过时自动把该步骤标为已完成，打回时标失败' },
           output: { type: 'string', description: '交付物（可选，≤120 字）' },
           verdict: { type: 'string', enum: ['accept', 'reject'], description: 'review 用：accept 通过 / reject 打回' },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
@@ -2290,7 +2307,7 @@ export function apply(ctx, config) {
         if (!s) throw new Error('当前没有会话 ID，无法操作任务')
         const action = ['add', 'update', 'list', 'review'].includes(args?.action) ? args.action : 'list'
         if (action === 'add') {
-          const t = addTask(s, { title: args?.title, detail: args?.detail, assignee: args?.assignee, evidence: args?.evidence, phase: args?.phase, dependsOn: args?.dependsOn, acceptance: args?.acceptance, output: args?.output })
+          const t = addTask(s, { title: args?.title, detail: args?.detail, assignee: args?.assignee, evidence: args?.evidence, phase: args?.phase, dependsOn: args?.dependsOn, acceptance: args?.acceptance, output: args?.output, stepId: args?.stepId })
           const vg = validateDag(s.tasks)
           if (vg.cycles.length || vg.selfDeps.length || vg.unknownDeps.length) {
             s.tasks = s.tasks.filter((x) => x.id !== t.id)
@@ -2349,11 +2366,13 @@ export function apply(ctx, config) {
           }
           if (args?.acceptance !== undefined) t.acceptance = clip(args.acceptance, 120)
           if (args?.output !== undefined) t.output = clip(args.output, 120)
+          if (args?.stepId !== undefined) t.stepId = clip(args.stepId, 20)
           t.placeholder = false
           t.updatedAt = nowIso()
           if (args?.state !== undefined) pushEvent(s, 'task', `${t.id} → ${STATE_LABEL[t.state]}`)
+          const stepLink = t.state === 'done' ? applyStepLinkOnDone(s, t) : ''
           saveState(sid)
-          return `【总秘·任务已更新】${t.id} ${STATE_LABEL[t.state]} ${t.title}${t.note ? ' · ' + t.note : ''}${t.evidence ? ' · 证据：' + t.evidence : ''}`
+          return `【总秘·任务已更新】${t.id} ${STATE_LABEL[t.state]} ${t.title}${t.note ? ' · ' + t.note : ''}${t.evidence ? ' · 证据：' + t.evidence : ''}${stepLink}`
         }
         if (action === 'review') {
           const t = findTask(s, args?.id)
@@ -2375,9 +2394,12 @@ export function apply(ctx, config) {
           }
           t.updatedAt = nowIso()
           pushEvent(s, 'review', `验收${verdict === 'accept' ? '通过' : '打回'} ${t.id}`)
+          const stepLink = verdict === 'accept'
+            ? applyStepLinkOnDone(s, t, t.evidence || (t.evidenceId ? 'evidence:' + t.evidenceId : ''))
+            : applyStepLinkOnReject(s, t, note)
           saveState(sid)
           const open = s.tasks.filter((x) => x.state !== 'done').length
-          return `【总秘·验收${verdict === 'accept' ? '通过' : '打回'}】${t.id} ${t.title}${note ? ' · ' + note : ''}${t.evidence ? ' · 证据：' + t.evidence : ''}；剩余没做完 ${open} 件。${open === 0 ? '可 zongmi_close 结项。' : ''}`
+          return `【总秘·验收${verdict === 'accept' ? '通过' : '打回'}】${t.id} ${t.title}${note ? ' · ' + note : ''}${t.evidence ? ' · 证据：' + t.evidence : ''}${stepLink}；剩余没做完 ${open} 件。${open === 0 ? '可 zongmi_close 结项。' : ''}`
         }
         const limit = Number.isInteger(args?.limit) ? Math.min(Math.max(args.limit, 1), 50) : 20
         let tasks = s.tasks

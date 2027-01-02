@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
 import { makeStorage, makeHost } from '../scripts/mock-host.mjs'
+import { makeEvidence } from './evidence-helper.mjs'
 
 const CASES = [
   ['dsh-go', 'DSH-Go 手机 App', true],
@@ -84,4 +85,26 @@ test('pre-step 注入步骤进度，结项把未完成步骤列为缺口', async
   assert.match(text, /步骤进度：0\/1 完成/)
   const close = await h.callTool('zongmi_close', {}, sid)
   assert.match(close, /步骤没完成/)
+}))
+
+test('zongmi_task 验收通过/打回联动步骤状态', async () => withEnv(async () => {
+  const sid = 'plat-link'
+  const h = bootPlatform('dsh-go', sid)
+  await h.callTool('zongmi_steps', { action: 'add', title: '理解任务' }, sid)
+  await h.callTool('zongmi_steps', { action: 'add', title: '分析需求', parent: '1' }, sid)
+  const add = await h.callTool('zongmi_task', { action: 'add', title: '分析需求任务', stepId: '1.1' }, sid)
+  const id = /T\d+/.exec(add)[0]
+  await h.callTool('zongmi_steps', { action: 'start', id: '1.1' }, sid)
+  const ok = await h.callTool('zongmi_task', { action: 'review', id, verdict: 'accept', evidence: makeEvidence() }, sid)
+  assert.match(ok, /步骤 1\.1 已联动完成/)
+  const list = await h.callTool('zongmi_steps', { action: 'list' }, sid)
+  assert.match(list, /\[1\.1\] 分析需求（已完成）/)
+  await h.callTool('zongmi_steps', { action: 'add', title: '第二步' }, sid)
+  const add2 = await h.callTool('zongmi_task', { action: 'add', title: '第二步任务', stepId: '2' }, sid)
+  const id2 = /T\d+/.exec(add2)[0]
+  await h.callTool('zongmi_steps', { action: 'start', id: '2' }, sid)
+  const rej = await h.callTool('zongmi_task', { action: 'review', id: id2, verdict: 'reject', note: '缺测试' }, sid)
+  assert.match(rej, /步骤 2 已标失败/)
+  const list2 = await h.callTool('zongmi_steps', { action: 'list' }, sid)
+  assert.match(list2, /\[2\] 第二步（失败）/)
 }))
