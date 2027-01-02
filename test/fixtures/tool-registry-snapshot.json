@@ -1,0 +1,1014 @@
+{
+  "tools": [
+    {
+      "name": "zongmi",
+      "description": "总秘自检：检查 guard / pre-step / before-send / 面板 / 胶囊 / 技能 / 存储 / 配置，返回诊断文本。",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "timeoutMs": 20000
+    },
+    {
+      "name": "zongmi_agents",
+      "description": "总秘·agents 派遣：action=list 看 AgentTeams 可用情况与已学能力；action=plan 按当前任务生成 agent_teams_create(approval=\"required\") 可执行派遣单（内置纪律：简单/少量任务不建议派，任务≥3件、复杂或用户明确要求并行才派，避免白耗 tokens）；action=learn 把 agent 产出/做法写进总秘记忆（text 必填）。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "plan",
+              "learn"
+            ],
+            "description": "默认：有 text 用 learn，有 tasks 用 plan，否则 list"
+          },
+          "goal": {
+            "type": "string",
+            "description": "plan 用：任务目标（可省，用当前方案/用户原话）"
+          },
+          "tasks": {
+            "type": "array",
+            "description": "plan 用：任务数组（字符串或 {title,detail,assignee,input,output,acceptance,files,dependsOn}；缺省用当前未完成任务）",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "input": {
+                      "type": "string"
+                    },
+                    "output": {
+                      "type": "string"
+                    },
+                    "acceptance": {
+                      "type": "string"
+                    },
+                    "files": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "dependsOn": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "title"
+                  ]
+                }
+              ]
+            }
+          },
+          "name": {
+            "type": "string",
+            "description": "plan 用：团队名（可省）"
+          },
+          "description": {
+            "type": "string",
+            "description": "plan 用：团队目的（可省）"
+          },
+          "complex": {
+            "type": "boolean",
+            "description": "plan 用：任务复杂但件数少时也可强制派"
+          },
+          "text": {
+            "type": "string",
+            "description": "learn 用：agent 产出/做法摘要"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 12000
+    },
+    {
+      "name": "zongmi_brief",
+      "description": "总秘开工单：goal 可省（缺省用用户最近一条消息；手动传更能保证准确）；其余 intent/decision/options/tasks/acceptance/forbidden/plugins 可省，总秘自动补全。返回：我理解你要的 / 我的判断 / 拍板 / 做法 / 第一步 / 做完的标准 / 可能踩的坑 / 延伸。调用即登记开工、解除门禁。每轮开工先调它。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "用户目标/原话（可省：缺省用你最近一条消息，≤400 字）"
+          },
+          "intent": {
+            "type": "string",
+            "description": "我的判断：真正要什么、哪里没说透（≤300 字）"
+          },
+          "decision": {
+            "type": "string",
+            "description": "拍板（一句话；不传自动给）"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "方案取舍（推荐放第一，≤6 条）"
+          },
+          "tasks": {
+            "type": "array",
+            "description": "任务（字符串或 {title,detail,assignee,phase,dependsOn,acceptance,output}，≤12 条；不传自动建一条）",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "assignee": {
+                      "type": "string"
+                    },
+                    "phase": {
+                      "type": "string"
+                    },
+                    "dependsOn": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "acceptance": {
+                      "type": "string"
+                    },
+                    "output": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title"
+                  ]
+                }
+              ]
+            }
+          },
+          "acceptance": {
+            "type": "string",
+            "description": "做完的标准（≤200 字）"
+          },
+          "forbidden": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "不许碰的关键词（生效后 guard 会拦命中调用）"
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "要衔接的插件/工具/技能名（可选）"
+          },
+          "vetoes": {
+            "type": "array",
+            "description": "随单生效的一票否决（可选）",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tool": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "match": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "soft",
+                    "hard"
+                  ]
+                }
+              },
+              "required": [
+                "reason"
+              ]
+            }
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "executor",
+              "advisor"
+            ],
+            "description": "advisor=只给顾问建议，不建任务不改方案（默认 executor）"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 25000
+    },
+    {
+      "name": "zongmi_clarify",
+      "description": "总秘·需求确认（内嵌提问引导）：action=ask 生成目标/交付物/范围/验收/注意等关键问题（带推断选项）与任务说明草稿；action=answer 写入用户回答并确认任务说明；action=show 查看；action=skip 跳过。确认后 zongmi_brief 自动采用这份任务说明。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "answer",
+              "show",
+              "skip"
+            ],
+            "description": "默认 ask"
+          },
+          "raw": {
+            "type": "string",
+            "description": "ask 用：用户原话（缺省用最近一条用户消息）"
+          },
+          "answers": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "answer 用：按问题 id 的回答，如 {goal:\"full\", acceptance:\"test\"}，也可传 free 文本"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 10000
+    },
+    {
+      "name": "zongmi_close",
+      "description": "总秘结项：汇总做完多少、复核结论、拦下的操作，判断能不能交付。交付给用户前调用。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "description": "结项备注（可选）"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 20000
+    },
+    {
+      "name": "zongmi_context",
+      "description": "总秘·上下文管理：status 看当前上下文占用（消息数/估算 tokens/已存摘要）；compact 把当前上下文要点压缩成摘要存入本会话状态（brief 可传模型整理的要点，缺省自动从方案/任务/预测/记忆生成）；search 在摘要、记忆、任务、预测、事件里按关键词检索；recall 读回已存摘要；clear 清空摘要。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "status",
+              "compact",
+              "search",
+              "recall",
+              "clear",
+              "stage",
+              "stages"
+            ],
+            "description": "默认 status；stage 生成阶段摘要，stages 读最近阶段摘要"
+          },
+          "brief": {
+            "type": "string",
+            "description": "compact 用：要保存的要点摘要（≤450 字）；缺省自动生成"
+          },
+          "query": {
+            "type": "string",
+            "description": "search 用：关键词"
+          },
+          "limit": {
+            "type": "number",
+            "description": "search 用：最多几条（默认 8，最多 20）"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 15000
+    },
+    {
+      "name": "zongmi_decide",
+      "description": "总秘改判：写入新的生效方案（可带 reason 与 forbidden 不许碰的关键词）。要偏离当前方案前先调用留痕。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "description": "新的生效方案（必填）"
+          },
+          "reason": {
+            "type": "string",
+            "description": "为什么改（新证据/新情况）"
+          },
+          "forbidden": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "不许碰的关键词（不传则保留原来的）"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "additionalProperties": false
+      },
+      "timeoutMs": 20000
+    },
+    {
+      "name": "zongmi_export",
+      "description": "总秘·跨软件导出：返回可粘贴到任意 Agent 软件（Claude Code / Cursor / Codex / Gemini CLI / Cline / Windsurf 等）的通用总秘提示词；target 可选，给出该软件该放哪个文件。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "目标软件（可选）"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "prompt",
+              "soul"
+            ],
+            "description": "prompt（默认）：跨软件提示词；soul：zongmi-soul 收敛包"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "export",
+              "import"
+            ],
+            "description": "soul 用：export（默认）| import"
+          },
+          "payload": {
+            "type": "string",
+            "description": "soul import 用：收敛包 JSON 文本"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 12000
+    },
+    {
+      "name": "zongmi_foresee",
+      "description": "总秘·用户下一步推演：根据用户原话、当前方案与会话上下文，推演用户接下来最可能做的行为/操作、原因、苗头信号和可以提前做的准备。只是推测不是事实；adopt=true 可把前几条落成预测。text 缺省用用户最近原话。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "用户原话/要推演的文本（可省：缺省用用户最近原话+当前方案）"
+          },
+          "count": {
+            "type": "number",
+            "description": "条数（默认 3，2-5）"
+          },
+          "adopt": {
+            "type": "boolean",
+            "description": "把前几条落成预测（默认 false）"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 15000
+    },
+    {
+      "name": "zongmi_memory",
+      "description": "总秘会话记忆（devlog）：action=add（text 必填，tags/kind/ttlDays 可选）| list | correct（id + text，保留旧条目并标记纠正）。记关键决定、踩坑与结论，下次开工参考。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "add",
+              "list",
+              "correct"
+            ],
+            "description": "默认 add"
+          },
+          "text": {
+            "type": "string",
+            "description": "记忆内容（add/correct 必填）"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "标签（可选）"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "pref",
+              "project",
+              "task",
+              "decision"
+            ],
+            "description": "分类（可选，默认 note）"
+          },
+          "ttlDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "description": "有效期天数（可选；不填=不过期）"
+          },
+          "id": {
+            "type": "string",
+            "description": "correct 用：要纠正的记忆编号 M1"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 15000
+    },
+    {
+      "name": "zongmi_orchestrate",
+      "description": "总秘插件调度：按任务关键词匹配已装插件与入口，给调度单（推荐插件、入口、顺序、冲突提醒）。不确定用什么时调用。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "description": "任务描述（不传用当前方案与用户原话）"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 15000
+    },
+    {
+      "name": "zongmi_predict",
+      "description": "总秘预测：action=add（text 必填，trigger/countermeasure/type=risk|chance）| hit（id 命中）| miss（id 证伪）| list。过程中逐条验证，结项时看命中率。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "add",
+              "hit",
+              "miss",
+              "list"
+            ],
+            "description": "默认 list"
+          },
+          "id": {
+            "type": "string",
+            "description": "预测编号 P1（hit/miss 必填）"
+          },
+          "text": {
+            "type": "string",
+            "description": "预测内容（add 必填）"
+          },
+          "trigger": {
+            "type": "string",
+            "description": "触发条件/何时验证"
+          },
+          "countermeasure": {
+            "type": "string",
+            "description": "对策"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "risk",
+              "chance"
+            ],
+            "description": "risk 风险（默认）| chance 机会"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 20000
+    },
+    {
+      "name": "zongmi_premortem",
+      "description": "总秘·事前验尸：动手前先假设「这事最后黄了」，倒推最可能的失败原因、早期信号与对策；adopt=true 把前几条落成预测（到点验证）。plan 不传用当前方案。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "string",
+            "description": "要做的事（不传用当前方案/目标）"
+          },
+          "adopt": {
+            "type": "boolean",
+            "description": "是否把失败原因落成预测（默认 false）"
+          },
+          "count": {
+            "type": "number",
+            "description": "条数（默认 5，最多 8）"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 15000
+    },
+    {
+      "name": "zongmi_profile",
+      "description": "总秘·用户偏好档案（跨会话）：action=add（text 必填，用户长期偏好：语气/格式/禁令/习惯）| list | remove（id）。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "add",
+              "list",
+              "remove"
+            ],
+            "description": "默认 list"
+          },
+          "text": {
+            "type": "string",
+            "description": "偏好内容（add 必填）"
+          },
+          "id": {
+            "type": "string",
+            "description": "偏好编号 U1（remove 必填）"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 15000
+    },
+    {
+      "name": "zongmi_reframe",
+      "description": "总秘·升维：把用户这句话往上问一层——真正要达成的目标、杠杆点、十倍版、先停掉什么、一句话结论。用户盯着「怎么做」时先校正「为什么做」。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "目标/用户原话（不传用当前方案）"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 12000
+    },
+    {
+      "name": "zongmi_review",
+      "description": "总秘独立复核。action=brief（默认）返回「复核任务单」：按单用 subagent（默认 team-reviewer）交独立第二模型复核；再用 action=record 记录 verdict=pass|conditional|reject + summary，可附 model / durationMs / items。重大交付前必须走；reject 要整改复验，不硬交付。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "record"
+            ],
+            "description": "brief 拿任务单（默认）| record 记录结论"
+          },
+          "focus": {
+            "type": "string",
+            "description": "brief 用：复核重点（可选）"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "conditional",
+              "reject"
+            ],
+            "description": "record 用（复核超时按 reject 记并在摘要注明超时）"
+          },
+          "summary": {
+            "type": "string",
+            "description": "record 用：结论摘要"
+          },
+          "reviewer": {
+            "type": "string",
+            "description": "record 用：复核者（默认 team-reviewer）"
+          },
+          "model": {
+            "type": "string",
+            "description": "record 用：复核模型（可选）"
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "record 用：复核耗时（毫秒，可选）"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "record 用：不通过的具体条目（可选）"
+          },
+          "briefId": {
+            "type": "string",
+            "description": "record 用：关联的复核任务单编号（brief 返回的 B#）"
+          },
+          "subject": {
+            "type": "string",
+            "description": "record 用：被复核对象（commit / 文件 / 任务编号）"
+          },
+          "materials": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "record 用：实际交给复核者的材料（路径 / 任务单 / 命令输出）"
+          },
+          "fixNote": {
+            "type": "string",
+            "description": "record 用：发现问题后的修复说明（可选）"
+          },
+          "executor": {
+            "type": "string",
+            "description": "record 用：执行者（被复核内容的作者，可选）"
+          },
+          "executorModel": {
+            "type": "string",
+            "description": "record 用：执行者模型（可选；与 model 相同则不认定为独立模型复核）"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 20000
+    },
+    {
+      "name": "zongmi_skill",
+      "description": "pstack 工程技能库（60 个技能，含 24 条原则，随总秘内置）：route=任务描述（先分类，只返回任务类型与建议技能名，不返回全文）；无参列技能索引；query 关键词搜索；name 取技能或 playbook 全文（如 poteto-mode、tdd、principle-laziness-protocol、poteto-mode/playbooks/bug-fix）。任务型开工前先 route 再按需读。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "route": {
+            "type": "string",
+            "description": "任务描述：先分类，返回任务类型与建议先读的技能名（不返回全文）"
+          },
+          "name": {
+            "type": "string",
+            "description": "技能名或子文件，如 poteto-mode / principle-laziness-protocol / poteto-mode/playbooks/bug-fix"
+          },
+          "query": {
+            "type": "string",
+            "description": "关键词搜索技能名与描述"
+          },
+          "max": {
+            "type": "integer",
+            "description": "返回最大字符数（name 读取时有效，默认 12000，上限 40000）"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 15000
+    },
+    {
+      "name": "zongmi_status",
+      "description": "总秘状态：定下的方案、任务进度、拦下的操作、最近复核。调用即登记本会话开工（解除总秘开工门禁）。",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "timeoutMs": 20000
+    },
+    {
+      "name": "zongmi_steps",
+      "description": "总秘·WBS 树形步骤：固定 12 个一级步骤（1..12；可拆分二级 1.1 与三级 1.1.1，最多三级；不拆分则作为工作包）+ 状态（todo 待执行 / doing 执行中 / done 已完成 / failed 失败 / verify 待验证）。action=list 列出进度（一级进度 x/12 + 步骤明细）；add 加步骤（title 必填，parent 可选；可带 description/deliverable/acceptance/dependsOn/decomposition）；start 开始；done 完成（子步骤须全完成）；submit 送验；verify 验收（pass=true 需 evidence）；fail 标失败；retry 重试；update 改内容字段（不改状态/编号）；remove 删除未完成叶子。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "add",
+              "start",
+              "done",
+              "submit",
+              "verify",
+              "fail",
+              "retry",
+              "update",
+              "remove"
+            ],
+            "description": "默认 list"
+          },
+          "title": {
+            "type": "string",
+            "description": "add/update 用：步骤标题"
+          },
+          "parent": {
+            "type": "string",
+            "description": "add 用：父步骤编号（如 \"1\"；省略为顶层）"
+          },
+          "id": {
+            "type": "string",
+            "description": "start/done/submit/verify/fail/retry/update/remove 用：步骤编号（如 \"1.1\"）"
+          },
+          "note": {
+            "type": "string",
+            "description": "可选：备注/失败原因"
+          },
+          "evidence": {
+            "type": "string",
+            "description": "verify 用：通过验收的证据（命令输出/文件路径/diff）；pass=true 时必填"
+          },
+          "pass": {
+            "type": "boolean",
+            "description": "verify 用：true 通过（默认）| false 打回"
+          },
+          "description": {
+            "type": "string",
+            "description": "add/update 用：具体工作内容"
+          },
+          "deliverable": {
+            "type": "string",
+            "description": "add/update 用：预期交付物"
+          },
+          "acceptance": {
+            "type": "string",
+            "description": "add/update 用：验收标准"
+          },
+          "dependsOn": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "add/update 用：前置依赖（步骤编号）"
+          },
+          "decomposition": {
+            "type": "string",
+            "enum": [
+              "",
+              "split",
+              "work-package"
+            ],
+            "description": "add/update 用：是否拆分（work-package=不拆分，作为工作包）"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 8000
+    },
+    {
+      "name": "zongmi_task",
+      "description": "总秘任务：action=add（title/detail/assignee/phase/output/acceptance/dependsOn/stepId）| update（id/state/note/assignee/title/detail/phase/output/acceptance/dependsOn/stepId）| list（state 可选）| review（id + verdict=accept|reject + note）。验收只凭实际产物。任务带 stepId 时：验收通过自动联动步骤完成，打回把步骤标失败可 retry。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "add",
+              "update",
+              "list",
+              "review"
+            ],
+            "description": "默认 list"
+          },
+          "id": {
+            "type": "string",
+            "description": "任务编号 T1（update/review 必填）"
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "assignee": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "doing",
+              "review",
+              "done",
+              "blocked"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string",
+            "description": "验收证据：可信证据引用 evidence:<id> 或 .json 路径（用 scripts/collect-evidence.mjs 采集）；纯文本不算数（≤300 字）"
+          },
+          "evidenceId": {
+            "type": "string",
+            "description": "可信证据编号（运行时 tools/result 自动采集的 E1、E2…；review accept 用）"
+          },
+          "cancel": {
+            "type": "boolean",
+            "description": "update 用：true 取消该任务（置 blocked 并标 cancelled）"
+          },
+          "phase": {
+            "type": "string",
+            "description": "阶段（可选，如 理解/执行/验证/交付）"
+          },
+          "dependsOn": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "依赖的任务编号（可选）"
+          },
+          "acceptance": {
+            "type": "string",
+            "description": "验收标准（可选，≤120 字）"
+          },
+          "stepId": {
+            "type": "string",
+            "description": "关联步骤编号（可选，如 \"1.1\"）：任务验收通过时自动把该步骤标为已完成，打回时标失败"
+          },
+          "output": {
+            "type": "string",
+            "description": "交付物（可选，≤120 字）"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "reject"
+            ],
+            "description": "review 用：accept 通过 / reject 打回"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 20000
+    },
+    {
+      "name": "zongmi_tradeoff",
+      "description": "总秘·权衡台：把几个方案按标准打分（默认：见效快/成本低/风险小/可回退/长期值，可自定义 criteria 与 weights），给推荐与「什么情况下该改选」。options 必填。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "候选方案（2-6 个）"
+          },
+          "criteria": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "评判标准（可选，默认五条）"
+          },
+          "weights": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "各标准权重（可选，默认 1）"
+          }
+        },
+        "required": [
+          "options"
+        ],
+        "additionalProperties": false
+      },
+      "timeoutMs": 15000
+    },
+    {
+      "name": "zongmi_understand",
+      "description": "总秘·读懂用户：判断用户这句话是否模糊，给出「我这样理解你的话」复述 + 没说清的点 + 2-3 个可能意思让用户一句话挑。text 不传用用户最近原话。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "用户原话（不传用最近一条用户消息）"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 10000
+    },
+    {
+      "name": "zongmi_veto",
+      "description": "总秘一票否决：action=add 登记否决（tool 工具名数组、match 参数关键词数组、reason、kind=soft|hard），host guard 会拦截命中调用；action=list；action=override 仅 soft 可凭 evidence 解除留痕；action=release 仅 soft。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "add",
+              "list",
+              "override",
+              "release"
+            ],
+            "description": "默认 add"
+          },
+          "reason": {
+            "type": "string",
+            "description": "否决原因（add 必填）"
+          },
+          "tool": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "限定工具名（空=所有非总秘工具；支持 tool* 或包含匹配）"
+          },
+          "match": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "参数关键词（子串或 /regex/flags；空=工具匹配就拦）"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "soft",
+              "hard"
+            ],
+            "description": "soft（默认，可 override）| hard（只能用户命令解除）"
+          },
+          "id": {
+            "type": "string",
+            "description": "否决编号 V1（override/release 必填）"
+          },
+          "evidence": {
+            "type": "string",
+            "description": "override 的新证据/理由"
+          },
+          "object": {
+            "type": "string",
+            "description": "意图否决：对象（方案 / 操作 / 风格）"
+          },
+          "constraint": {
+            "type": "string",
+            "description": "意图否决：约束（如 不要搞得复杂）"
+          },
+          "alternative": {
+            "type": "string",
+            "description": "意图否决：替代偏好（可选）"
+          }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 20000
+    }
+  ],
+  "commands": [
+    {
+      "name": "zongmi",
+      "description": "总秘：status | brief | decide <文本> | veto <关键词>|<原因> | release <id> | predict <文本> | orchestrate [任务] | review | close | memory <文本> | profile | understand | tradeoff | premortem | reframe | export | authority | grant | revoke | authorize <kind> <target> | doctor | help",
+      "input": {
+        "hint": "（默认自检）| status | decide <文本> | veto <关键词>|<原因> | release <id> | help"
+      }
+    },
+    {
+      "name": "总秘自检",
+      "description": "总秘自检：检查核心文件、语法/配置、工具注册并运行离线测试，输出问题清单与修复建议（只检查不改代码）",
+      "input": {
+        "hint": ""
+      }
+    }
+  ],
+  "guards": 1,
+  "events": [
+    "agent/created",
+    "agent/pre-step",
+    "session/event",
+    "tools/result"
+  ],
+  "sections": 2
+}
