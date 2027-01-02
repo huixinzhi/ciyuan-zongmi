@@ -32,6 +32,7 @@ import { routeTask, formatRoute } from './lib/skill-router.mjs'
 import { canTaskTransition, taskTemplateFor, unmetDependencies } from './lib/task-flow.mjs'
 import { buildStageSummary, reflectReport, decisionRecord } from './lib/reflect.mjs'
 import { guardErrorFallback, scanGuardDecision } from './lib/security.mjs'
+import { normalizeWorkMode, workModeProfile } from './lib/work-mode.mjs'
 import { evaluateTool, getPolicy } from './lib/tool-policy.mjs'
 import { verifyTaskEvidence, summarizeEvidence, collectEvidence, gateTaskAcceptance, createEvidenceStore, sha256, evidenceSigningKey } from './lib/evidence.mjs'
 import { createEventLog } from './lib/event-log.mjs'
@@ -55,8 +56,8 @@ const TURN_STEP_CAP = 12
 const SUBSTEP_CAP = 5
 const PANEL_ID = 'ciyuan-zongmi'
 const PACKAGES_DIR = '/root/.maple-plugins/packages'
-const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto', authority: 'full', warnTokens: 650000 }
-const CONFIG_KEYS = ['reviewEverySteps', 'reviewer', 'instructions', 'autoExtend', 'redline', 'autonomy', 'authority', 'warnTokens']
+const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto', authority: 'full', mode: 'standard', warnTokens: 650000 }
+const CONFIG_KEYS = ['reviewEverySteps', 'reviewer', 'instructions', 'autoExtend', 'redline', 'autonomy', 'authority', 'mode', 'warnTokens']
 
 // 不依赖 @deepseek-ai/schemastery：本地链接安装的插件解析不到宿主的 node_modules，
 // 顶层 import 会让整个插件加载失败。这里用标准 Schema 协议给 Cordis 校验配置。
@@ -267,14 +268,17 @@ function normCfg(raw) {
   const warnTokens = Number(v.warnTokens)
   const aut = ['auto', 'balanced', 'ask'].includes(String(v.autonomy || '')) ? String(v.autonomy) : DEFAULTS.autonomy
   const auth = ['full', 'ask'].includes(String(v.authority || '')) ? String(v.authority) : DEFAULTS.authority
+  const mode = normalizeWorkMode(v.mode)
+  const modeSteps = workModeProfile(mode).reviewEverySteps
   return {
-    reviewEverySteps: Number.isFinite(steps) && steps >= 1 && steps <= 50 ? Math.floor(steps) : DEFAULTS.reviewEverySteps,
+    reviewEverySteps: Number.isFinite(steps) && steps >= 1 && steps <= 50 ? Math.floor(steps) : modeSteps,
     reviewer: clip(v.reviewer, 40) || DEFAULTS.reviewer,
     instructions: clip(v.instructions, 4000),
     autoExtend: v.autoExtend === undefined ? DEFAULTS.autoExtend : v.autoExtend !== false,
     redline: v.redline === undefined ? DEFAULTS.redline : v.redline !== false,
     autonomy: aut,
     authority: auth,
+    mode,
     warnTokens: Number.isFinite(warnTokens) && warnTokens >= 1000 && warnTokens <= 2000000 ? Math.floor(warnTokens) : DEFAULTS.warnTokens,
   }
 }
@@ -3333,7 +3337,7 @@ export function apply(ctx, config) {
           `构建：${BUILD_TAG} · 实时任务 jobs ${jobsSvc || optional(ctx, 'jobs') ? '✓' : '待注入'} · 原生压缩 ${compactionSvc ? '✓' : '待注入'}`,
           `宿主：${getDshGo() ? 'dshGo 桥（Maple Code / DSH-Go）' : 'DSH / 其他（无 dshGo 桥）'} · 平台适配：${hostPlatform().label}（${hostPlatform().platform}）· 存储：${getDshGo()?.storage ? 'dshGo 存储' : (fileStoreOf() ? '本地文件 ' + fileStoreOf().dir : '不可用（仅内存）')}`,
           `缓存会话 ${cache.size} · 主会话 ${mainSessions.size} · 动态目录 ${extra.length} 个额外包 · 自动开工 ${probe.autoBoots} 次`,
-          `配置：复核每 ${cfg.reviewEverySteps} 轮 · 复核者 ${cfg.reviewer} · 自动延伸${cfg.autoExtend ? '开' : '关'} · 红线${cfg.redline ? '开' : '关'} · 决策权 ${cfg.autonomy} · 权限 ${cfg.authority} · 延伸提醒 ${fmtTokens(cfg.warnTokens)}`,
+          `配置：复核每 ${cfg.reviewEverySteps} 轮 · 复核者 ${cfg.reviewer} · 自动延伸${cfg.autoExtend ? '开' : '关'} · 红线${cfg.redline ? '开' : '关'} · 模式 ${cfg.mode} · 决策权 ${cfg.autonomy} · 权限 ${cfg.authority} · 延伸提醒 ${fmtTokens(cfg.warnTokens)}`,
         ]
         if (s) lines.push(`本会话：开工${s.bootstrapped ? '是' : '否'} · 任务 ${s.tasks.length} · 拦下 ${s.vetoes.filter((v) => v.status === 'active').length} · 预测 ${s.predictions.length} · 复核 ${s.reviews.length} · 存储≈${stateBytes(s)} 字节`)
         try { lines.push(`全局：偏好 ${profile.prefs.length} 条`) } catch {}
