@@ -36,7 +36,7 @@
 ## 验证
 
 ```bash
-npm test          # 129 项：126 通过 / 3 跳过（真实 API）/ 0 失败
+npm test          # 240 项：237 通过 / 3 跳过（真实 API）/ 0 失败
 npm run test:all  # 静态 14 项 + 离线测试
 npm run verify:pstack   # 20 项
 npm run verify:skills   # 13 项

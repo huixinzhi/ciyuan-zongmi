@@ -552,6 +552,35 @@ export function apply(ctx, config) {
     if (owner) { const a = ancestorMainSid(owner); if (a) return a }
     return ''
   }
+
+  // 本会话可挂证据：最近成功的自动采集记录（只用于错误提示，不自动放行）
+  function recentEvidenceIds(limit = 3) {
+    try {
+      const store = evidenceStoreFor()
+      if (!store || typeof store.list !== 'function') return []
+      const recs = store.list().filter((r) => r && r.kind === 'tool-result' && r.isError !== true && !(typeof r.exitCode === 'number' && r.exitCode !== 0))
+      return recs.slice(-limit).map((r) => `${r.id}(${String(r.tool || '?')})`)
+    } catch { return [] }
+  }
+  function evidenceHint() {
+    const xs = recentEvidenceIds()
+    return xs.length ? `；可挂证据：${xs.join('、')}（用 evidenceId 传它）` : '；本会话还没有成功执行记录：先跑将被验证的命令/工具，再把产生的 evidenceId 传进来'
+  }
+  // 验收门禁：保留可信证据标准；子代理（同会话族）采集的证据也认
+  function gateAcceptanceFor(evId, evText, sid) {
+    const store = evidenceStoreFor()
+    if (evId) {
+      const g = gateTaskAcceptance({ evidenceId: evId, evidence: evText, store, sessionId: sid })
+      if (g.ok || !store || !/会话不匹配/.test(g.reason || '')) return g
+      const rec = typeof store.get === 'function' ? store.get(evId) : null
+      const recSid = rec && rec.sessionId
+      if (recSid && sid && (stateSidOfExec({ sessionId: recSid }) === sid || ancestorMainSid(recSid) === sid)) {
+        return gateTaskAcceptance({ evidenceId: evId, evidence: evText, store })
+      }
+      return g
+    }
+    return verifyTaskEvidence(evText, { cwd: process.cwd() })
+  }
   let saveChain = Promise.resolve()
   let notifyTimer = null
   let profile = { prefs: [], next: 1 }
@@ -586,7 +615,6 @@ export function apply(ctx, config) {
       notifyTimer = null
       for (const fn of [...observers]) { try { fn() } catch {} }
     }, 200)
-    try { notifyTimer.unref?.() } catch {}
   }
   // 让宿主把胶囊/面板的 feed 标成 stale：客户端（Maple Code）下一轮拉取时就会重新取数
   const pokeFeeds = (sid) => {
@@ -2267,9 +2295,8 @@ export function apply(ctx, config) {
             if (args.state === 'done') {
               const evText = args?.evidence !== undefined ? clip(args.evidence, 300) : t.evidence
               const evId = clip(args?.evidenceId, 40) || clip(t.evidenceId, 40)
-              const store = evidenceStoreFor()
-              const gate = evId ? gateTaskAcceptance({ evidenceId: evId, evidence: evText, store, sessionId: sid }) : verifyTaskEvidence(evText, { cwd: process.cwd() })
-              if (!gate.ok) throw new Error('update 到 done 也要可信证据：' + gate.reason)
+              const gate = gateAcceptanceFor(evId, evText, sid)
+              if (!gate.ok) throw new Error('update 到 done 也要可信证据：' + gate.reason + evidenceHint())
               if (args?.evidence !== undefined) t.evidence = evText
               if (args?.evidenceId !== undefined) t.evidenceId = clip(args.evidenceId, 40)
             }
@@ -2312,11 +2339,8 @@ export function apply(ctx, config) {
           if (args?.evidenceId !== undefined) t.evidenceId = clip(args.evidenceId, 40)
           if (verdict === 'accept') {
             const evId = clip(args?.evidenceId, 40) || clip(t.evidenceId, 40)
-            const store = evidenceStoreFor()
-            const gate = evId
-              ? gateTaskAcceptance({ evidenceId: evId, evidence: t.evidence, store, sessionId: sid })
-              : verifyTaskEvidence(t.evidence, { cwd: process.cwd() })
-            if (!gate.ok) throw new Error(gate.reason)
+            const gate = gateAcceptanceFor(evId, t.evidence, sid)
+            if (!gate.ok) throw new Error(gate.reason + evidenceHint())
             t.state = 'done'
             t.note = clip('验收通过' + (note ? '：' + note : ''), LIMITS.note)
           } else {
