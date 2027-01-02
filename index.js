@@ -45,7 +45,7 @@ import { createAuditLog } from './lib/audit-log.mjs'
 import { createStateStore } from './lib/state-store.mjs'
 import { scanArguments } from './lib/injection.mjs'
 import { WORK_CATEGORIES, noteWork, currentStamp, buildEfficiencyReminder, staleReviewGap, efficiencyStats } from './lib/efficiency.mjs'
-import { addStep, startStep, doneStep, requestVerify, verifyStep, failStep, retryStep, removeStep, updateStep, renderSteps, stepProgress, normalizeSteps, completeStepFromTask } from './lib/steps.mjs'
+import { addStep, startStep, doneStep, requestVerify, verifyStep, failStep, retryStep, removeStep, updateStep, renderSteps, stepProgress, normalizeSteps, completeStepFromTask, migrateLegacySteps, wbsParentFor, wbsPanelItems, wbsProgress, STEP_LABEL } from './lib/steps.mjs'
 import { assessTask, formatAssessment } from './lib/dispatch.mjs'
 import { detectPlatform, adapterFor } from './lib/platform.mjs'
 import { DEFAULTS, CONFIG_KEYS, normCfg, clip } from './lib/config.mjs'
@@ -467,17 +467,18 @@ export function apply(ctx, config) {
         source: clip(raw.decision.source || '', 20),
       }
     }
+    const stepMig = migrateLegacySteps(raw.steps)
     out.tasks = (Array.isArray(raw.tasks) ? raw.tasks : []).map((t) => {
       if (!t || typeof t !== 'object' || typeof t.id !== 'string' || typeof t.title !== 'string') return null
       return {
         id: t.id, title: clip(t.title, LIMITS.title), detail: clip(t.detail || '', LIMITS.detail),
         placeholder: t.placeholder === true,
         assignee: clip(t.assignee || '', LIMITS.assignee), state: STATES.includes(t.state) ? t.state : 'todo',
-        note: clip(t.note || '', LIMITS.note), evidence: clip(t.evidence || '', 300), stepId: clip(t.stepId || '', 20), createdAt: t.createdAt || nowIso(), updatedAt: t.updatedAt || nowIso(),
+        note: clip(t.note || '', LIMITS.note), evidence: clip(t.evidence || '', 300), stepId: clip(stepMig.idMap[t.stepId] || t.stepId || '', 20), createdAt: t.createdAt || nowIso(), updatedAt: t.updatedAt || nowIso(),
         phase: clip(t.phase || '', 20), dependsOn: Array.isArray(t.dependsOn) ? t.dependsOn.slice(0, 8).map(String) : [], acceptance: clip(t.acceptance || '', 120), input: clip(t.input || '', 120), output: clip(t.output || '', 120),
       }
     }).filter(Boolean).slice(-MAX_TASKS)
-    out.steps = normalizeSteps(raw.steps)
+    out.steps = stepMig.steps
     out.nextTask = Math.max(num(raw.nextTask, 1), out.tasks.reduce((n, t) => Math.max(n, parseInt(String(t.id).replace(/^\D+/, ''), 10) || 0), 0) + 1)
     out.batchStart = Math.max(1, Math.min(num(raw.batchStart, 1), out.nextTask))
     out.memory = (Array.isArray(raw.memory) ? raw.memory : []).map((m) => {
@@ -2942,13 +2943,13 @@ export function apply(ctx, config) {
             const subject = clip(pt.subject, LIMITS.title)
             let t = s.tasks.find((x) => x.title === subject)
             if (!t) {
-              const st = addStep(s.steps, { title: subject })
+              const st = addStep(s.steps, { title: subject, parent: wbsParentFor(subject, pt.description), allowMissingParent: true })
               s.steps = st.steps
               t = addTask(s, { title: subject, detail: pt.description, stepId: st.step.id })
               added++
               addedSteps++
             } else if (!t.stepId) {
-              const st = addStep(s.steps, { title: subject })
+              const st = addStep(s.steps, { title: subject, parent: wbsParentFor(subject, pt.description), allowMissingParent: true })
               s.steps = st.steps
               t.stepId = st.step.id
               addedSteps++
@@ -3622,6 +3623,32 @@ export function apply(ctx, config) {
   } catch (e) { log(`原生压缩注入失败：${e?.message ?? e}`) }
 
   // ---------------------------------------------------------------- 原生面板「总秘」
+  // WBS 面板：始终显示 12 个一级步骤；每个一级可展开看自己的子步骤（默认折叠），子进度不重复计入一级进度。
+  function wbsCardBlocks(s) {
+    try {
+      const raw = s?.steps || []
+      const w = wbsProgress(raw)
+      const items = wbsPanelItems(raw)
+      const out = [{
+        type: 'progress', value: w.done, max: items.length || 12,
+        label: `一级进度 ${w.done}/${items.length || 12} 完成（${w.percent}%）`,
+        caption: '只统计 12 个一级步骤（子步骤不重复计入）' + (w.failed ? ` · 失败 ${w.failed}` : '') + (w.verify ? ` · 待验证 ${w.verify}` : ''),
+        tone: w.done >= 12 ? 'good' : 'info',
+      }]
+      for (const it of items) {
+        const label = `${it.id} ${clip(it.title, 14)} · ${STEP_LABEL[it.status] || it.status}${it.workPackage ? ' · 工作包' : ` · 子步骤 ${it.subProgress.done}/${it.subProgress.total}`}`
+        out.push({
+          type: 'collapsible',
+          label,
+          expanded: false,
+          children: it.children.length
+            ? it.children.map((k) => ({ type: 'text', ...(k.status === 'done' ? { tone: 'muted' } : {}), text: `${k.id} ${clip(k.title, 26)}（${STEP_LABEL[k.status] || k.status}）${k.verified === false ? ' · 待验收' : ''}` }))
+            : [{ type: 'text', tone: 'muted', text: '不拆分，作为工作包' }],
+        })
+      }
+      return out
+    } catch { return [] }
+  }
   function panelStages(s) {
     const tasks = currentTasks(s)
     const open = tasks.filter((t) => t.state !== 'done')
@@ -3673,6 +3700,7 @@ export function apply(ctx, config) {
     try {
       blocks.push({ type: 'steps', items: panelStages(s) })
     } catch {}
+    try { for (const b of wbsCardBlocks(s)) blocks.push(b) } catch {}
     try { for (const b of foreseeCardBlocks(s)) blocks.push(b) } catch {}
     try { for (const b of contextCardBlocks(s)) blocks.push(b) } catch {}
     try { for (const b of liveTaskBlocks(sid)) blocks.push(b) } catch {}

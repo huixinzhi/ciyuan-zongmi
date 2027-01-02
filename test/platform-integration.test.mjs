@@ -119,8 +119,10 @@ test('zongmi_agents plan 把计划登记成总秘任务与步骤', async () => w
   assert.match(tasks, /调研/)
   assert.match(tasks, /写索引/)
   const steps = await h.callTool('zongmi_steps', { action: 'list' }, sid)
-  assert.match(steps, /\[1\] 调研/)
-  assert.match(steps, /\[3\] 复核/)
+  assert.match(steps, /\[2\.1\] 调研/)
+  assert.match(steps, /\[7\.1\] 复核/)
+  assert.match(steps, /\[1\] 理解需求/)
+  assert.match(steps, /\[12\] 复盘归档/)
 }))
 
 test('复核任务单的 subagent 调用提示随平台变化', async () => withEnv(async () => {
