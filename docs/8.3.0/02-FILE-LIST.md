@@ -40,9 +40,9 @@
 - `test/p2-once-auth.test.mjs`
 - `test/security-p0.test.mjs`
 
-## 本地已改但未入 git
+## 已入库：plugin-entry.json
 
-- `plugin-entry.json`：`version` 升到 `8.3.0`，`publicConfig.mode`/`authority` 与 schema 同步。该文件在 `.gitignore` 中，修改只存在于工作区，未纳入提交（从 git 克隆构建或发布前必须确认其完整）。
+- `plugin-entry.json`：`version` 升到 `8.3.0`，`publicConfig.mode`/`authority` 与 schema 同步。已在 367d0a0 从 `.gitignore` 移除并纳入版本库（此前未入 git 的历史已结束）。
 - `docs/8.3.0/*`：本次六件套文档（单独提交，不计入上面的 32 个文件）。
 
 ## R1 整改（e5de87d）涉及文件
@@ -61,3 +61,10 @@
 - 新增：`test/p2-boundary.test.mjs`
 - 文档与日志：`docs/8.3.0/01-SAFETY-AUDIT.md`、`04-TEST-REPORT.md`、`06-CHANGELOG.md`、`README.md`、`logs/verify-r2fix.log`、`03-FULL-DIFF.diff`（排除 `docs/8.3.0`）
 - 真实宿主验证：`docs/8.3.0/logs/real-dsh-web-830-verify.log`、`docs/8.3.0/logs/real-dsh-web-830.log`（token 已打码）
+
+## R3 整改（1b29935）涉及文件
+
+- 修改：`index.js`（`argCommandText` + once-auth 真实命令文本）、`test/p2-once-auth.test.mjs`（端到端）、`test/p2-authority.test.mjs`（not-bootstrapped）、`test/p2-boundary.test.mjs`（真断言）
+- 日志：`docs/8.3.0/logs/red-r3-before-fix.log`、`docs/8.3.0/logs/real-dsh-web-830-verify.log`（v2，含命令/版本快照/退出码）、`docs/8.3.0/logs/verify-final.log`
+- 文档：本目录 01/04/02/06/README 与 `TESTING.md` 更新；`p0-red-on-base.log` 补完整 HEAD
+- 清理过时表述：`plugin-entry.json` 已在 367d0a0 纳入版本库（README/02 的“未入 git”描述已更正）

@@ -1,11 +1,20 @@
-date=2027-01-02T07:48:42.015Z
-dsh=0.3.0-rc.2
-node=v24.22.3
-url=http://127.0.0.1:35295/?token=***
+date=2027-01-02T07:58:24.473Z
+command=dsh --profile web --port 0 --no-open
+profile_plugin_package_version=8.3.0
+profile_plugin_entry_version=8.3.0
+profile_publicConfig.mode=standard
+profile_publicConfig.authority=tiered
+dsh_version=0.3.0-rc.2
+node_version=v24.22.3
+url=http://127.0.0.1:43263/?token=***
 http_status=401
 body_bytes=12921
+fetch_error=
 raw_log<<EOF
-dsh inspector: devtools://devtools/bundled/devtools_app.html?ws=127.0.0.1:9231/devtools/page/69fb4d5c-8698-4c6c-b3f4-d7866fcde341&panel=elements&noJavaScriptCompletion=true
-dsh web: http://127.0.0.1:35295/?token=***
+dsh inspector: devtools://devtools/bundled/devtools_app.html?ws=127.0.0.1:9231/devtools/page/22251a79-19be-4673-90d9-cee47d44741c&panel=elements&noJavaScriptCompletion=true
+dsh web: http://127.0.0.1:43263/?token=***
 
 EOF
+kill=child.kill(SIGTERM)
+exit_observed=closed
+script_exit=0

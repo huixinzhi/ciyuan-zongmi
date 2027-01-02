@@ -68,3 +68,15 @@
 2. 状态/证据锁采用 15s 陈旧锁抢占策略，极端慢节点下的锁误抢风险未做压测评估。
 3. **独立复核限制**：唯一可用子代理模型与本轮执行模型同为 `deepseek-flash`，复核只能算同模型盲审，不满足「不同模型独立复核」的独立性要求。
 4. **中途杀进程**仍无专项存证（并发 6×20、8×40、重启续接已有测试）；lint / 类型检查 / 冷启动脚本本仓库未配置。
+
+## 七、R3 复核整改（1b29935）
+
+同模型盲审 R3 仍打回，已整改：
+
+1. **once-auth 真实接线不生效**（根因）：guard 传给 `onceAuthNeed` 的文本是 `JSON.stringify(args)`，引号破坏命令位置锚点。`index.js` 新增 `argCommandText(args, fallback)`，从 `command` / `cmd` / `input` / `text` 取真实命令文本；一次性授权检查改用它。端到端测试走真实 guard：`bash {command:"rmdir /tmp/x"}` → 未授权拒绝（理由含“一次性授权”）→ 授权后放行一次 → 再用被拒。
+2. **边界测试假断言修正**：`test/p2-boundary.test.mjs` 无桥用例改为已注册 `bash` + 真实 guard；存储不可创建断言“非只读被拒且有原因”；长文本用例改为 10 万字符 + 藏危险命令仍被拦截。
+3. **`not-bootstrapped` 断言补齐**（`test/p2-authority.test.mjs`）。
+4. **真机证据补强**：`docs/8.3.0/logs/real-dsh-web-830-verify.log` 重新生成，记录命令、profile 版本快照（package/plugin-entry=8.3.0，mode=standard，authority=tiered）、启动日志、HTTP 401、退出码 0；`verify-final.log` 记录当前 HEAD 下全量/静态/eval/bench/pstack/skills 的退出码。
+5. **文档修正**：README/02 去掉“plugin-entry.json 被 .gitignore 忽略/未入库”的过时表述；04/06 与真机段统一；删除不存在的 `verify-367d0a0.log` 引用；README 补全提交清单；`p0-red-on-base.log` 补完整 HEAD。
+
+仍未覆盖（环境限制）：**Maple Code 无法在本环境测试**（本机只有 DSH 0.3.0-rc.2）；DSH 仅做启动加载 + 根路径 HTTP 401（未做 `/总秘自检` 等交互冒烟）；只读目录与中途杀进程无专项存证；lint / 类型检查 / 冷启动脚本仓库未配置；独立模型复核不成立（同模型）。

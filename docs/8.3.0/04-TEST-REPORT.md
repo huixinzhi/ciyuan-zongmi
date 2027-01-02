@@ -7,7 +7,7 @@
 | 命令 | 退出码 | 结果 |
 |---|---|---|
 | `node scripts/verify-static.mjs` | 0 | **14 pass / 0 fail** |
-| `node --test test/*.test.mjs` | 0 | **tests 315 / pass 312 / fail 0 / skipped 3 / cancelled 0**（约 8.2s） |
+| `node --test test/*.test.mjs` | 0 | **tests 316 / pass 313 / fail 0 / skipped 3 / cancelled 0**（R3 整改后） |
 | `node bench/run.mjs` | 0 | **144/144**（security 44/44、tool-policy 20/20、evidence 20/20、review-independence 15/15、dag 15/15、injection 20/20、efficiency 10/10） |
 | `node scripts/verify-pstack.mjs` | 0 | ALL PASS |
 | `node scripts/verify-skills.mjs` | 0 | ALL PASS |
@@ -23,7 +23,7 @@
 
 ## 结论
 
-P0 安全测试全部通过；R2 整改后复测：`315 tests / 312 pass / 3 skipped / 0 fail`，静态 14/14，eval 3/3，bench 144/144，verify-pstack 与 verify-skills 全部 PASS；原始日志见 `docs/8.3.0/logs/`（含命令、HEAD、退出码；R1 整改日志 `verify-e5de87d.log`，R2 整改日志 `verify-r2fix.log` 与 `verify-367d0a0.log`）。**真实宿主（Maple Code / DSH）未实测**，以上结果均来自 mock 宿主与离线测试，不构成真机验证。
+P0 安全测试全部通过；R2 整改后复测：`315 tests / 312 pass / 3 skipped / 0 fail`，静态 14/14，eval 3/3，bench 144/144，verify-pstack 与 verify-skills 全部 PASS；原始日志见 `docs/8.3.0/logs/`（含命令、HEAD、退出码；R1 整改日志 `verify-e5de87d.log`，R2 整改日志 `verify-r2fix.log` 与 `verify-r2docs.log`；最终验证日志 `verify-final.log`）。**真实宿主**：DSH web profile 已做启动加载验证（见下）；Maple Code 未测；其余测试来自 mock 宿主。
 
 ## R2 整改（367d0a0）新增与调整的测试
 
@@ -39,3 +39,12 @@ P0 安全测试全部通过；R2 整改后复测：`315 tests / 312 pass / 3 ski
 - `dsh --profile web --port 0 --no-open` 启动临时实例成功并打印本地 URL，无插件加载报错；Node fetch 根路径返回 HTTP 401（需 token 认证），实例随后终止。
 - 日志：`docs/8.3.0/logs/real-dsh-web-830-verify.log`（token 已打码）；旧版备份：/tmp/backup-zongmi-8.3.0/profile-web-zongmi。
 - 未做：/总秘自检、/zongmi authorize、撤权后 web_search 被拒的交互冒烟；Maple Code 未测。
+
+## R3 整改（1b29935）后的测试
+
+- 先失败后通过：修复前实测红（`docs/8.3.0/logs/red-r3-before-fix.log`：无桥 bash 删除命令未触发一次性授权、端到端 once-auth 用例失败，exit=1）；`index.js` 增设 `argCommandText` 让 once-auth 使用真实命令文本后，专项 13/13 转绿，全量 316/313/3/0。
+- 新增/修正测试：
+  - `test/p2-once-auth.test.mjs`：端到端 `bash {command:"rmdir /tmp/x"}` 未授权拒绝 → `/zongmi authorize delete rmdir /tmp/x` → 放行一次 → 再用被拒。
+  - `test/p2-boundary.test.mjs`：无 dshGo 桥用真实 guard 断言一次性授权；存储不可创建断言明确原因；超长文本（10 万字符）中藏危险命令仍拦截。
+  - `test/p2-authority.test.mjs`：补 `not-bootstrapped` 断言（6 个 code 全覆盖）。
+- 最终验证：`docs/8.3.0/logs/verify-final.log`（HEAD、命令、exit=0：全量 316/313/3/0、静态 14/14、eval 3/3、bench 144/144、verify-pstack/verify-skills ALL PASS）。

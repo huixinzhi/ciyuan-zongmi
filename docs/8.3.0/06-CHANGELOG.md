@@ -30,8 +30,8 @@
 
 ## 测试
 
-- 全量：315 tests / 312 pass / 0 fail / 3 skipped（R2 整改后）；静态检查 14/14；bench 144/144；pstack 与 skills 校验全通过。
-- 真实宿主（Maple Code / DSH）尚未实测。
+- 全量：316 tests / 313 pass / 0 fail / 3 skipped（R3 整改后）；静态检查 14/14；bench 144/144；pstack 与 skills 校验全通过。
+- 真实宿主：DSH web profile 已做启动加载验证（详见 04）；Maple Code 未测。
 
 ## 不受影响 / 兼容性
 
@@ -47,3 +47,7 @@
 ## 复核（R2）整改
 
 - 367d0a0：bash 文本里的删除命令（rm/rmdir/unlink/git rm/Remove-Item/del，命令位置识别）纳入一次性授权；`evaluateTool` 拒绝带稳定 code；新增边界测试（无 dshGo 桥、目录不可创建、空/超长输入）；`plugin-entry.json` 从 `.gitignore` 移除并纳入版本库；帮助与文档修正。
+
+## 复核（R3）整改
+
+- 1b29935：once-auth 改用真实命令文本（`argCommandText`），修复 `JSON.stringify(args)` 导致 guard 真接线不生效；边界测试改真断言；补 `not-bootstrapped` 断言与一次性授权端到端测试；真机验证日志补命令/版本快照/退出码；文档同步修正。

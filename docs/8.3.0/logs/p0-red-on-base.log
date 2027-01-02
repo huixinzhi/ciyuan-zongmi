@@ -1,5 +1,6 @@
 date: 2027-01-02T15:34:31+08:00
 BASE: 7aa178b
+BASE_FULL: 7aa178b7566228b98e64d549b10810cceb0767f3
 == node --test test/p0-security.test.mjs (on base 7aa178b) ==
 ✖ P0 tool-policy：todo_write 不能是纯只读，需要授权 (1.003177ms)
 ✖ P0 tool-policy：send_message / job_kill 有授权要求 (0.13125ms)
