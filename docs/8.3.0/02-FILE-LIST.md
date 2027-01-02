@@ -65,7 +65,7 @@
 ## R3 整改（1b29935）涉及文件
 
 - 修改：`index.js`（`argCommandText` + once-auth 真实命令文本）、`test/p2-once-auth.test.mjs`（端到端）、`test/p2-authority.test.mjs`（not-bootstrapped）、`test/p2-boundary.test.mjs`（真断言）
-- 日志：`docs/8.3.0/logs/red-r3-before-fix.log`、`docs/8.3.0/logs/real-dsh-web-830-verify.log`（v2，含命令/版本快照/退出码）、`docs/8.3.0/logs/verify-final.log`
+- 日志：`docs/8.3.0/logs/red-r3-before-fix.log`、`docs/8.3.0/logs/real-dsh-web-830-verify.log`（v2，含命令/版本快照/退出码；由 da0f983 提交）、`docs/8.3.0/logs/verify-final.log`（由 c5fbf49 提交）
 - 文档：本目录 01/04/02/06/README 与 `TESTING.md` 更新；`p0-red-on-base.log` 补完整 HEAD
 - 清理过时表述：`plugin-entry.json` 已在 367d0a0 纳入版本库（README/02 的“未入 git”描述已更正）
 

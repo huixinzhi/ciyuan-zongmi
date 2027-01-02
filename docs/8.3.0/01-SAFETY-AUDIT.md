@@ -67,7 +67,7 @@
 1. **真实宿主**：DSH `0.3.0-rc.2`（web profile）已装入 8.3.0 并启动临时实例成功（`docs/8.3.0/logs/real-dsh-web-830-verify.log`：启动成功、根路径 HTTP 401 属需 token 认证；未做 /总秘自检 等交互冒烟）；**Maple Code 未测**；其余测试基于 `scripts/mock-host.mjs` 模拟宿主。
 2. 状态/证据锁采用 15s 陈旧锁抢占策略，极端慢节点下的锁误抢风险未做压测评估。
 3. **独立复核限制**：唯一可用子代理模型与本轮执行模型同为 `deepseek-flash`，复核只能算同模型盲审，不满足「不同模型独立复核」的独立性要求。
-4. **中途杀进程**仍无专项存证（并发 6×20、8×40、重启续接已有测试）；lint / 类型检查 / 冷启动脚本本仓库未配置。
+4. **中途杀进程 / 只读目录 / lint / cold-start**：R2 时点未覆盖，R4 已补齐（见 R4 段）；typecheck 为 N/A（无类型系统）。
 
 ## 七、R3 复核整改（1b29935）
 
@@ -79,7 +79,7 @@
 4. **真机证据补强**：`docs/8.3.0/logs/real-dsh-web-830-verify.log` 重新生成，记录命令、profile 版本快照（package/plugin-entry=8.3.0，mode=standard，authority=tiered）、启动日志、HTTP 401、退出码 0；`verify-final.log` 记录当前 HEAD 下全量/静态/eval/bench/pstack/skills 的退出码。
 5. **文档修正**：README/02 去掉“plugin-entry.json 被 .gitignore 忽略/未入库”的过时表述；04/06 与真机段统一；删除不存在的 `verify-367d0a0.log` 引用；README 补全提交清单；`p0-red-on-base.log` 补完整 HEAD。
 
-仍未覆盖（环境限制）：**Maple Code 无法在本环境测试**（本机只有 DSH 0.3.0-rc.2）；DSH 仅做启动加载 + 根路径 HTTP 401（未做 `/总秘自检` 等交互冒烟）；只读目录与中途杀进程无专项存证；lint / 类型检查 / 冷启动脚本仓库未配置；独立模型复核不成立（同模型）。
+仍未覆盖（环境限制）：**Maple Code 无法在本环境测试**（本机只有 DSH 0.3.0-rc.2）；DSH 仅做启动加载 + 根路径 HTTP 401（未做 `/总秘自检` 等交互冒烟）；只读目录与中途杀进程已在 R4 补齐（见 R4 段）；lint / cold-start 已补，typecheck 为 N/A；独立模型复核不成立（同模型）。
 
 ## R4 复核整改（2ca8d88 与后续文档）
 
@@ -93,3 +93,13 @@
 6. **文档与证据**：README「本地未入库项」旧措辞与提交清单修正；`red-r3-before-fix.log` 补 `red-r3-meta.log`（HEAD=da0f983、命令、exit=1，事后补记）；`verify-final.log` 绑定 8e4fae6 的说明，新增 `verify-r4.log`（HEAD、9 项命令、退出码）。测试总数 318 / 315 通过 / 3 跳过。
 
 仍未满足（环境限制，本机无法补）：**Maple Code 未测**（只有 DSH 0.3.0-rc.2）；DSH 仅做启动加载与 HTTP 401，未做 `/总秘自检` 交互冒烟；独立模型复核不成立（同模型）。
+
+## 九、R5 复核整改（原子写与文档统一）
+
+同模型盲审 R5 不通过，已整改：
+
+1. **fileStoreOf 原子写**（H3 根因）：无桥回退主存储 `write()` 改 tmp + rename（失败清理 tmp）；测试断言无 `.tmp` 残留、落盘状态可解析且 bootstrapped=true。SIGKILL 专项实验仍只覆盖 state-store。
+2. **证据绑定约定**（H2）：验证日志 HEAD = 生成日志时的提交（含全部代码/测试/脚本），其后仅文档/日志/diff；`git diff <日志HEAD>..HEAD --stat` 可证代码未变。日志自身提交必然推进 HEAD，故「日志 HEAD == 当前 HEAD」结构上不可能。
+3. **文档统一**：04/根 README 测试数字、01 旧表述、02 归属、docs README 提交清单、备份易失说明。
+
+仍未满足（环境限制）：**Maple Code 未测**、DSH 无交互冒烟、独立模型复核不成立（同模型）、Node 20/22 兼容未验证。

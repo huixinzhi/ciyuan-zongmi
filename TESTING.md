@@ -68,3 +68,4 @@ npm run test:api
 - R2 整改复测（367d0a0）：全量 315/312/3/0，静态 14/14，eval 3/3，bench 144/144，verify-pstack / verify-skills 全 PASS
 - R3 整改复测（1b29935）：全量 316/313/3/0，静态 14/14，eval 3/3，bench 144/144，verify-pstack / verify-skills 全 PASS
 - R4 整改复测（2ca8d88）：全量 318/315/3/0；静态 14/14；lint 116 文件 0 fail；cold-start PASS；typecheck N/A；eval 3/3；bench 144/144；verify-pstack / verify-skills 全 PASS
+- R5 复核整改（原子写与文档统一）：fileStoreOf 改 tmp+rename 原子写；只读探针断言精确化；文档数字/归属统一
