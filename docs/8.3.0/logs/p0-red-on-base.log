@@ -1,0 +1,130 @@
+date: 2027-01-02T15:34:31+08:00
+BASE: 7aa178b
+== node --test test/p0-security.test.mjs (on base 7aa178b) ==
+✖ P0 tool-policy：todo_write 不能是纯只读，需要授权 (1.003177ms)
+✖ P0 tool-policy：send_message / job_kill 有授权要求 (0.13125ms)
+✖ P0 tool-policy：手机只读与写入工具分开 (0.134011ms)
+✖ P0 security：权限分类与 tool-policy 一致 (0.763125ms)
+✖ P0 guard：扫描判定对异常/无效结果失败关闭，只读放行 (0.364948ms)
+✖ P0 guard：主会话状态未加载时非只读拒绝，加载完成后允许重试 (8.053282ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 0
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 315.774427
+
+✖ failing tests:
+
+test at test/p0-security.test.mjs:13:1
+✖ P0 tool-policy：todo_write 不能是纯只读，需要授权 (1.003177ms)
+  AssertionError [ERR_ASSERTION]: todo_write 不能归类为纯 read
+      at TestContext.<anonymous> (file:///tmp/zmi-base/test/p0-security.test.mjs:15:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at test/p0-security.test.mjs:20:1
+✖ P0 tool-policy：send_message / job_kill 有授权要求 (0.13125ms)
+  AssertionError [ERR_ASSERTION]: send_message 应有授权要求
+      at TestContext.<anonymous> (file:///tmp/zmi-base/test/p0-security.test.mjs:21:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at test/p0-security.test.mjs:27:1
+✖ P0 tool-policy：手机只读与写入工具分开 (0.134011ms)
+  AssertionError [ERR_ASSERTION]: mcp__phone__apps 应只读
+      at TestContext.<anonymous> (file:///tmp/zmi-base/test/p0-security.test.mjs:30:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at test/p0-security.test.mjs:39:1
+✖ P0 security：权限分类与 tool-policy 一致 (0.763125ms)
+  AssertionError [ERR_ASSERTION]: web_search high 应与 tool-policy 一致
+  
+  false !== true
+  
+      at TestContext.<anonymous> (file:///tmp/zmi-base/test/p0-security.test.mjs:44:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/p0-security.test.mjs:50:1
+✖ P0 guard：扫描判定对异常/无效结果失败关闭，只读放行 (0.364948ms)
+  AssertionError [ERR_ASSERTION]: security.mjs 应导出 scanGuardDecision
+  + actual - expected
+  
+  + 'undefined'
+  - 'function'
+  
+      at TestContext.<anonymous> (file:///tmp/zmi-base/test/p0-security.test.mjs:53:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'undefined',
+    expected: 'function',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/p0-security.test.mjs:64:1
+✖ P0 guard：主会话状态未加载时非只读拒绝，加载完成后允许重试 (8.053282ms)
+  AssertionError [ERR_ASSERTION]: 应拒绝：undefined
+      at TestContext.<anonymous> (file:///tmp/zmi-base/test/p0-security.test.mjs:77:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+exit=1
