@@ -41,7 +41,7 @@ import { createAuditLog } from './lib/audit-log.mjs'
 import { createStateStore } from './lib/state-store.mjs'
 import { scanArguments } from './lib/injection.mjs'
 import { WORK_CATEGORIES, noteWork, currentStamp, buildEfficiencyReminder, staleReviewGap, efficiencyStats } from './lib/efficiency.mjs'
-import { summarizeToolResult } from './lib/lean-output.mjs'
+import { summarizeToolResult, compactToolOutput } from './lib/lean-output.mjs'
 
 export const name = 'ciyuan-zongmi'
 export const inject = ['tools', 'systemPrompt']
@@ -509,6 +509,36 @@ export function apply(ctx, config) {
       }
     } catch {}
   }
+  // 执行上下文 → 主会话映射（guard 与 tools/result 共用）：自身、祖先、父代理三层找 mainSessions
+  const ownerOfExec = (ex) => {
+    try {
+      const h = ex?.agent?.session?.header
+      if (h && typeof h.parentSession === 'string' && h.parentSession) return h.parentSession
+      const p = ex?.parent?.agent?.session?.id
+      if (typeof p === 'string' && p) return p
+    } catch {}
+    return ''
+  }
+  const ancestorMainSid = (start) => {
+    let cur = start
+    const seen = new Set()
+    for (let i = 0; i < 16 && typeof cur === 'string' && cur && !seen.has(cur); i++) {
+      if (mainSessions.has(cur)) return cur
+      seen.add(cur)
+      const next = sessionParents.get(cur)
+      if (!next) return ''
+      cur = next
+    }
+    return ''
+  }
+  const stateSidOfExec = (ex) => {
+    const sid = sidOf(ex)
+    if (sid && mainSessions.has(sid)) return sid
+    if (sid) { const a = ancestorMainSid(sid); if (a) return a }
+    const owner = ownerOfExec(ex)
+    if (owner) { const a = ancestorMainSid(owner); if (a) return a }
+    return ''
+  }
   let saveChain = Promise.resolve()
   let notifyTimer = null
   let profile = { prefs: [], next: 1 }
@@ -588,8 +618,8 @@ export function apply(ctx, config) {
     out.lastWork = clip(raw.lastWork || '', 40)
     out.dupTool = num(raw.dupTool, 0)
     out.lastToolKey = typeof raw.lastToolKey === 'string' ? raw.lastToolKey : ''
-    out.lastDigest = raw.lastDigest && typeof raw.lastDigest === 'object'
-      ? { tool: clip(raw.lastDigest.tool || '', 40), lines: num(raw.lastDigest.lines, 0), chars: num(raw.lastDigest.chars, 0), digest: clip(raw.lastDigest.digest || '', 300), dup: num(raw.lastDigest.dup, 0) }
+      out.lastDigest = raw.lastDigest && typeof raw.lastDigest === 'object'
+      ? { tool: clip(raw.lastDigest.tool || '', 40), lines: num(raw.lastDigest.lines, 0), chars: num(raw.lastDigest.chars, 0), digest: clip(raw.lastDigest.digest || '', 300), preview: clip(raw.lastDigest.preview || '', 300), dup: num(raw.lastDigest.dup, 0) }
       : null
     out.turns = num(raw.turns, 0)
     out.lastTurnAt = num(raw.lastTurnAt, 0)
@@ -933,19 +963,17 @@ export function apply(ctx, config) {
               }
             }
           }
-          if (!sid) return undefined
           const stateSid = stateSidFor()
           if (!stateSid) {
-            // 明确有父会话、却找不到主会话状态的子代理（孤儿）：红线已在上面全局检查；需权限的工具一律拒绝（无法确认权限）
-            if (ownerSid) {
-              const orphanPolicy = evaluateTool({ name: exec.name, auth: { exec: true, operate: true }, bootstrapped: true, mainKnown: false })
-              if (!orphanPolicy.allow) {
-                probe.guardDenied++
-                try { auditSecurity({ event: 'policy-deny', code: 'orphan-session', tool: String(exec.name || '?'), denied: true }) } catch {}
-                try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: 'orphan-session' }) } catch {}
-                try { auditEvent({ type: 'policy-deny', tool: String(exec.name || '?'), code: 'orphan-session' }) } catch {}
-                return { reason: orphanPolicy.reason }
-              }
+            // 任何无法映射到主会话的调用（无 sessionId / 孤儿 / 映射缺失）：红线已在上面全局检查；
+            // 无法确认权限时按失败关闭：只读工具放行，需权限的工具一律拒绝
+            const orphanPolicy = evaluateTool({ name: exec.name, auth: { exec: true, operate: true }, bootstrapped: true, mainKnown: false })
+            if (!orphanPolicy.allow) {
+              probe.guardDenied++
+              try { auditSecurity({ event: 'policy-deny', code: 'orphan-session', tool: String(exec.name || '?'), denied: true }) } catch {}
+              try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: 'orphan-session' }) } catch {}
+              try { auditEvent({ type: 'policy-deny', tool: String(exec.name || '?'), code: 'orphan-session' }) } catch {}
+              return { reason: orphanPolicy.reason }
             }
             if (ownerSid && ownerSid !== sid && !mainSessions.has(ownerSid)) loadSession(ownerSid).catch(() => {})
             try { logEvent({ type: 'tool-call', tool: String(exec.name || '?') }) } catch {}
@@ -1082,7 +1110,7 @@ export function apply(ctx, config) {
             if (store) store.record(collectEvidence({ exec, result, startedAt: toolStarts.get(exec) ?? null }))
           }
         } catch {}
-        const sid = sidOf(exec)
+        const sid = stateSidOfExec(exec)
         const s = sid ? cache.get(sid) : null
         if (!s) return
         try {
@@ -1094,7 +1122,10 @@ export function apply(ctx, config) {
             const sum = summarizeToolResult({ tool: String(exec?.name || ''), args: exec?.arguments, text: String(textOfContent(result?.content) || ''), prevKey: s.lastToolKey || '' })
             s.lastToolKey = sum.key
             s.dupTool = sum.dup ? (s.dupTool || 0) + 1 : 0
-            s.lastDigest = { tool: String(exec?.name || '').slice(0, 40), lines: sum.digest.lines, chars: sum.digest.chars, digest: sum.line, dup: s.dupTool }
+            s.lastDigest = {
+              tool: String(exec?.name || '').slice(0, 40), lines: sum.digest.lines, chars: sum.digest.chars, digest: sum.line, dup: s.dupTool,
+              preview: sum.digest.chars > 2000 ? compactToolOutput(String(textOfContent(result?.content) || ''), { maxChars: 300, head: 140, tail: 100 }) : '',
+            }
           }
         } catch {}
         s.stats.toolCalls = (s.stats.toolCalls || 0) + 1
@@ -1271,7 +1302,7 @@ export function apply(ctx, config) {
             const effHint = buildEfficiencyReminder(s, { openCount: openTasks.length })
             if (effHint) parts.push(effHint)
             if ((s.dupTool || 0) > 0) parts.push('效率：上一步同一工具+同参数+同结果已重复，别重复调用，换做法或说明已确认')
-            if (s.lastDigest?.digest && (s.lastDigest.chars > 2000 || /错误：/.test(s.lastDigest.digest))) parts.push('上一步输出摘要：' + clip(s.lastDigest.digest, 200))
+            if (s.lastDigest?.digest && (s.lastDigest.chars > 2000 || /错误：/.test(s.lastDigest.digest))) parts.push('上一步输出摘要：' + clip(s.lastDigest.digest, 200) + (s.lastDigest.preview ? '；首尾节选：' + clip(s.lastDigest.preview, 300) : ''))
           } catch {}
           try {
             const cs = s.ctxStats

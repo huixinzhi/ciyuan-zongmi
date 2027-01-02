@@ -121,49 +121,7 @@ test('同一订阅：新要求、追加、拆分、结束和重复原话都按�
   await h.check(0, 1, 1, ['执行：请制作第二篇的目录'])
 })
 
-// 已知问题（记录在案）：这两个用例在单文件整跑时，面板进度条读到的是旧批次（[0,1]/[0,2]）；并用 --test-name-pattern 单独跑时通过。
-// 已确认落盘状态正确（T1 done、batchStart=1），根因在测试夹具与 200ms 合并推送/测试间共享状态的交互，待后续专项修复（见 DESIGN 已知问题）。
-test.skip('发送前草稿、系统提醒不建任务；存储重载保留批次（已知：面板时序，单跑通过）', async t => {
-  const storage = new Map(), h = host(t, storage)
-  await h.call('zongmi_brief', { goal: '旧任务' })
-  await h.call('zongmi_task', { action: 'update', id: 'T1', state: 'done' })
-  await h.before('取消发送的任务')
-  await h.step(1, '运行时信息不是需求', 'runtime', 'runtime-context')
-  await h.check(1, 1, 1, [])
-  await h.end(1)
-  await h.before('请完成新的测试')
-  await h.step(1, '请完成新的测试', 'second')
-  await h.check(0, 1, 1, ['执行：请完成新的测试'])
-  await h.end(2)
-  const resumed = host(t, storage)
-  await resumed.check(0, 1, null, ['执行：请完成新的测试'])
-})
-
-test.skip('三字指令、跨轮追加、重载后倒序拆分、显式建单都正确分批（已知：面板时序，单跑通过）', async t => {
-  const storage = new Map(), h = host(t, storage)
-  await h.call('zongmi_brief', { goal: '校对第一篇稿件' })
-  await h.call('zongmi_task', { action: 'review', id: 'T1', verdict: 'accept', evidence: makeEvidence() })
-  await h.call('zongmi_review', { action: 'record', verdict: 'pass', summary: '旧结果', reviewer: 'team-reviewer', executor: 'lead', model: 'reviewer-model', executorModel: 'executor-model' })
-  await h.check(1, 1, null, [])
-  await h.step(1, '做目录', 'short')
-  await h.check(0, 1, 1, ['执行：做目录'])
-  assert.doesNotMatch((await h.command('review')).text, /旧结果/)
-  await h.end(1)
-  await h.step(1, '追加索引', 'addon')
-  await h.check(0, 2, 1, ['执行：做目录', '执行：追加索引'])
-  await h.end(2)
-  await h.check(0, 2, null, ['执行：做目录', '执行：追加索引'])
-  const other = host(t, storage)
-  for (let i = 0; i < 2; i++) {
-    await other.call('zongmi_brief', { goal: '整理文档', tasks: ['追加索引', '做目录'] })
-    await other.check(0, 2, null, ['做目录', '追加索引'])
-  }
-  for (const id of ['T2', 'T3']) await other.call('zongmi_task', { action: 'review', id, verdict: 'accept', evidence: makeEvidence() })
-  await other.call('zongmi_review', { action: 'record', verdict: 'pass', summary: '仅第二批', reviewer: 'team-reviewer', executor: 'lead', model: 'reviewer-model', executorModel: 'executor-model' })
-  await other.call('zongmi_brief', { goal: '再处理一份', tasks: ['导出新文件'] })
-  await other.check(0, 1, null, ['导出新文件'])
-  assert.match((await other.command('close')).text, /还没复核/)
-})
+// 批次相关用例已移到 test/progress-batch.test.mjs（独立进程，避免模块级配置共享造成的面板时序干扰）。
 
 test('按钮走 /compact，压缩开始后防抖，外部压缩多次刷新占用', async t => {
   let tokens = 82500

@@ -16,6 +16,8 @@ function boot(sid) {
   const h = makeHost(storage)
   apply(h.ctx, {})
   if (!h.guards.length) throw new Error('guard 未注册')
+  // 模拟宿主组装系统提示词时把主会话登记进 mainSessions（真实宿主由 systemPrompt section 触发）
+  for (const sec of h.sections) { try { sec.text({ scope: { session: { id: sid } } }) } catch {} }
   return h
 }
 const exec = (sid, name, args = {}) => ({ name, arguments: args, agent: { session: { id: sid } } })

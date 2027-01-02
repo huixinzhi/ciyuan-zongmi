@@ -24,6 +24,7 @@ export function makeHost(storage, extra = {}) {
   const tools = new Map()
   const commands = new Map()
   const warns = []
+  const sections = []
   const base = {
     get: (k) => (k === 'dshGo' ? { storage } : extra[k]),
     on: (ev, fn) => { if (!handlers.has(ev)) handlers.set(ev, []); handlers.get(ev).push(fn); return () => {} },
@@ -37,13 +38,13 @@ export function makeHost(storage, extra = {}) {
       register: (def) => { if (def?.name) tools.set(def.name, def); return def },
       guard: (fn) => { guards.push(fn); return () => {} },
     },
-    systemPrompt: { section: () => () => {} },
+    systemPrompt: { section: (def) => { if (def) sections.push(def); return () => {} } },
     commands: { register: (def) => { if (def?.name) commands.set(def.name, def); return def } },
     logger: { warn: (msg) => warns.push(String(msg)) },
   }
   const baseCtx = new Proxy(base, { get: (t, k) => (k in t ? t[k] : () => undefined) })
   return {
-    ctx: baseCtx, handlers, guards, tools, commands, warns, storage,
+    ctx: baseCtx, handlers, guards, tools, commands, warns, sections, storage,
     preStep: (payload, decision = { kind: 'enter', messages: [] }) => {
       const fn = handlers.get('agent/pre-step')?.[0]
       if (!fn) throw new Error('agent/pre-step 未注册')
