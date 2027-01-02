@@ -80,3 +80,16 @@
 5. **文档修正**：README/02 去掉“plugin-entry.json 被 .gitignore 忽略/未入库”的过时表述；04/06 与真机段统一；删除不存在的 `verify-367d0a0.log` 引用；README 补全提交清单；`p0-red-on-base.log` 补完整 HEAD。
 
 仍未覆盖（环境限制）：**Maple Code 无法在本环境测试**（本机只有 DSH 0.3.0-rc.2）；DSH 仅做启动加载 + 根路径 HTTP 401（未做 `/总秘自检` 等交互冒烟）；只读目录与中途杀进程无专项存证；lint / 类型检查 / 冷启动脚本仓库未配置；独立模型复核不成立（同模型）。
+
+## R4 复核整改（2ca8d88 与后续文档）
+
+同模型盲审 R4 不通过，已整改：
+
+1. **存储不可创建弱断言修正**：实测该场景 guard 返回「总秘开工门禁」（状态退化为空状态），断言改为精确匹配该拒绝，并断言只读放行、不崩溃。
+2. **无桥回退落盘**：断言 `DSH_HOME/ciyuan-zongmi/s_<sid>__state.json` 实际存在。
+3. **只读存储目录**：新增 `scripts/ro-home-probe.mjs`，用 Node 24 权限模型（`--permission --allow-fs-write=<store>`，DSH_HOME 不在可写白名单）在子进程真实禁止写状态目录，验证只读放行、非只读被拒、不抛异常。（原 `/proc/self` 方案会挂起，已弃用。）
+4. **中途杀进程**：新增 `scripts/kill-mid-write.mjs` 与测试——写入循环中 SIGKILL 后，检查点可完整解析、无损坏 JSON（tmp+rename 原子）。
+5. **门 1 工具**：新增 `scripts/lint.mjs`（116 文件语法检查 + 核心文件规则）、`scripts/cold-start.mjs`（冷启动导入/注册/导出契约）、`scripts/typecheck.mjs`（如实输出 N/A：纯 ESM JavaScript 无 TypeScript/Flow 类型系统）；`package.json` 增加 lint/typecheck/cold-start 脚本。
+6. **文档与证据**：README「本地未入库项」旧措辞与提交清单修正；`red-r3-before-fix.log` 补 `red-r3-meta.log`（HEAD=da0f983、命令、exit=1，事后补记）；`verify-final.log` 绑定 8e4fae6 的说明，新增 `verify-r4.log`（HEAD、9 项命令、退出码）。测试总数 318 / 315 通过 / 3 跳过。
+
+仍未满足（环境限制，本机无法补）：**Maple Code 未测**（只有 DSH 0.3.0-rc.2）；DSH 仅做启动加载与 HTTP 401，未做 `/总秘自检` 交互冒烟；独立模型复核不成立（同模型）。

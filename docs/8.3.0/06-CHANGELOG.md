@@ -30,7 +30,7 @@
 
 ## 测试
 
-- 全量：316 tests / 313 pass / 0 fail / 3 skipped（R3 整改后）；静态检查 14/14；bench 144/144；pstack 与 skills 校验全通过。
+- 全量：318 tests / 315 pass / 0 fail / 3 skipped（R4 整改后）；静态检查 14/14；bench 144/144；pstack 与 skills 校验全通过。
 - 真实宿主：DSH web profile 已做启动加载验证（详见 04）；Maple Code 未测。
 
 ## 不受影响 / 兼容性
@@ -51,3 +51,7 @@
 ## 复核（R3）整改
 
 - 1b29935：once-auth 改用真实命令文本（`argCommandText`），修复 `JSON.stringify(args)` 导致 guard 真接线不生效；边界测试改真断言；补 `not-bootstrapped` 断言与一次性授权端到端测试；真机验证日志补命令/版本快照/退出码；文档同步修正。
+
+## 复核（R4）整改
+
+- 2ca8d88：边界测试补强（无桥落盘断言、Node 权限模型只读存储目录、SIGKILL 原子写、存储不可创建精确断言）；新增 lint / cold-start / typecheck（N/A）脚本与 npm scripts；文档同步修订。

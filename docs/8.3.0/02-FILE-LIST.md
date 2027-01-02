@@ -68,3 +68,10 @@
 - 日志：`docs/8.3.0/logs/red-r3-before-fix.log`、`docs/8.3.0/logs/real-dsh-web-830-verify.log`（v2，含命令/版本快照/退出码）、`docs/8.3.0/logs/verify-final.log`
 - 文档：本目录 01/04/02/06/README 与 `TESTING.md` 更新；`p0-red-on-base.log` 补完整 HEAD
 - 清理过时表述：`plugin-entry.json` 已在 367d0a0 纳入版本库（README/02 的“未入 git”描述已更正）
+
+## R4 整改（2ca8d88）涉及文件
+
+- 修改：`test/p2-boundary.test.mjs`（落盘断言、只读权限模型、SIGKILL 原子写、存储不可创建精确断言）、`package.json`（lint/typecheck/cold-start 脚本）
+- 新增：`scripts/kill-mid-write.mjs`、`scripts/ro-home-probe.mjs`、`scripts/cold-start.mjs`、`scripts/lint.mjs`、`scripts/typecheck.mjs`
+- 日志：`docs/8.3.0/logs/red-r3-meta.log`、`docs/8.3.0/logs/verify-r4.log`
+- 归属更正：`verify-final.log` 由 `c5fbf49` 提交；`real-dsh-web-830*.log` 由 `da0f983` 提交（非 `1b29935`）
