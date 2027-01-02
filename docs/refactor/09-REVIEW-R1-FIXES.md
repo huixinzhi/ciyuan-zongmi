@@ -27,3 +27,9 @@
 - agent-scaling 批准来源：未找到用户批准原句，待用户裁决。
 - 双链隔离第 3 手法：执行者链 A 自检记录未单独成文。
 - 门 3 剩余：存储目录不存在、只读 store 场景未单独跑。
+
+## 补充整改提交后的 HEAD 证据（5258fc4）
+
+- 20270102130405-ndp20r.json / 20270102130415-3xg8a2.json / 20270102130425-cx3wzu.json / 20270102130425-y4meak.json（node scripts/collect-evidence.mjs；gitSha 5258fc42d8c23fed241ac54cebdcf9fb907b99e2）。
+- 全量 367 tests / 364 pass / 3 skipped / 0 fail；static 14/14；lint 0 fail；cold-start PASS。
+- 本提交内容：migrateLegacySteps 缺 1..12 顶级时补占位一级；wbs-numbering 新增 2 测试（压平口径、缺顶级补全）；NUMBERING 部署描述更正；.gitignore 加 red-before.log 例外并入库；docs/refactor/logs/r1-gate3.txt。
