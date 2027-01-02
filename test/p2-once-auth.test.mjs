@@ -34,3 +34,12 @@ test('P2 一次性授权：目标不匹配拒绝、匹配一次消耗、通配/�
   assert.throws(() => grantOnceAuth([], { kind: 'bogus', target: 'x' }), /无效/)
   assert.throws(() => grantOnceAuth([], { kind: 'delete', target: '  ' }), /绑定目标/)
 })
+
+test('P2 一次性授权：bash 文本里的删除命令也识别为 delete（防绕过）', () => {
+  for (const text of ['rm -rf /tmp/x', 'rm /tmp/x', 'rmdir /tmp/dir', 'git rm a.txt', 'sudo rm /tmp/x', 'ls && rm /tmp/x']) {
+    assert.equal(onceAuthNeed({ name: 'bash', categories: ['exec'], text }), 'delete', text)
+  }
+  assert.equal(onceAuthNeed({ name: 'bash', categories: ['exec'], text: 'echo hi' }), '')
+  assert.equal(onceAuthNeed({ name: 'bash', categories: ['exec'], text: 'grep rm file.txt' }), '')
+  assert.equal(onceAuthNeed({ name: 'bash', categories: ['exec'], text: 'grep rmdir file.txt' }), '')
+})

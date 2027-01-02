@@ -224,7 +224,9 @@ test('默认值与返回结构：auth 缺省/undefined 视为 true，categories 
   assert.ok(!getPolicy('write').categories.includes('injected'), '返回的 categories 必须是副本')
 
   const denied = evaluateTool({ name: 'bash', auth: { exec: false } })
-  assert.deepEqual(Object.keys(denied).sort(), ['allow', 'categories', 'known', 'policy', 'reason'])
+  // R2 整改：拒绝结果新增 code（供审计），其余结构不变
+  assert.deepEqual(Object.keys(denied).sort(), ['allow', 'categories', 'code', 'known', 'policy', 'reason'])
+  assert.equal(denied.code, 'exec-revoked')
   assert.ok(Array.isArray(denied.categories) && denied.categories.includes('exec'))
   assert.ok(denied.policy && denied.policy.name === 'bash')
 })

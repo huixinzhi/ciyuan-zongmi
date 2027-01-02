@@ -1,0 +1,77 @@
+{
+  "directory": "8757edfa-9b04-4de9-bd2f-bc59c8972a0a",
+  "active": true,
+  "local": true,
+  "settings": {},
+  "name": "ciyuan-zongmi",
+  "version": "8.3.0",
+  "title": "总秘 · ciyuan-zongmi",
+  "description": "总秘（ciyuan-zongmi）：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；Maple Code / DSH 双宿主。",
+  "icon": "",
+  "web": false,
+  "needsConfig": false,
+  "marketSource": "",
+  "disabledSurfaces": [],
+  "publicConfig": {
+    "reviewEverySteps": 4,
+    "reviewer": "team-reviewer",
+    "instructions": "",
+    "autoExtend": true,
+    "redline": true,
+    "authority": "tiered",
+    "warnTokens": 650000,
+    "mode": "standard"
+  },
+  "schema": {
+    "type": "object",
+    "properties": {
+      "reviewEverySteps": {
+        "type": "number",
+        "default": 4,
+        "description": "每多少轮提醒一次顾问审阅"
+      },
+      "reviewer": {
+        "type": "string",
+        "default": "team-reviewer",
+        "description": "审阅子代理类型"
+      },
+      "instructions": {
+        "type": "string",
+        "default": "",
+        "description": "附加总秘说明"
+      },
+      "autoExtend": {
+        "type": "boolean",
+        "default": true,
+        "description": "自动预测与延伸"
+      },
+      "redline": {
+        "type": "boolean",
+        "default": true,
+        "description": "内置硬红线"
+      },
+      "authority": {
+        "type": "string",
+        "description": "权限：tiered=分级授权（默认：按类别分级，delete/prod 需一次性授权）；full=旧的一步全授；ask=动手前先请示",
+        "default": "tiered"
+      },
+      "warnTokens": {
+        "type": "number",
+        "default": 650000,
+        "description": "上下文达到多少 tokens 时在延伸里额外提醒用 /compact 压缩"
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "light",
+          "standard",
+          "strict"
+        ],
+        "default": "standard",
+        "description": "工作模式：light 轻量 / standard 标准 / strict 严格（不改变高风险操作的安全门槛）"
+      }
+    },
+    "required": []
+  },
+  "issues": []
+}

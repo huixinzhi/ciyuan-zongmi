@@ -71,3 +71,11 @@ test('P2 分级授权端到端：tiered 撤操作权后 web_search 被拒，full
   const allowed = f.guard({ name: 'web_search', arguments: { query: 'x' }, agent: { session: { id: 'auth-full' } } })
   assert.ok(!allowed || !allowed.reason, `full 旧行为应放行：${JSON.stringify(allowed)}`)
 })
+
+test('P2 分级授权：evaluateTool 拒绝时带稳定 code（供审计）', () => {
+  assert.equal(evaluateTool({ name: 'never_seen_tool' }).code, 'unknown-tool')
+  assert.equal(evaluateTool({ name: 'bash', auth: { exec: false, operate: true } }).code, 'exec-revoked')
+  assert.equal(evaluateTool({ name: 'todo_write', auth: { exec: true, operate: false } }).code, 'operate-revoked')
+  assert.equal(evaluateTool({ name: 'web_search', auth: { exec: true, operate: false }, authority: 'tiered' }).code, 'tier-denied')
+  assert.equal(evaluateTool({ name: 'web_search', mainKnown: false }).code, 'orphan-session')
+})
