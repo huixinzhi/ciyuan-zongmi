@@ -1,0 +1,45 @@
+== 插件目录同步验证（HEAD=7c3ba5dc6f787b6548dd47f95ed69714ff5a8e64）==
+repo_apply_sha=5a006ec4e2fa57df735c079b337ace76334adc600996a4d82487156844bb1229
+note: 本次运行在 7c3ba5dc6f787b6548dd47f95ed69714ff5a8e64 工作树，仅新增本日志文件（docs/refactor/logs/sync-verify4.txt）；提交后可用 git diff --stat 7c3ba5dc6f787b6548dd47f95ed69714ff5a8e64..HEAD -- lib test scripts 复核代码树未变。
+--- /root/.dsh/dsh-go/plugins/dsh-zongmi ---
+cwd=/root/.dsh/dsh-go/plugins/dsh-zongmi
+apply_sha=5a006ec4e2fa57df735c079b337ace76334adc600996a4d82487156844bb1229
+cold-start PASS | name=ciyuan-zongmi | tools=23 | commands=总秘自检,zongmi | guards=1 | mode=standard
+cold_exit=0
+PASS | 核心文件齐全
+PASS | JS/MJS 语法检查（143 个文件）
+PASS | JSON 配置合法（3 个）
+PASS | 相对模块引用存在
+PASS | 模块可导入（12 个）
+PASS | index.js 插件导出完整 | name=ciyuan-zongmi
+PASS | 工具注册名唯一（23 个）
+PASS | 关键工具已注册
+PASS | plugin-entry.json 字段完整
+PASS | 版本一致（package.json <-> plugin-entry.json） | 8.3.0 / 8.3.0
+PASS | package.json 入口与打包清单完整 | files=18
+PASS | 核心默认值一致（步数 12/5、warnTokens 650000）
+PASS | plugin-entry.json 的 warnTokens 与默认一致
+PASS | 无明显占位内容（TODO/FIXME/未实现）
+STATIC: 14 pass / 0 fail
+static_exit=0
+--- /root/.dsh/profiles/web/node_modules/ciyuan-zongmi ---
+cwd=/root/.dsh/profiles/web/node_modules/ciyuan-zongmi
+apply_sha=5a006ec4e2fa57df735c079b337ace76334adc600996a4d82487156844bb1229
+cold-start PASS | name=ciyuan-zongmi | tools=23 | commands=总秘自检,zongmi | guards=1 | mode=standard
+cold_exit=0
+PASS | 核心文件齐全
+PASS | JS/MJS 语法检查（143 个文件）
+PASS | JSON 配置合法（3 个）
+PASS | 相对模块引用存在
+PASS | 模块可导入（12 个）
+PASS | index.js 插件导出完整 | name=ciyuan-zongmi
+PASS | 工具注册名唯一（23 个）
+PASS | 关键工具已注册
+PASS | plugin-entry.json 字段完整
+PASS | 版本一致（package.json <-> plugin-entry.json） | 8.3.0 / 8.3.0
+PASS | package.json 入口与打包清单完整 | files=18
+PASS | 核心默认值一致（步数 12/5、warnTokens 650000）
+PASS | plugin-entry.json 的 warnTokens 与默认一致
+PASS | 无明显占位内容（TODO/FIXME/未实现）
+STATIC: 14 pass / 0 fail
+static_exit=0

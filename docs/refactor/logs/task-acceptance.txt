@@ -1,0 +1,26 @@
+== 总秘任务验收记录 T11–T15（导出时间 2027-01-02T15:56:07.930Z）==
+
+T11 [done] 补跑门3两个场景（存储目录不存在、只读store）并记录
+  acceptance: -
+  evidence: docs/refactor/logs/r1-gate3-extra.txt；scripts/missing-store-probe.mjs 与 ro-store-probe.mjs；evidence/20270102144243-hrkl7j.json（gitSha ffdfaaf，exit 0）
+  note: 验收通过：门 3 两探针实跑存证（r1-gate3-extra.txt）；只读 store 首跑发现 fail-closed 缺口并修复，重跑 nonReadReason=开工门禁
+
+T12 [done] 补双链链A自检记录
+  acceptance: 链A自检有可复核记录
+  evidence: docs/refactor/14-CHAIN-A-SELFCHECK.md；docs/refactor/logs/r1-chain-a-raw.txt；提交 ffdfaaf
+  note: 验收通过：链 A 自检成文（14-CHAIN-A-SELFCHECK.md：三问+diff+原始输出）
+
+T13 [done] 部署同步+重启+冒烟
+  acceptance: 插件加载、23工具/2命令/1guard、自检通过
+  evidence: 部署目录 /root/.dsh/dsh-go/plugins/dsh-zongmi 与 /root/.dsh/profiles/web/node_modules/ciyuan-zongmi 冷启动输出 PASS；sha256sum 对照仓库 index.js bad20ca6…
+  note: 验收通过：两处部署目录同步到 ffdfaaf 且 cold-start PASS；真实宿主重启与 /总秘自检 待用户确认后做（当前宿主承载本会话）
+
+T14 [done] 提交并（若远程可用）推送
+  acceptance: git 状态干净、提交成功
+  evidence: git log --oneline -1 = ffdfaaf；git status main...origin/main [ahead 68]；push 原始报错已记录
+  note: 验收通过：本地提交 ffdfaaf 完成；push 失败（无 GitHub 凭据），本地领先 origin/main 68
+
+T15 [todo] 执行：继续，全部搞完没问题再说
+  acceptance: -
+  evidence: -
+  note: 打回：B5 复核不通过：代码缺口已闭合（device 门禁/全量 370/367/3/0），剩证据/文档项待补（sync-verify2 head 不符、14 文档提交清单、red_exit 矛盾、763b548 静态四项输出、验收记录）

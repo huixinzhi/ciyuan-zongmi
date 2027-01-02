@@ -2,8 +2,8 @@
 
 - 口径来源：lib/review-gates.mjs 手法 3「双链隔离只比差异」——链 A 执行者自检（三问 + diff + 原始输出）；链 B 复核者盲审（任务单原文 + diff + 测试输出，无 A 解释）；作者只裁决差异处。
 - 自检者：执行者（lead）；对端任务单：R1 / B2（复核者 team-reviewer-r9）。
-- 范围：7aa178b..HEAD（763b548）之间 R1 相关整改与 M4-3 拆分，另加本轮门 3 两场景补跑与只读 store 修复。
-- 原始输出存证：[r1-chain-a-raw.txt](logs/r1-chain-a-raw.txt)、[r1-gate3-extra.txt](logs/r1-gate3-extra.txt)、[r1-red-green.txt](logs/r1-red-green.txt)、[sync-verify2.txt](logs/sync-verify2.txt)。
+- 范围：7aa178b..HEAD（7c3ba5d）之间 R1 相关整改与 M4-3 拆分，另加本轮门 3 两场景补跑与只读 store 修复；d38933c、7c3ba5d 及后续文档/日志提交不改 lib/test/scripts 代码树（可用 git diff --stat 763b548..HEAD -- lib test scripts 复核）。
+- 原始输出存证：[r1-chain-a-raw.txt](logs/r1-chain-a-raw.txt)、[r1-gate3-extra.txt](logs/r1-gate3-extra.txt)、[r1-red-green.txt](logs/r1-red-green.txt)、[sync-verify2.txt](logs/sync-verify2.txt)、[sync-verify3.txt](logs/sync-verify3.txt)、[sync-verify4.txt](logs/sync-verify4.txt)、[r3-verify-763b548.txt](logs/r3-verify-763b548.txt)、[task-acceptance.txt](logs/task-acceptance.txt)。
 
 ## 三问（执行者自答）
 
@@ -34,7 +34,7 @@
 
 - `git diff --stat 7aa178b..HEAD` 尾部：131 files changed, 15396 insertions(+), 4374 deletions(-)。
 - 提交清单（7aa178b..763b548）与工作区未提交清单见 logs/r1-chain-a-raw.txt。
-- 上述改动已随提交 ffdfaaf、bc1e394、17efd98、7b77a41、0b4a32b、cdca76c、763b548 入库，及 B5 修补提交（工作区干净）。
+- 上述改动已随提交 ffdfaaf、bc1e394、17efd98、7b77a41、0b4a32b、cdca76c、763b548、d38933c、7c3ba5d 入库（工作区干净）。
 
 ## 结论
 

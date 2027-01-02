@@ -72,4 +72,4 @@
 - M5 死代码：M5-1 清理 lib/event-log.mjs 的 writeJsonAtomic（全仓库零引用，见 08-M5-DEADCODE.md）；其余候选在文件内有使用，保留。
 - R1 复核整改（e03a151）：done 后补送验修好（一级进度可达 12/12）+ MAX_STEPS=80 与 verified 持久化测试；其余项见 09-REVIEW-R1-FIXES.md。
 - 非 git 目录证据版本校验拒绝（已知边界）。
-- Maple Code 未测；DSH 交互冒烟需重启宿主；同模型复核不构成独立复核；守枢 A19 拦下 subagent 复核；未推送未发布。
+- Maple Code 未测；DSH 交互冒烟需重启宿主；同模型复核不构成独立复核；守枢 A19 拦下 subagent 复核；未推送未发布（GitHub 推送失败：无凭据，报错 fatal: could not read Username for 'https://github.com'）。
