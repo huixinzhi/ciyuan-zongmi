@@ -2,13 +2,13 @@
 
 总秘是一个给 AI 会话加工作流程的 DSH 插件。它不提供模型，提供的是规则和工具：一轮对话里先复述目标、给出判断，再按定好的方案动手，做完用实际产物验证，交付前做独立复核，结尾留 5 条延伸。
 
-插件包含提示词规则、24 个工具，以及 60 个来自 pstack 的工程技能。支持的宿主是 Maple Code、DSH-Go App、DSH 桌面与 CLI。当前版本 `8.2.0-ciyuan.5`，MIT 许可，免费使用。其他 Agent 软件可以照 [PORTABLE.md](PORTABLE.md) 接入。
+插件包含提示词规则、23 个工具，以及 60 个来自 pstack 的工程技能。支持的宿主是 Maple Code、DSH-Go App、DSH 桌面与 CLI。当前版本 `8.3.0`，MIT 许可，免费使用。其他 Agent 软件可以照 [PORTABLE.md](PORTABLE.md) 接入。
 
 ## 安装
 
 - 手机从链接导入：在 **设置 → 插件 → 从链接导入插件** 填入 `.tgz` 直链，不要填 Release 页面地址。当前版本链接：
 
-  `https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.2.0-ciyuan.5/ciyuan-zongmi-8.2.0-ciyuan.5.tgz`
+  `https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.3.0/ciyuan-zongmi-8.3.0.tgz`
 
 - 手机从本地导入：下载 [Release](https://github.com/huixinzhi/ciyuan-zongmi/releases) 的 `.tgz` → 设置 → 插件 → 从本地导入 → 重启宿主。
 - 电脑（DSH 桌面 / CLI）：下载 `-pc.zip` 解压，按 [README-电脑端.md](README-电脑端.md) 运行 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）。
