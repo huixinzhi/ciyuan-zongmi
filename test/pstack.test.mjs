@@ -43,9 +43,11 @@ test('pstackHint 返回常驻原则并按任务补充相关技能', () => {
   assert.ok(!h.includes('…）'))
 })
 
-test('接线：index.js 注册 zongmi_skill、pre-step 注入、package files 含 pstack', () => {
+test('接线：index.js 注册 zongmi_skill（M4-3 抽到 lib/tools/skill.mjs）、pre-step 注入、package files 含 pstack', () => {
   const s = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-  assert.match(s, /name:\s*['"]zongmi_skill['"]/)
+  const skillSrc = readFileSync(new URL('../lib/tools/skill.mjs', import.meta.url), 'utf8')
+  assert.match(s, /registerTool\(makeSkillTool\(/)
+  assert.match(skillSrc, /name:\s*['"]zongmi_skill['"]/)
   assert.match(s, /parts\.push\(\s*pstackHint\(/)
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.ok(pkg.files.includes('pstack'))

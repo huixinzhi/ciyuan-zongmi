@@ -51,6 +51,10 @@ import { DEFAULTS, CONFIG_KEYS, normCfg, clip } from './lib/config.mjs'
 import { runSelfcheck } from './lib/selfcheck.mjs'
 import { makeReframeTool } from './lib/tools/reframe.mjs'
 import { makeTradeoffTool } from './lib/tools/tradeoff.mjs'
+import { createPackagesProbe } from './lib/plugins-probe.mjs'
+import { makeSkillTool } from './lib/tools/skill.mjs'
+import { makeOrchestrateTool } from './lib/tools/orchestrate.mjs'
+import { makeUnderstandTool } from './lib/tools/understand.mjs'
 export { Config } from './lib/config.mjs'
 
 export const name = 'ciyuan-zongmi'
@@ -2425,99 +2429,11 @@ export function apply(ctx, config) {
     } catch {}
     return false
   }
-  function probePackages() {
-    if (probe.dynamicPackages && Date.now() - (probe.packagesAt || 0) < 60000) return probe.dynamicPackages
-    probe.packagesAt = Date.now()
-    const extras = []
-    const seen = new Set()
-    const addPkg = (pkg) => {
-      if (!pkg?.name || pkg.name === name || pkg.name === 'dsh-zongmi') return
-      if (pkg.name.startsWith('@deepseek-ai/')) return
-      if (PLUGIN_CATALOG.some((x) => x.name === pkg.name) || seen.has(pkg.name)) return
-      seen.add(pkg.name)
-      extras.push({
-        name: pkg.name, title: clip(pkg.dshGo?.title || pkg.title || pkg.name, 30),
-        summary: clip(pkg.description || '', 100), triggers: [],
-        entry: ['（动态发现，未收录入口：用工具列表 / skills_list 确认）'],
-      })
-    }
-    // Maple Code 的包目录 + DSH 本地插件目录
-    const home = process.env.DSH_HOME || join(homedir(), '.dsh')
-    for (const dir of [PACKAGES_DIR, join(home, 'dsh-go', 'plugins')]) {
-      let entries
-      try { entries = readdirSync(dir, { withFileTypes: true }) } catch { continue }
-      for (const ent of entries) {
-        if (!ent.isDirectory() || ent.name.startsWith('workspaces-') || ent.name.startsWith('.')) continue
-        try { addPkg(JSON.parse(readFileSync(join(dir, ent.name, 'package.json'), 'utf8'))) } catch {}
-      }
-    }
-    // DSH 已启用 profile：只列 bundles 里的第三方插件（未启用的旧包不算“已装”）
-    for (const profileName of ['web', 'desktop']) {
-      const profileDir = join(home, 'profiles', profileName)
-      let manifest
-      try { manifest = JSON.parse(readFileSync(join(profileDir, 'package.json'), 'utf8')) } catch { continue }
-      const bundles = manifest?.dsh?.profile?.bundles
-      if (!Array.isArray(bundles)) continue
-      for (const bundleName of bundles) {
-        if (typeof bundleName !== 'string' || !bundleName || bundleName.startsWith('@deepseek-ai/')) continue
-        try { addPkg(JSON.parse(readFileSync(join(profileDir, 'node_modules', ...bundleName.split('/'), 'package.json'), 'utf8'))) } catch {}
-      }
-    }
-    probe.dynamicPackages = extras
-    return extras
-  }
-  registerTool({
-      name: 'zongmi_orchestrate',
-      description: '总秘插件调度：按任务关键词匹配已装插件与入口，给调度单（推荐插件、入口、顺序、冲突提醒）。不确定用什么时调用。',
-      parameters: {
-        type: 'object',
-        properties: { task: { type: 'string', description: '任务描述（不传用当前方案与用户原话）' } },
-        additionalProperties: false,
-      },
-      output: TOOL_OUTPUT,
-      timeoutMs: 15000,
-      execute: async (args = {}, exec) => {
-        const { s } = await withSession(exec)
-        const taskText = clip(args?.task, 300) || [s?.decision?.goal, s?.decision?.text, s?.lastUserText].filter(Boolean).join(' ')
-        return formatOrchestration(taskText, matchCatalog(taskText), probePackages())
-      },
-  })
+  const probePackages = createPackagesProbe({ probe, packagesDir: PACKAGES_DIR, pluginName: name })
+  registerTool(makeOrchestrateTool({ withSession, probePackages, output: TOOL_OUTPUT }))
 
   // ---------------------------------------------------------------- 工具 8b：zongmi_skill（pstack 技能库）
-  registerTool({
-      name: 'zongmi_skill',
-      description: 'pstack 工程技能库（60 个技能，含 24 条原则，随总秘内置）：route=任务描述（先分类，只返回任务类型与建议技能名，不返回全文）；无参列技能索引；query 关键词搜索；name 取技能或 playbook 全文（如 poteto-mode、tdd、principle-laziness-protocol、poteto-mode/playbooks/bug-fix）。任务型开工前先 route 再按需读。',
-      parameters: {
-        type: 'object',
-        properties: {
-          route: { type: 'string', description: '任务描述：先分类，返回任务类型与建议先读的技能名（不返回全文）' },
-          name: { type: 'string', description: '技能名或子文件，如 poteto-mode / principle-laziness-protocol / poteto-mode/playbooks/bug-fix' },
-          query: { type: 'string', description: '关键词搜索技能名与描述' },
-          max: { type: 'integer', description: '返回最大字符数（name 读取时有效，默认 12000，上限 40000）' },
-        },
-        additionalProperties: false,
-      },
-      output: TOOL_OUTPUT,
-      timeoutMs: 15000,
-      execute: async (args = {}) => {
-        const routeText = clip(args?.route, 400)
-        if (routeText) return formatRoute(routeTask(routeText))
-        const name = clip(args?.name, 200)
-        if (name) {
-          const r = pstackRead(name, args?.max)
-          if (!r) return `【总秘·pstack】没有找到技能「${name}」。先调 zongmi_skill() 看索引，或 zongmi_skill(query=…) 搜索。`
-          return `【总秘·pstack】${r.name} · ${r.path} · ${r.lines} 行${r.truncated ? `（已截断到前 ${r.text.length} 字符，可用 max 调大）` : ''}\n${r.text}`
-        }
-        const query = clip(args?.query, 200)
-        if (query) {
-          const hits = pstackSearch(query, 10)
-          if (!hits.length) return `【总秘·pstack】没有匹配「${query}」的技能。`
-          return `【总秘·pstack】匹配「${query}」${hits.length} 个：\n` + hits.map((s) => `- ${s.name}：${s.description || '（无描述）'}`).join('\n')
-        }
-        const list = pstackIndex()
-        return `【总秘·pstack】共 ${list.length} 个技能（原文在 pstack/skills/，用 zongmi_skill(name=…) 取全文；poteto-mode 是总入口）：\n` + list.map((s) => `- ${s.name}${s.hasPlaybooks ? '（含 playbooks）' : ''}`).join('\n')
-      },
-  })
+  registerTool(makeSkillTool({ output: TOOL_OUTPUT }))
 
   // ---------------------------------------------------------------- 工具 9：zongmi_memory
   registerTool({
@@ -2705,28 +2621,7 @@ export function apply(ctx, config) {
   registerTool(makeReframeTool({ withSession, output: TOOL_OUTPUT }))
 
   // ---------------------------------------------------------------- 工具 15：zongmi_understand
-  registerTool({
-      name: 'zongmi_understand',
-      description: '总秘·读懂用户：判断用户这句话是否模糊，给出「我这样理解你的话」复述 + 没说清的点 + 2-3 个可能意思让用户一句话挑。text 不传用用户最近原话。',
-      parameters: { type: 'object', properties: { text: { type: 'string', description: '用户原话（不传用最近一条用户消息）' } }, additionalProperties: false },
-      output: TOOL_OUTPUT,
-      timeoutMs: 10000,
-      execute: async (args = {}, exec) => {
-        const { sid, s } = await withSession(exec)
-        const raw = clip(args?.text, LIMITS.userText) || clip(s?.lastUserText || '', LIMITS.userText)
-        if (!raw) return '【总秘·读懂用户】没有可分析的话（请传 text）。'
-        const r = readIntent(raw)
-        if (s) {
-          s.reading = { at: nowIso(), raw: clip(raw, 80), guess: r.guess, vague: r.vague, choices: r.choices }
-          if (sid) saveState(sid)
-        }
-        const out = ['【总秘·读懂用户】用户原话：' + clip(raw, 80), '我这样理解：' + r.guess]
-        out.push(r.vague ? `⚠ 表达比较宽：${r.missing || '范围可大可小'}` : '意思还算清楚，可以直接干')
-        if (r.vague) out.push('可能的几种意思（让用户一句话挑）：' + r.choices.map((c, i) => `${i + 1}. ${c}`).join('  ') + '｜回复开头先复述「你要的是…，对吗？」再动手')
-        out.push(panShuText('understand', { text: raw }))
-        return out.join('\n')
-      },
-  })
+  registerTool(makeUnderstandTool({ withSession, saveState, limits: LIMITS, output: TOOL_OUTPUT }))
 
   // ---------------------------------------------------------------- 工具 15b：zongmi_clarify（内嵌提问引导）
   registerTool({

@@ -70,11 +70,16 @@ for (const rel of importTargets) {
 check(`模块可导入（${importTargets.length} 个）`, badImport.length === 0, badImport.join('；').slice(0, 300))
 check('index.js 插件导出完整', !!idxMod && typeof idxMod.apply === 'function' && typeof idxMod.name === 'string', idxMod ? `name=${idxMod.name}` : '未导入')
 
-// 6) 工具注册名称：唯一且关键工具齐全
+// 6) 工具注册名称：唯一且关键工具齐全（内联 registerTool + lib/tools/ 工厂两处都算）
 const indexSrc = readFileSync(join(ROOT, 'index.js'), 'utf8')
-const names = [...indexSrc.matchAll(/registerTool\(\{\s*name:\s*'([^']+)'/g)].map((m) => m[1])
+let toolsSrc = ''
+try { for (const f of readdirSync(join(ROOT, 'lib', 'tools')).filter((x) => x.endsWith('.mjs'))) toolsSrc += readFileSync(join(ROOT, 'lib', 'tools', f), 'utf8') + '\n' } catch {}
+const names = [
+  ...[...indexSrc.matchAll(/registerTool\(\{\s*name:\s*'([^']+)'/g)].map((m) => m[1]),
+  ...[...toolsSrc.matchAll(/^\s*name:\s*'([^']+)'/gm)].map((m) => m[1]),
+]
 const dup = names.filter((n, i) => names.indexOf(n) !== i)
-check(`工具注册名唯一（${names.length} 个 registerTool）`, dup.length === 0 && names.length >= 20, dup.join(', '))
+check(`工具注册名唯一（${names.length} 个）`, dup.length === 0 && names.length >= 20, dup.join(', '))
 const mustHave = ['zongmi_status', 'zongmi_brief', 'zongmi_task', 'zongmi_review', 'zongmi_veto', 'zongmi_skill', 'zongmi_close']
 const missTools = mustHave.filter((n) => !names.includes(n))
 check('关键工具已注册', missTools.length === 0, missTools.join(', '))
