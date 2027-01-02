@@ -15,8 +15,8 @@ node --test test/*.mjs
 npm pack
 ```
 
-- 文档（README / DESIGN / PORTABLE）与实现要同步，不夸大，做不到的写明边界。
-- 行为有变更时在 README「版本记录」加一条：改了什么、怎么验证的。
+- 文档（README / DESIGN / TESTING / PORTABLE / adapters / docs）与实现要同步，不夸大，做不到的写明边界。
+- 行为有变更时在 DESIGN.md「版本记录」加一条：改了什么、怎么验证的。
 - 核心不变量见 `DESIGN.md` 的「核心不变量与适配层」。
 
 ## 核心不变量
@@ -24,4 +24,4 @@ npm pack
 - 总秘模式强制生效，不提供会话级关闭。
 - 工具调用拦截按 guard 的顺序走。
 - 验收只凭实际产物，复核要 `zongmi_review(record)` 记录才算。
-- 每轮输出 5 条延伸，文档不写代码里没有的功能。
+- 每轮输出 5 条延伸（前 3 条延伸 + 后 2 条推演），文档不写代码里没有的功能。

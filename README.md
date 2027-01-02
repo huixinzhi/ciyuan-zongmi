@@ -37,6 +37,17 @@ AI 很会写代码，但往往只负责「写」。真实工程里的麻烦，�
 
 另有 `zongmi_status`（状态总览）与 `zongmi`（自检）。默认全授执行权与操作权；只有不可逆或对外生效的动作先确认。`/zongmi off` 无效，停用只能在宿主插件管理里禁用或卸载。
 
+## 文档
+
+- [DESIGN.md](DESIGN.md)：设计、核心不变量与版本记录
+- [TESTING.md](TESTING.md)：离线测试体系与基线
+- [CONTRIBUTING.md](CONTRIBUTING.md)：反馈与提 PR
+- [PORTABLE.md](PORTABLE.md)：可粘贴到其它 AI 软件的通用版
+- [adapters/README.md](adapters/README.md)：各宿主落点
+- [docs/WORKFLOW.md](docs/WORKFLOW.md)：总秘工作流程
+- [docs/STANDARDS.md](docs/STANDARDS.md)：文档标准
+- [docs/STRUCTURE.md](docs/STRUCTURE.md)：仓库结构地图
+
 ## 安装
 
 - 手机从链接导入：在 **设置 → 插件 → 从链接导入插件** 填入 `.tgz` 直链。不要填 Release 页面地址，页面链接会被应用拒绝。当前版本直链：`https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.2.0-ciyuan.5/ciyuan-zongmi-8.2.0-ciyuan.5.tgz`。

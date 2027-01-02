@@ -30,7 +30,7 @@
 
 测试：`node --test test/*.test.mjs`；`test/` 下是行为测试。改了提示词话术后要人工回读 `ROLE_PROMPT` 与实现是否一致，测试断言不一定覆盖话术。
 
-## 工具（22 个 zongmi_* + download_file，共 23 个；download_file 需宿主 jobs 服务）
+## 工具（22 个 zongmi_* + zongmi 自检 + download_file，共 24 个；download_file 需宿主 jobs 服务）
 
 - 开工：`zongmi_brief`（自动补全理解/判断/拍板/任务/做完的标准/可能踩的坑/延伸）、`zongmi_status`、`zongmi`（自检）
 - 决策：`zongmi_decide`、`zongmi_veto`（soft/hard + 内置红线 + guard）
@@ -68,7 +68,7 @@
 ### 8.0.0-ciyuan.11：枢四器官与收敛复核
 
 - 并入守枢 / 判枢 / 敛枢 / 校枢；`zongmi_review` 缺证或违规时自动把 pass 降为 reject；意图否决与 `/zongmi release <An>`；校准输出。
-- 阈值调整：步数上限 12、自动压缩 128000 tokens、上下文提醒 650000 tokens；详见 README 版本记录。
+- 阈值调整：步数上限 12、自动压缩 128000 tokens、上下文提醒 650000 tokens；详见本文版本记录。
 
 ### 8.0.0-ciyuan.10：预测校准加固与单测
 
