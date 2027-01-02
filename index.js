@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.2.0-ciyuan.4）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.2.0-ciyuan.5）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -397,6 +397,8 @@ function shouShuPlanCheck(s, text, vetoes = []) {
 
 export function apply(ctx, config) {
   let dshGoService = null
+  // Maple Code 宿主要求用 inject 拿到的 dshCtx 调 refresh（ctx.get 拿到的服务调 refresh 会抛错）
+  let dshGoCtx = null
   const getDshGo = () => {
     if (dshGoService) return dshGoService
     try { dshGoService = ctx.get('dshGo') || null } catch {}
@@ -625,12 +627,12 @@ export function apply(ctx, config) {
   // 让宿主把胶囊/面板的 feed 标成 stale：客户端（Maple Code）下一轮拉取时就会重新取数
   const pokeFeeds = (sid) => {
     try {
-      const svc = getDshGo()
-      if (!svc || typeof svc.refresh !== 'function') return
+      const svc = dshGoCtx?.dshGo || getDshGo()
+      if (!svc || typeof svc.refresh !== 'function') { log('pokeFeeds：dshGo.refresh 不可用'); return }
       const scope = sid ? { sessionId: sid } : {}
       svc.refresh('strip', scope)
       svc.refresh(PANEL_ID, scope)
-    } catch {}
+    } catch (e) { log(`pokeFeeds 刷新失败：${e?.message ?? e}`) }
   }
 
   function makeEmptyState() {
@@ -1253,6 +1255,17 @@ export function apply(ctx, config) {
         await ready
         const s = await loadSession(sid)
         refreshContext(sid, s, payload.agent?.session, payload.agent)
+        bumpTurn(s)
+        try {
+          if (!s.tasks.some((t) => t.state === 'doing')) {
+            const firstTodo = s.tasks.find((t) => t.state === 'todo' && !t.placeholder)
+            if (firstTodo) {
+              firstTodo.state = 'doing'
+              firstTodo.updatedAt = nowIso()
+              pushEvent(s, 'task', `自动开始 ${firstTodo.id}：${clip(firstTodo.title, 40)}`)
+            }
+          }
+        } catch {}
         s.liveTurn ??= { startedAt: Date.now(), tools: 0, history: [] }
         s.liveTurn.step = 1
         s.liveTurn.substeps = 0
@@ -1372,6 +1385,7 @@ export function apply(ctx, config) {
   }
   try {
     ctx.inject(['dshGo'], (dshCtx) => {
+    dshGoCtx = dshCtx
     if (typeof dshCtx.dshGo?.onBeforeSend === 'function') {
       dshCtx.dshGo.onBeforeSend(async (input) => {
         try {
@@ -1525,7 +1539,6 @@ export function apply(ctx, config) {
         const s = await loadSession(sid)
         if (!s.liveTurn) s.liveTurn = { startedAt: Date.now(), step: 0, tools: 0, lastTool: '', lastDone: '', phase: 'queued', history: ['收到新请求'] }
         recordRequest(s, text, data.id)
-        bumpTurn(s)
         saveState(sid)
       } catch {}
     })
@@ -2080,6 +2093,13 @@ export function apply(ctx, config) {
           createdTasks.push(addTask(s, { title: '执行：' + clip(goal, 40), detail: '按定下的方案做完并自验；交付前 zongmi_review → zongmi_close', phase: '理解' }))
         }
         const firstTask = createdTasks[0] || openExisting[0] || null
+        try {
+          if (firstTask && firstTask.state === 'todo' && !s.tasks.some((t) => t.state === 'doing')) {
+            firstTask.state = 'doing'
+            firstTask.updatedAt = nowIso()
+            pushEvent(s, 'task', `自动开始 ${firstTask.id}：${clip(firstTask.title, 40)}`)
+          }
+        } catch {}
 
         let extPlan = { next: [], add: [], risks: [] }
         try { extPlan = planExtension([goal, intent, decisionText].join(' '), 6) } catch {}
@@ -3813,6 +3833,8 @@ export function apply(ctx, config) {
     if (s.tasks.length) {
       blocks.push({ type: 'progress', value: pg.done, max: Math.max(pg.total, 1) })
       blocks.push({ type: 'text', tone: 'muted', text: `任务进度 ${pg.done}/${pg.total}（${pg.pct}%）` + (active.length ? `｜拦下 ${active.length}` : '') })
+      const curTask = s.tasks.find((t) => t.state === 'doing') || s.tasks.find((t) => t.state === 'todo') || s.tasks.find((t) => t.state !== 'done')
+      if (curTask) blocks.push({ type: 'text', text: `当前：${curTask.id} · ${STATE_LABEL[curTask.state] || curTask.state} ${clip(curTask.title, 24)}` })
     }
     try {
       blocks.push({ type: 'steps', items: panelStages(s) })
@@ -3946,6 +3968,7 @@ export function apply(ctx, config) {
 
   try {
     ctx.inject(['dshGo'], (dshCtx) => {
+    dshGoCtx = dshCtx
     if (!hostAdapter().hasUi) return
     try {
     dshCtx.dshGo.panel(PANEL_ID, {
@@ -3990,6 +4013,7 @@ export function apply(ctx, config) {
   }
   try {
     ctx.inject(['dshGo'], (dshCtx) => {
+    dshGoCtx = dshCtx
     if (!hostAdapter().hasUi) return
     try {
     dshCtx.dshGo.strip('strip', (scope, emit) => {
