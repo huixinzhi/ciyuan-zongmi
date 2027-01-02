@@ -68,7 +68,7 @@
 
 ## 十一、尚未解决
 
-- M4 后续：apply 仍约 3,700 行，工具注册 / 命令 handler / guard 中间件未继续抽取（风险高）。
+- M4 后续：M4-2 把 runSelfcheck 抽到 lib/selfcheck.mjs（+2 测试）；apply 仍约 3,900 行，工具注册 / 命令 handler / guard 中间件未继续抽取（风险高）。
 - M5 死代码清理未做（未按猜测删掉任何代码）。
 - 非 git 目录证据版本校验拒绝（已知边界）。
 - Maple Code 未测；DSH 交互冒烟需重启宿主；同模型复核不构成独立复核；守枢 A19 拦下 subagent 复核；未推送未发布。
