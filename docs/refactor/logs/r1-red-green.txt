@@ -1,0 +1,28 @@
+== red: 旧判定（去掉 includes(read)）跑 p2-boundary ==
+Kenny
+red_exit=0
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: '',
+    expected: /状态不可写/,
+    operator: 'match',
+    diff: 'simple'
+  }
+--- 失败断言节选 ---
+✖ 边界：只读 store 下 brief 后非只读全部被拒（含非 GATED 工具，连续第二次不放行），只读放行、不崩溃 (311.045469ms)
+✖ failing tests:
+✖ 边界：只读 store 下 brief 后非只读全部被拒（含非 GATED 工具，连续第二次不放行），只读放行、不崩溃 (311.045469ms)
+  AssertionError [ERR_ASSERTION]: device 类非只读（mcp__phone__tap）也应被拒：{"roAllow":true,"roReason":"","nonReadReason":"【总秘·状态不可写】会话状态保存失败（存储目录不可写），已拒绝需要权限的工具「web_search」；只读工具仍可用。修复存储后再调用 zongmi_brief 重新登记。","secondNonReadReason":"【总秘·状态不可写】会话状态保存失败（存储目录不可写），已拒绝需要权限的工具「web_search」；只读工具仍可用。修复存储后再调用 zongmi_brief 重新登记。","nonGatedReason":"【总秘·状态不可写】会话状态保存失败（存储目录不可写），已拒绝需要权限的工具「todo_write」；只读工具仍可用。修复存储后再调用 zongmi_brief 重新登记。","deviceReason":"","threw":"","briefThrew":"","briefOut":"【总秘·开工单】\n我理解你要的：只读 store 探针 → 你要我把这件事办完，结果能直接用\n⚠ 你这句话说得比较宽（没说清具体对象（哪个文件／哪一步／哪个功能））：回复开头先一句话复述「你要的是…，对吗？」，再给 2-3 个可能意思让用户"}
+    expected: /状态不可写/,
+
+== green: 恢复修复后跑 p2-boundary ==
+green_exit=0
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 959.591771
