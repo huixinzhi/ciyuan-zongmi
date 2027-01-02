@@ -43,6 +43,8 @@ test('适配器契约：三平台各自的能力差异', () => {
   assert.ok(adapterFor('maple-code').absentServices.includes('jobs'))
   assert.equal(adapterFor('maple-code').subagentHint, 'subagent_type')
   assert.equal(adapterFor('dsh-desktop').subagentHint, 'subagent')
+  assert.equal(adapterFor('dsh-go').toolStyle, 'dsh')
+  assert.equal(adapterFor('maple-code').toolStyle, 'maple')
 })
 
 test('detectHost 返回适配器；ctx.get 抛错不崩', () => {

@@ -122,3 +122,13 @@ test('zongmi_agents plan 把计划登记成总秘任务与步骤', async () => w
   assert.match(steps, /\[1\] 调研/)
   assert.match(steps, /\[3\] 复核/)
 }))
+
+test('复核任务单的 subagent 调用提示随平台变化', async () => withEnv(async () => {
+  const maple = bootPlatform('maple-code', 'plat-brief-maple')
+  const m = await maple.callTool('zongmi_review', { action: 'brief' }, 'plat-brief-maple')
+  assert.match(m, /subagent_type=team-reviewer/)
+  const go = bootPlatform('dsh-go', 'plat-brief-go')
+  const g = await go.callTool('zongmi_review', { action: 'brief' }, 'plat-brief-go')
+  assert.match(g, /DSH 主机：description \+ prompt/)
+  assert.doesNotMatch(g, /subagent_type/)
+}))

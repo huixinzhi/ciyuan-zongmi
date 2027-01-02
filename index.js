@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.2.0-ciyuan.2）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.2.0-ciyuan.3）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -2497,7 +2497,7 @@ export function apply(ctx, config) {
           convLine,
           `会话已进行 ${s.turns || 0} 轮；交付前用 subagent 完成独立第二模型复核（只复核、不动手）。`,
           '',
-          '第 1 步：调用 subagent（DSH 主机：description + prompt，可选 name/provider/model；Maple Code 主机另传 subagent_type=' + reviewer + '）：',
+          `第 1 步：调用 subagent（${hostAdapter().subagentHint === 'subagent_type' ? 'Maple Code 主机另传 ' + hostAdapter().subagentHint + '=' + reviewer : 'DSH 主机：description + prompt，可选 name/provider/model'}）：`,
           '  - description: "总秘独立复核"',
           '  - prompt: 下面「复核提示」全文 + 复核材料',
           '',
@@ -3963,6 +3963,7 @@ export function apply(ctx, config) {
 
   try {
     ctx.inject(['dshGo'], (dshCtx) => {
+    if (!hostAdapter().hasUi) return
     try {
     dshCtx.dshGo.panel(PANEL_ID, {
       view: () => ({ v: 2, type: 'stack', children: { $: 'data.blocks' } }),
@@ -4006,6 +4007,7 @@ export function apply(ctx, config) {
   }
   try {
     ctx.inject(['dshGo'], (dshCtx) => {
+    if (!hostAdapter().hasUi) return
     try {
     dshCtx.dshGo.strip('strip', (scope, emit) => {
       const sid = scope?.sessionId
