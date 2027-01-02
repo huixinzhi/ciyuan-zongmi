@@ -28,7 +28,10 @@
     "test:all": "node scripts/verify-all.mjs",
     "verify:pstack": "node scripts/verify-pstack.mjs",
     "verify:skills": "node scripts/verify-skills.mjs",
-    "check": "node --check index.js && node --check lib/*.mjs"
+    "check": "node --check index.js && node --check lib/*.mjs",
+    "lint": "node scripts/lint.mjs",
+    "typecheck": "node scripts/typecheck.mjs",
+    "cold-start": "node scripts/cold-start.mjs"
   },
   "main": "index.js",
   "exports": {
