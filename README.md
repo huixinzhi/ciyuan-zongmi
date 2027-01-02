@@ -2,7 +2,7 @@
 
 给 AI 会话装一套工程方法：判断 → 拍板 → 执行 → 验证 → 复核 → 延伸。不是模型，是 DSH 插件（提示词规则 + 23 个工具 + 60 个 pstack 技能）。
 
-当前版本 `8.0.0-ciyuan.17` · MIT · 适用 Maple Code / DSH-Go App / DSH 桌面与 CLI（其他软件见 [PORTABLE.md](PORTABLE.md)）。
+当前版本 `8.1.0-ciyuan.18` · MIT · 适用 Maple Code / DSH-Go App / DSH 桌面与 CLI（其他软件见 [PORTABLE.md](PORTABLE.md)）。
 
 ## 优势
 
@@ -26,7 +26,7 @@
 
 另有 `zongmi_status`（状态总览）与 `zongmi`（自检）。默认全授执行权与操作权；只有不可逆或对外生效的动作先确认。`/zongmi off` 无效，停用只能在宿主插件管理里禁用或卸载。
 
-> 说明：pstack 的 60 份 `SKILL.md` 与 22 个 playbook 为原文；原文提到的 `scripts/`、`references/` 附件分别自 8.0.0-ciyuan.15 / 8.0.0-ciyuan.17 起不随包，以正文为准。
+> 说明：pstack 的 60 份 `SKILL.md` 与 22 个 playbook 为原文；被技能正文引用的核心 `references/`、`scripts/`（statechart、show-me-your-work、poteto-mode 等）自 8.1.0-ciyuan.18 起随包恢复，其余附件不随包，以正文为准。
 
 ## 安装
 

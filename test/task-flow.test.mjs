@@ -45,7 +45,7 @@ test('S4：任务可带阶段/依赖/验收标准，非法状态转移被拒', a
   // 依赖未完成，不能开始
   await assert.rejects(() => h.callTool('zongmi_task', { action: 'update', id: id2, state: 'doing' }, 'tf-1'), /依赖未完成/)
   // 跳过 doing 直接置 done 的异常状态仍会被结项检查出依赖缺口
-  await h.callTool('zongmi_task', { action: 'update', id: id2, state: 'done' }, 'tf-1')
+  await h.callTool('zongmi_task', { action: 'update', id: id2, state: 'done', evidence: makeEvidence() }, 'tf-1')
   const close = await h.callTool('zongmi_close', {}, 'tf-1')
   assert.match(close, /依赖未完成/)
   await h.callTool('zongmi_task', { action: 'review', id: id1, verdict: 'accept', evidence: makeEvidence() }, 'tf-1')

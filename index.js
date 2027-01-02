@@ -2216,9 +2216,9 @@ export function apply(ctx, config) {
         if (action === 'add') {
           const t = addTask(s, { title: args?.title, detail: args?.detail, assignee: args?.assignee, evidence: args?.evidence, phase: args?.phase, dependsOn: args?.dependsOn, acceptance: args?.acceptance, output: args?.output })
           const vg = validateDag(s.tasks)
-          if (vg.cycles.length || vg.selfDeps.length) {
+          if (vg.cycles.length || vg.selfDeps.length || vg.unknownDeps.length) {
             s.tasks = s.tasks.filter((x) => x.id !== t.id)
-            throw new Error('依赖图无效：' + [...vg.cycles.map((c) => c.join('→')), ...vg.selfDeps.map((x) => `${x.taskId} 依赖自身`)].join('；'))
+            throw new Error('依赖图无效：' + [...vg.cycles.map((c) => c.join('→')), ...vg.selfDeps.map((x) => `${x.taskId} 依赖自身`), ...vg.unknownDeps.map((x) => `${x.taskId}→${x.depId} 未登记`)].join('；'))
           }
           saveState(sid)
           return `【总秘·任务已建】${t.id} ${t.title}（待办）${t.detail ? ' — ' + t.detail : ''}${t.evidence ? ' · 证据：' + t.evidence : ''}`
@@ -2241,6 +2241,15 @@ export function apply(ctx, config) {
               if (!startChk.ok) throw new Error(startChk.reason || `依赖未完成，不能开始：${(startChk.waiting || []).join('、')}（上游完成后再更新为 doing）`)
             }
             if (!canTaskTransition(t.state, args.state)) throw new Error(`非法状态转移：${t.state} → ${args.state}（已完成的任务不能退回）`)
+            if (args.state === 'done') {
+              const evText = args?.evidence !== undefined ? clip(args.evidence, 300) : t.evidence
+              const evId = clip(args?.evidenceId, 40) || clip(t.evidenceId, 40)
+              const store = evidenceStoreFor()
+              const gate = evId ? gateTaskAcceptance({ evidenceId: evId, evidence: evText, store, sessionId: sid }) : verifyTaskEvidence(evText, { cwd: process.cwd() })
+              if (!gate.ok) throw new Error('update 到 done 也要可信证据：' + gate.reason)
+              if (args?.evidence !== undefined) t.evidence = evText
+              if (args?.evidenceId !== undefined) t.evidenceId = clip(args.evidenceId, 40)
+            }
             t.state = args.state
           }
           if (args?.note !== undefined) t.note = clip(args.note, LIMITS.note)
@@ -2258,9 +2267,9 @@ export function apply(ctx, config) {
             const prevDeps = t.dependsOn
             t.dependsOn = Array.isArray(args.dependsOn) ? [...new Set(args.dependsOn.map(String))].slice(0, 8) : []
             const vg = validateDag(s.tasks)
-            if (vg.cycles.length || vg.selfDeps.length) {
+            if (vg.cycles.length || vg.selfDeps.length || vg.unknownDeps.length) {
               t.dependsOn = prevDeps
-              throw new Error('依赖图无效：' + [...vg.cycles.map((c) => c.join('→')), ...vg.selfDeps.map((x) => `${x.taskId} 依赖自身`)].join('；'))
+              throw new Error('依赖图无效：' + [...vg.cycles.map((c) => c.join('→')), ...vg.selfDeps.map((x) => `${x.taskId} 依赖自身`), ...vg.unknownDeps.map((x) => `${x.taskId}→${x.depId} 未登记`)].join('；'))
             }
           }
           if (args?.acceptance !== undefined) t.acceptance = clip(args.acceptance, 120)
@@ -2411,7 +2420,7 @@ export function apply(ctx, config) {
           '--- 复核提示结束 ---',
           '',
           '第 3 步：在 subagent 的 prompt 里附上复核材料（缺一不可）：原始需求（用户原话逐条）、代码 diff、测试原始输出（命令+退出码+输出）、验收标准、任务验收证据、定下的方案与做完的标准、已登记 veto / 意图否决 / forbidden；执行者自己的解释不能替代原始证据。',
-          `拿到结果后调用 zongmi_review(action="record", verdict="pass"|"conditional"|"reject", summary="…", reviewer="${reviewer}", briefId="${briefId}")。`,
+          `拿到结果后调用 zongmi_review(action="record", verdict="pass"|"conditional"|"reject", summary="…", reviewer="${reviewer}", model="…", executor="…", executorModel="…", briefId="${briefId}")；独立性要求 model 与 executorModel 都声明且不同、reviewer 与 executor 不同名，否则不能记 pass。`,
           '可跳过：能（不调 subagent），但 zongmi_close 会提示「还没独立复核」；复核超时按 verdict="reject" 记录并在摘要注明超时。',
           '结论 reject：先整改再复验，不硬交付。',
         ].filter((x) => x !== '').join('\n')
