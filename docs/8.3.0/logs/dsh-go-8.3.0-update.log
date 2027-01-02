@@ -1,0 +1,15 @@
+scope=dsh-go 侧 8.3.0 更新（用户要求：关于受阻的，只搞 dshgo 的先完成）
+dsh_go_plugin_dir=/root/.dsh/dsh-go/plugins/dsh-zongmi
+before=8.2.0-ciyuan.5
+after=8.3.0（npm pack 自仓库 HEAD 6a6e59c：含 R5 原子写 + M1 file-lock/M2 hash/M3 config 重构）
+backup_dshgo=/tmp/backup-dshgo-zongmi-8.2.0
+web_profile=/root/.dsh/profiles/web/node_modules/ciyuan-zongmi
+backup_webprofile=/tmp/backup-webprofile-zongmi-6a6e59c
+checks:
+- package.json version=8.3.0（dsh-go 目录与 web profile 两处）
+- index.js 含 renameSync(tmp, file)：1（R5 fileStore 原子写）
+- lib/file-lock.mjs 存在（M1）、lib/hash.mjs（M2）、lib/config.mjs（M3）
+- dsh-go 目录 node scripts/cold-start.mjs → PASS（23 工具 / 2 命令 / 1 guard / mode=standard）
+- dsh-go 目录 node --test test/hash.test.mjs test/config.test.mjs test/file-lock.test.mjs → 10 pass 0 fail
+- dsh-go 目录全量 node --test test/*.test.mjs → 1 fail（test/task-flow.test.mjs:64「S4：已完成任务不能被 review 打回」）：安装目录无 .git，verifyTaskEvidence 判「证据 无 / 当前 无 git」→ review accept 被拒；仓库内全量 328/325/3/0 通过（git 环境）。属非 git 部署边界，未改安全门槛与断言。
+- 当前运行 dsh web 进程（--host 127.0.0.1 --port 3080，pid 见 pgrep）未重启：磁盘已更新，重启后生效；/总秘自检 交互冒烟需重启会话，待用户确认。
