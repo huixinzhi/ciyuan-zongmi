@@ -2,7 +2,7 @@
 
 给 AI 会话装一套工程方法：判断 → 拍板 → 执行 → 验证 → 复核 → 延伸。不是模型，是 DSH 插件（提示词规则 + 23 个工具 + 60 个 pstack 技能）。
 
-当前版本 `8.1.0-ciyuan.18` · MIT · 适用 Maple Code / DSH-Go App / DSH 桌面与 CLI（其他软件见 [PORTABLE.md](PORTABLE.md)）。
+当前版本 `8.1.0-ciyuan.19` · MIT · 适用 Maple Code / DSH-Go App / DSH 桌面与 CLI（其他软件见 [PORTABLE.md](PORTABLE.md)）。
 
 ## 优势
 
@@ -36,7 +36,7 @@
 ## 验证
 
 ```bash
-npm test          # 240 项：237 通过 / 3 跳过（真实 API）/ 0 失败
+npm test          # 241 项：238 通过 / 3 跳过（真实 API）/ 0 失败
 npm run test:all  # 静态 14 项 + 离线测试
 npm run verify:pstack   # 20 项
 npm run verify:skills   # 13 项

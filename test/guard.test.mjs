@@ -86,10 +86,11 @@ test('未登记主会话：找不到主会话时非只读调用失败关闭，�
   assert.ok(!readOnly || !readOnly.reason, '只读工具应放行')
 })
 
-test('子会话经过 pre-step 与 systemPrompt 不会登记为主会话：非只读仍被拒', async () => {
+test('子会话经过 pre-step 与 systemPrompt 不会登记为主会话：非只读仍被拒，也不建会话状态', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'zongmi-guard-sub-'))
   process.env.DSH_HOME = dir
-  const h = makeHost(makeStorage(join(dir, 'store.json')))
+  const storage = makeStorage(join(dir, 'store.json'))
+  const h = makeHost(storage)
   apply(h.ctx, {})
   const subSession = { id: 'sub-x', header: { parentSession: 'main-x' } }
   const subAgent = { session: subSession, id: 'sub-x' }
@@ -97,9 +98,25 @@ test('子会话经过 pre-step 与 systemPrompt 不会登记为主会话：非�
     await fn({ agent: subAgent, step: 1, messages: [] }, async () => ({ kind: 'enter', messages: [] }))
   }
   for (const sec of h.sections) { try { sec.text({ session: subSession, agent: subAgent }) } catch {} }
+  assert.equal(storage.raw()['s_sub-x__state'], undefined, '子会话 pre-step 不应创建会话状态')
   const denied = h.guard({ name: 'bash', arguments: { command: 'echo hi' }, agent: subAgent })
   assert.ok(denied && denied.reason, '子会话非只读应走失败关闭')
   assert.match(denied.reason, /孤儿|找不到主会话/)
+})
+
+test('主会话已登记时子代理 guard 映射回主会话：撤权后同样被拒', async () => {
+  const h = boot('guard-sub-main')
+  await h.callCommand('zongmi', 'revoke exec', 'guard-sub-main')
+  await new Promise((r) => setTimeout(r, 30))
+  const sub = { name: 'bash', arguments: { command: 'echo hi' }, agent: { session: { id: 'sub-guard', header: { parentSession: 'guard-sub-main' } } } }
+  let r
+  for (let i = 0; i < 20; i++) {
+    r = h.guard(sub)
+    if (r && r.reason) break
+    await new Promise((res) => setTimeout(res, 10))
+  }
+  assert.ok(r && r.reason, '子代理的 exec 应被主会话撤权拦截')
+  assert.match(r.reason, /执行权已收回|执行权/)
 })
 
 test('子代理 exec 即使带主会话 sessionId，也只归并 workSeq、不写主会话摘要', async () => {

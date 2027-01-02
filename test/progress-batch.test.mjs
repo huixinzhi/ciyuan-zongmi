@@ -63,7 +63,7 @@ function host(t, storage = new Map(), services = {}) {
   return {
     call: bindHome((name, args = {}) => tools.get(name).execute(args, { agent })),
     button: bindHome(() => go.actions.compactContext(scope)),
-    actions: go.actions, session, event, agent,
+    session, event: bindHome(event), agent,
     command: bindHome(rawInput => commands.get('zongmi').handler({ agent, rawInput })),
     async card() {
       await tick(300)

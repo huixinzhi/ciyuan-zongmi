@@ -1,4 +1,4 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.1.0-ciyuan.18）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.1.0-ciyuan.19）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
@@ -315,9 +315,9 @@ function logEvent(entry) { try { return eventLogFor(zongmiHomeDir()).append(entr
 function readEvents(limit = 300) { try { return eventLogFor(zongmiHomeDir()).read({ limit }) } catch { return [] } }
 let evidenceStoreSingleton = null
 let evidenceStoreDir = ''
-function evidenceSecretFor(_dir) {
-  // 统一走 lib/evidence.mjs 的 evidenceSigningKey：env 优先、文件 wx 原子创建、并发重读
-  try { return evidenceSigningKey({ create: true }) || '' } catch { return '' }
+function evidenceSecretFor(dir) {
+  // 统一走 lib/evidence.mjs 的 evidenceSigningKey：env 优先、文件 wx 原子创建、并发重读（目录显式传入，避免与存储目录错配）
+  try { return evidenceSigningKey({ create: true, dir }) || '' } catch { return '' }
 }
 function evidenceStoreFor() {
   try {
@@ -513,12 +513,16 @@ export function apply(ctx, config) {
       if (sink?.context?.session?.header?.parentSession) return true
       const p = sink?.parent?.agent?.session?.id
       if (typeof p === 'string' && p) return true
+      const sid2 = sink?.scope?.sessionId || sink?.sessionId
+        || sink?.session?.id || sink?.scope?.session?.id || sink?.agent?.session?.id
+      if (typeof sid2 === 'string' && sid2 && sessionParents.has(sid2)) return true
     } catch {}
     return false
   }
   function registerMainSid(sid, sink) {
     if (!sid) return false
-    if (sink && isChildSink(sink)) return false
+    if (!sink || typeof sink !== 'object') return false
+    if (isChildSink(sink)) return false
     mainSessions.add(sid)
     return true
   }
@@ -1130,7 +1134,10 @@ export function apply(ctx, config) {
         if (!s) return
         // 子代理（映射到祖先主会话）只归并 workSeq；其余统计/摘要/liveTurn 只记主会话自身调用，避免子代理输出污染主会话
         let direct = false
-        try { direct = !isChildSink(exec) && exec?.agent?.session?.id === sid } catch {}
+        try {
+          const asid = exec?.agent?.session?.id
+          direct = !isChildSink(exec) && (typeof asid === 'string' && asid ? asid === sid : sidOf(exec) === sid)
+        } catch {}
         try {
           const pol = getPolicy(exec?.name)
           const cats = pol?.categories || []
@@ -1215,6 +1222,11 @@ export function apply(ctx, config) {
     ctx.on('agent/pre-step', async (payload, next) => {
       const decision = await next()
       try {
+        // 子会话（子代理）不走总秘主会话的注入与状态逻辑：只记录父子关系后原样放行
+        if (isChildSink(payload?.agent?.session ?? payload?.agent)) {
+          try { recordParent(payload?.agent?.session) } catch {}
+          return decision
+        }
         if (decision?.kind !== 'enter' || !Array.isArray(decision.messages)) return decision
         const sid = payload?.agent?.session?.id ?? payload?.agent?.id
         if (typeof sid !== 'string' || !sid) return decision
@@ -3328,7 +3340,7 @@ export function apply(ctx, config) {
             return { kind: 'error', text: '总秘不可关闭：没有关闭命令（/zongmi off 无效），也不会被模型在本会话关掉。唯一停用方式：在 Maple Code「设置→插件」里禁用或卸载 ciyuan-zongmi 插件本体。' }
           }
           if (!sid) return { kind: 'error', text: '当前没有会话，无法执行总秘命令。' }
-          registerMainSid(sid, inv?.agent ? inv : extra)
+          registerMainSid(sid, inv?.agent ? inv : (extra && typeof extra === 'object' ? extra : inv))
           await ready
           await ensureProfile()
           const s = await loadSession(sid)
