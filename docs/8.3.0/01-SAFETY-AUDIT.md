@@ -103,3 +103,7 @@
 3. **文档统一**：04/根 README 测试数字、01 旧表述、02 归属、docs README 提交清单、备份易失说明。
 
 仍未满足（环境限制）：**Maple Code 未测**、DSH 无交互冒烟、独立模型复核不成立（同模型）、Node 20/22 兼容未验证。
+
+## 十、R7 复验结论（B8，conditional）
+
+R7 复验（同模型盲审）：在已检查项范围内未发现安全门槛/代码层面的违反；R6 整改 13 项中 12 项落实，1 项证据标注问题（verify-r6.log 的「excluding docs (expect empty)」因根 README 变更实际非空、且命令不完整）已在 `logs/verify-r7.log` 修正（完整命令行并排除根 README）。R7 结论：条件通过（conditional）；未达成硬约束：Maple Code 未测、DSH 无交互冒烟；未覆盖：fileStore 原子写无可证伪实验、fileStore 并发/重启、Node 20/22；非不同模型独立复核。
