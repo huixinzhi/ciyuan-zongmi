@@ -1,0 +1,7 @@
+== missing-store-probe（存储目录不存在：DSH_HOME 尚不存在，无 dshGo 桥）==
+MISSING_STORE_PROBE={"dirCreated":true,"files":["events.jsonl","s_missing-probe__state.json","state","zongmi_shu.json"],"roAllow":true,"roReason":"","nonReadReason":"","threw":"","briefThrew":""}
+exit=0
+
+== ro-store-probe（只读 store：Node 权限模型禁止写 DSH_HOME，无 dshGo 桥）==
+RO_STORE_PROBE={"roAllow":true,"roReason":"","nonReadReason":"【总秘开工门禁】本会话还没登记开工。先调用 zongmi_brief（goal 必填）再重试本工具。总秘已获执行权与操作权：brief 后直接干，不用再问。","threw":"","briefThrew":"","briefOut":"【总秘·开工单】\n我理解你要的：只读 store 探针 → 你要我把这件事办完，结果能直接用\n⚠ 你这句话说得比较宽（没说清具体对象（哪个文件／哪一步／哪个功能））：回复开头先一句话复述「你要的是…，对吗？」，再给 2-3 个可能意思让用户"}
+exit=0

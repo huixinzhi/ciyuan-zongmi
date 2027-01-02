@@ -1,0 +1,41 @@
+# 双链隔离 · 链 A 执行者自检（R1 整改 → M4-3 收尾）
+
+- 口径来源：lib/review-gates.mjs 手法 3「双链隔离只比差异」——链 A 执行者自检（三问 + diff + 原始输出）；链 B 复核者盲审（任务单原文 + diff + 测试输出，无 A 解释）；作者只裁决差异处。
+- 自检者：执行者（lead）；对端任务单：R1 / B2（复核者 team-reviewer-r9）。
+- 范围：7aa178b..HEAD（989fbdf）之间 R1 相关整改与 M4-3 拆分，另加本轮门 3 两场景补跑与只读 store 修复。
+- 原始输出存证：[r1-chain-a-raw.txt](logs/r1-chain-a-raw.txt)、[r1-gate3-extra.txt](logs/r1-gate3-extra.txt)。
+
+## 三问（执行者自答）
+
+1. 改了什么、对应哪条要求？
+   - e03a151：done 未验收可补送验；补 80 节点上限与 verified 持久化测试（对应 R1「送验/验收」）。
+   - 5258fc4：migrateLegacySteps 缺 1..12 顶级补占位、旧三级成员压平口径测试、NUMBERING 更正、red-before.log 入库、门 3 存证（对应 R1「迁移口径 / 编号文档 / 证据入库」）。
+   - 44227f2 / f82618c：R1 补充整改证据文档与报告数字更新。
+   - 3479695、59acbd3、1d14c5d、9d660cf：7 个工具抽到 lib/tools/（M4-3 拆分，契约不变）。
+   - 5e4c2a4：注册契约快照 harness + fixture（23 工具 / 2 命令 / 1 guard / 4 事件 / 2 section）。
+   - 989fbdf：apply 整块搬到 lib/apply.mjs，index.js 变 3 行薄入口；同步 10 个测试 + 3 个脚本 + verify-static 的文本目标。
+   - 本轮：新增 scripts/missing-store-probe.mjs、scripts/ro-store-probe.mjs；lib/apply.mjs 三处修复（fileStoreOf 写失败抛错、saveState 记 `_persistFailed`、guard 对该标记同样走开工门禁）；存证日志两份。
+
+2. 有没有越界、影响面？
+   - 代码改动面：lib/apply.mjs、lib/steps.mjs、测试与文档；工具注册契约（23 工具 / 2 命令 / 1 guard / 4 事件 / 2 section）不变，快照 harness 通过。
+   - 未改审批、红线、veto、authority 策略。
+   - 修复语义：可写环境下 `_persistFailed=false`，行为同旧；存储写失败（只读 / 权限）时非只读被拒（fail-closed），只读放行。
+   - `_persistFailed` 字段随 saveState 快照落盘（状态文件多一个布尔字段，测试断言未依赖其缺失）。
+
+3. 怎么证明没改坏？
+   - 全量：`node --test test/*.test.mjs` → tests 369 / pass 366 / skipped 3 / fail 0，exit=0（/tmp/zmi-fulltest.log）。
+   - 边界：`node --test test/p2-boundary.test.mjs` → 5/5 pass（含只读存储目录、SIGKILL、空 / 超长输入）。
+   - `node scripts/verify-static.mjs` → STATIC: 14 pass / 0 fail。
+   - `node scripts/lint.mjs` → LINT: 143 files syntax-checked, 57 core files rule-checked, 0 fail。
+   - `node scripts/cold-start.mjs` → PASS | tools=23 | commands=总秘自检,zongmi | guards=1 | mode=standard。
+   - 门 3 探针：missing-store-probe → dirCreated=true、落盘 4 文件、无抛错；ro-store-probe 修复后 → roAllow=true、nonReadReason=【总秘开工门禁】…、threw 空。
+
+## diff 摘要
+
+- `git diff --stat 7aa178b..HEAD` 尾部：131 files changed, 15396 insertions(+), 4374 deletions(-)。
+- 提交清单（7aa178b..989fbdf）与工作区未提交清单见 logs/r1-chain-a-raw.txt。
+- 本轮未提交：M lib/apply.mjs；新增 scripts/missing-store-probe.mjs、scripts/ro-store-probe.mjs、docs/refactor/logs/r1-gate3-extra.txt、docs/refactor/logs/r1-chain-a-raw.txt、本文件。
+
+## 结论
+
+链 A（执行者自检）完成；差异交链 B 复核者盲审后再由作者裁决；一致通过不等于无问题。

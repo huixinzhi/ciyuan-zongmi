@@ -21,12 +21,13 @@
 - 文档：NUMBERING.md 第 9 行已按实测更正（两处部署均含 WBS_TOP_COUNT，各 9 处）。
 - red-before.log：.gitignore 加 !docs/wbs-12-steps/red-before.log 例外并入库。
 
-## 仍待处理
+## 仍待处理（2027-01-02 更新）
 
-- 任务记录：T5 仍 doing；复核后 T8 note 已更正（red-before.log 原未入库）。
 - agent-scaling 批准来源：未找到用户批准原句，待用户裁决。
-- 双链隔离第 3 手法：执行者链 A 自检记录未单独成文。
-- 门 3 剩余：存储目录不存在、只读 store 场景未单独跑。
+- 已补 · 双链隔离第 3 手法：执行者链 A 自检记录见 [14-CHAIN-A-SELFCHECK.md](14-CHAIN-A-SELFCHECK.md)（三问 + diff + 原始输出）。
+- 已补 · 门 3 剩余：存储目录不存在、只读 store 两个场景见 [r1-gate3-extra.txt](logs/r1-gate3-extra.txt)。
+  - 存储目录不存在（DSH_HOME 尚不存在）：首次写入自动建目录并落盘（dirCreated=true，4 个文件），brief 无抛错，开工后放行。
+  - 只读 store 首跑发现缺口：brief 写盘失败但内存算已开工，非只读仍被放行（不符合 fail-closed）。已修 lib/apply.mjs 三处：fileStoreOf 写失败抛错、saveState 记 `_persistFailed`、guard 对 `_persistFailed` 同样走开工门禁。重跑后 nonReadReason=【总秘开工门禁】…，只读放行、不崩溃。
 
 ## 补充整改提交后的 HEAD 证据（5258fc4）
 
