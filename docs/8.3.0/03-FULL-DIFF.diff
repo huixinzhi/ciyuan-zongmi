@@ -1,3 +1,15 @@
+diff --git a/.gitignore b/.gitignore
+index 7955326..fe67012 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -7,7 +7,6 @@ plugins.orig.json
+ *.log
+ /test-host.mjs
+ smoke-real-host.mjs
+-plugin-entry.json
+ 
+ smoke-coexist.mjs
+ dist/
 diff --git "a/README-\347\224\265\350\204\221\347\253\257.md" "b/README-\347\224\265\350\204\221\347\253\257.md"
 index 3fcaf15..149e57d 100644
 --- "a/README-\347\224\265\350\204\221\347\253\257.md"
@@ -32,2560 +44,21 @@ index 4a61d33..652f827 100644
  - 手机从本地导入：下载 [Release](https://github.com/huixinzhi/ciyuan-zongmi/releases) 的 `.tgz` → 设置 → 插件 → 从本地导入 → 重启宿主。
  - 电脑（DSH 桌面 / CLI）：下载 `-pc.zip` 解压，按 [README-电脑端.md](README-电脑端.md) 运行 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）。
 diff --git a/TESTING.md b/TESTING.md
-index 20b6c68..6c28d58 100644
+index 20b6c68..454496f 100644
 --- a/TESTING.md
 +++ b/TESTING.md
-@@ -58,3 +58,10 @@ npm run test:api
+@@ -58,3 +58,11 @@ npm run test:api
  - `node --test test/*.test.mjs` → 269 项 / 266 通过 / 3 跳过（3 真实 API；原面板时序用例已修复并在 `test/progress-batch.test.mjs` 通过；新增 `test/progress-refresh.test.mjs` 3 项）
  - `node bench/run.mjs` → 144/144
  - `node scripts/verify-static.mjs` 14/14、`verify-pstack` 20/20、`verify-skills` 13/13
 +
 +## 8.3.0 基线
-+- `node --test test/*.test.mjs` → 310 项 / 307 通过 / 3 跳过（3 真实 API）
++- `node --test test/*.test.mjs` → 315 项 / 312 通过 / 3 跳过（3 真实 API）
 +- `node bench/run.mjs` → 144/144
 +- `node scripts/verify-static.mjs` 14/14、`verify-pstack` 20/20、`verify-skills` 13/13
 +- `node scripts/eval-run.mjs` → 3 项任务全部 PASS
 +- R1 整改复测（e5de87d）：全量 310/307/3/0，静态 14/14，eval 3/3
-diff --git a/docs/8.3.0/01-SAFETY-AUDIT.md b/docs/8.3.0/01-SAFETY-AUDIT.md
-new file mode 100644
-index 0000000..abfa7cb
---- /dev/null
-+++ b/docs/8.3.0/01-SAFETY-AUDIT.md
-@@ -0,0 +1,60 @@
-+# 8.3.0 安全审计报告
-+
-+- 项目：`huixinzhi/ciyuan-zongmi`
-+- 范围：`7aa178b`（8.2.0-ciyuan.5 基线）→ `a060a0a`（8.3.0 版本提交）
-+- 审计日期：2027-01-02
-+- 判定：P0 安全修复全部落地并通过回归测试；P1 已落地；P2 已全部落地（分级授权在 e5de87d 完成按档判权，full 保持旧行为）；未覆盖风险见文末。
-+
-+## 一、P0 安全修复（提交 b850930）
-+
-+| 编号 | 问题 | 位置 | 修复 |
-+|---|---|---|---|
-+| P0-1 | guard 状态未加载时放行非只读工具 | `index.js`（guard / `loadSession`） | 未加载时只读工具放行，非只读工具拒绝并触发 `loadSession`；`loadSession` 读取失败不再标记 `_loaded = true`，错误写入 `_loadError` |
-+| P0-2 | 注入扫描器异常或返回无效结果时 fail-open | `index.js`、`lib/security.mjs` | 新增 `scanGuardDecision` / `evaluateScanResult`：扫描异常或无效结果一律拒绝；扫描范围限定在 `exec` 类工具 |
-+| P0-3 | tool-policy 与 security 分类不一致 | `lib/security.mjs`、`lib/tool-policy.mjs` | `security.mjs` 复用 `tool-policy` 的 `getPolicy`，新增 `stateLoadFallback`；`todo_write` 定为非只读（`control` + `operate`）；`send_message` 加 `exec`；`job_kill` 加 `exec` + `operate` |
-+| P0-4 | 手机工具读写不分 | `lib/tool-policy.mjs` | `mcp__phone__apps`、`mcp__phone__calendar_list`、`mcp__phone__diagnostics`、`mcp__phone__screen` 改为纯只读 `read`；其余手机工具保持 `device` + `exec`；新增 `isPureReadCategories`（允许 `read` 与 `device` 组合） |
-+
-+验证：`test/p0-security.test.mjs`、`test/security-p0.test.mjs`、`test/security-guard.test.mjs`、`test/tool-policy.test.mjs`、`test/guard.test.mjs` 全部通过。
-+
-+## 二、P1 证据与记忆
-+
-+| 项 | 提交 | 实现要点 |
-+|---|---|---|
-+| 证据跨进程互斥 | `b658aef`、`ba16b88` | `lib/evidence.mjs` 新增 `acquireFileLock`（`openSync(lock,'wx')`、15s 陈旧锁清理、8s 超时）；`record()` 在锁内读记录、生成 id/hash、append，写后回读最后一条核对 `id` 与 `hash`；写入失败抛出错误，不返回成功 |
-+| 三级证据 | `b658aef` | `EVIDENCE_TIERS` = `execution` / `artifact` / `acceptance`，`tierForKind` 未传时按 `kind` 推断；`record` 接受 `tier` 并对非法值抛错，`verifyRecord` 校验合法性；临时文件名加随机串，失败时删除临时文件 |
-+| 并发回归测试 | `ba16b88` | 6 进程 × 20 条并发记录，校验 id 唯一、链完整 |
-+| 记忆元数据 | `85bfbc2` | `lib/memory-store.mjs` 新增 `MEMORY_STATUSES`、`GLOBAL_MEMORY_SOURCES`（`user` / `user_confirmed` / `host` / `host_confirmed`）、`normalizeConfidence`（0..1，默认 0.5）、`normalizeStatus`；`normalizeMemories` 与 `addMemory` 支持 `provenance`、`confidence`、`status` |
-+| 全局记忆写入来源限制 | `85bfbc2` | 全局记忆（`projectId` 为空）只允许全局来源写入，否则抛错 |
-+| 纠正链 | `85bfbc2` | `correctMemory` 新条目继承 `provenance`、`confidence`，`status: 'active'`；旧条写入 `supersededBy` 并置 `status: 'superseded'` |
-+| 文件存储并发 | `0d30ac6` | `lib/state-store.mjs` 加入同类文件锁；`writeCheckpoint` 在锁内读 rev、校验 `expectedRev`、tmp + rename 原子写；8 worker × 40 次并发测试（320 次写入，最终 `rev = 320`） |
-+| reviewer 身份 | `a58116c`、`7cca7f6` | `isReviewerExec` 只信宿主 preset 字段（`agent.preset`、`agent.agentPreset`、`session.header.preset`、`session.header.agentPreset`），不再按名字/角色/标题字符串匹配；`lib/review-gates.mjs` 的 `reviewerIdentity` 增加 `reviewerSource` 标记，宿主身份优先于参数自报 |
-+
-+## 三、P2 架构升级
-+
-+| 项 | 提交 | 实现要点 |
-+|---|---|---|
-+| light/standard/strict 工作模式 | `cba66b1` | 新增 `lib/work-mode.mjs`：`WORK_MODES`、`WORK_MODE_PROFILES`（`reviewEverySteps` 8/4/2）、`normalizeWorkMode`（默认 `standard`）、`workModeProfile`；`DEFAULTS.mode` 与 `CONFIG_KEYS` 增加 `mode`；未显式配置步数时按模式取默认，不改变高风险操作的安全门槛 |
-+| 目标绑定一次性授权 | `1ce149e` | 新增 `lib/once-auth.mjs`：`ONCE_AUTH_KINDS`（`delete` / `publish` / `prod`）、`onceAuthNeed`、`onceAuthTarget`、`grantOnceAuth`、`checkOnceAuth`；授权必须绑定目标，匹配后从列表移除（用一次即消耗）；未授权时 `policy-deny` 审计 code `once-auth`；新增 `/zongmi authorize <kind> <target>` |
-+| 分级授权 | `ad76a67` | 新增 `lib/authority.mjs`：`AUTHORITY_MODES`（`tiered` / `full` / `ask`）、`normalizeAuthority`（默认 `tiered`）、`authorityTier`（delete/prod→high；exec/device→exec；全 read→read；其余 operate）；`DEFAULTS.authority` 改为 `tiered`；e5de87d 在 `tool-policy` 接入 tiered 分级判权（operate 级需操作权、exec 级需执行权、high 级需两者）并补纯函数与端到端测试 |
-+| index.js 去重 | `d28de3f` | `isReviewerExec` 改为复用 `lib/tool-policy.mjs` 的 `isReviewerExecution`，保留导出名 |
-+| 分模块 | `89af75f` | 新增 `lib/guard-helpers.mjs`：`textOfContent`、`matchAny`、`vetoToolMatch`、`shouShuPlanCheck` 从 `index.js` 抽出；新增 `test/p2-exports-compat.test.mjs` 锁定导出（`name`/`inject`/`Config`/`apply`/`isReviewerExec`）与 23 个工具、2 个命令、1 个 guard 的注册快照 |
-+| 真实任务评测框架 | `518a417` | 新增 `lib/eval-runner.mjs`（`EVAL_TASKS` 三个真实任务、`runEvalTask`、`runEvalSuite`、`formatEvalReport`，用真实命令退出码与超时判定）、`scripts/eval-run.mjs` 入口、`test/p2-eval.test.mjs` |
-+
-+## 四、R1 复核整改（e5de87d）
-+
-+同模型盲审 R1 发现以下问题，已整改并补测试：
-+
-+1. **分级授权已落地**：`evaluateTool` / `evaluateToolPolicy` 在 `policy.auth` 检查后，对 `authority === 'tiered'` 追加等级检查——`operate` 级需操作权、`exec` 级需执行权、`high` 级需执行权+操作权；`full` 保持旧行为；默认 grant 全授时行为与 8.2.0 相同（只加严不放松，不降高风险门槛）。新增纯函数测试与 mock 宿主端到端测试（tiered 撤操作权后 `web_search` 被拒，full 仍放行）。
-+2. **一次性授权严格绑定目标**：`checkOnceAuth` 改为 `t !== '' && g.target === t`，`*` 与空目标不再匹配任何目标；测试补 `*`、空目标、空请求目标三条反例。
-+3. **扫描范围**：基线 `7aa178b` 同样只对 `exec` 类工具扫描（`/tmp/base-index.js` 第 1016-1018 行：`cats.includes('exec')` 才调 `scanArguments`），本版未收窄范围；新版在扫描异常/无效结果时失败关闭（基线 `catch {}` 吞错放行），不降门槛。
-+4. **帮助文本**：`HELP_TEXT` 与 `/zongmi` 命令描述补 `authorize <kind> <target>`。
-+5. **文档不实陈述已修正**（判定行、文件清单、测试报告、变更记录）。
-+6. **证据链**：新增 `docs/8.3.0/logs/` 原始日志（含命令、HEAD、退出码）；新增基线 worktree 上 P0 测试先失败的原始输出（`logs/p0-red-on-base.log`）。
-+
-+## 五、未覆盖风险与已知限制
-+
-+1. **真实宿主未实测**：Maple Code 与 DSH 两端尚未做真实宿主冒烟，全部测试基于 `scripts/mock-host.mjs` 的模拟宿主。
-+2. **`plugin-entry.json` 被 `.gitignore` 忽略**：本次对 `version`、`publicConfig.mode`、`publicConfig.authority` 的修改只存在于本地工作区，未进入 git 历史；从 git 克隆构建或发布前必须确认该文件完整并随包分发。
-+3. 状态/证据锁采用 15s 陈旧锁抢占策略，极端慢节点下的锁误抢风险未做压测评估。
-+4. **独立复核限制**：唯一可用子代理模型与本轮执行模型同为 `deepseek-flash`，R1 结论只能算同模型盲审，不满足「不同模型独立复核」的独立性要求。
-+5. **边界门仍有缺项**：空/超长输入、只读/缺失存储目录、无 dshGo 桥、中途杀进程尚未逐项留「命令 + 输出」存证（并发 6×20、8×40 与重启续接已有测试）。
-diff --git a/docs/8.3.0/02-FILE-LIST.md b/docs/8.3.0/02-FILE-LIST.md
-new file mode 100644
-index 0000000..59b32d9
---- /dev/null
-+++ b/docs/8.3.0/02-FILE-LIST.md
-@@ -0,0 +1,55 @@
-+# 8.3.0 修改文件清单
-+
-+基线：`7aa178b`（8.2.0-ciyuan.5）→ 版本提交 `a060a0a`。`git diff --shortstat 7aa178b..a060a0a`：**32 files changed, 1172 insertions(+), 203 deletions(-)**。
-+
-+## 修改（14）
-+
-+- `README.md`（版本 8.3.0、安装链接、工具数更正为 23）
-+- `README-电脑端.md`（本地导入包名 `ciyuan-zongmi-8.3.0.tgz`）
-+- `package.json`（version 8.3.0）
-+- `index.js`（P0 guard/扫描，P1 reviewer 身份，P2 模式/一次性授权，分级授权接线见 e5de87d，文件头版本注释）
-+- `lib/evidence.mjs`（锁、回读校验、三级 tier）
-+- `lib/memory-store.mjs`（provenance/confidence/status、全局来源限制、纠正链）
-+- `lib/review-gates.mjs`（`reviewerIdentity` + `reviewerSource`）
-+- `lib/security.mjs`（复用 tool-policy、`scanGuardDecision`、`evaluateScanResult`、`stateLoadFallback`）
-+- `lib/state-store.mjs`（跨进程锁、锁内 rev、原子写）
-+- `lib/tool-policy.mjs`（`todo_write`/`send_message`/`job_kill`、手机读写分类、`isPureReadCategories`、`isReviewerExecution`）
-+- `test/guard.test.mjs`（boot 改 async，等待触发加载）
-+- `test/metrics-memory.test.mjs`（全局记忆来源、normalize 字段断言）
-+- `test/security-guard.test.mjs`（`web_search` high 分类）
-+- `test/tool-policy.test.mjs`（移除 `todo_write` 纯只读断言，手机只读分支）
-+
-+## 新增（18）
-+
-+- `lib/authority.mjs`
-+- `lib/eval-runner.mjs`
-+- `lib/guard-helpers.mjs`
-+- `lib/once-auth.mjs`
-+- `lib/work-mode.mjs`
-+- `scripts/eval-run.mjs`
-+- `test/evidence-concurrency.test.mjs`
-+- `test/p0-security.test.mjs`
-+- `test/p1-evidence.test.mjs`
-+- `test/p1-memory.test.mjs`
-+- `test/p1-reviewer.test.mjs`
-+- `test/p1-state.test.mjs`
-+- `test/p2-authority.test.mjs`
-+- `test/p2-eval.test.mjs`
-+- `test/p2-exports-compat.test.mjs`
-+- `test/p2-mode.test.mjs`
-+- `test/p2-once-auth.test.mjs`
-+- `test/security-p0.test.mjs`
-+
-+## 本地已改但未入 git
-+
-+- `plugin-entry.json`：`version` 升到 `8.3.0`，`publicConfig.mode`/`authority` 与 schema 同步。该文件在 `.gitignore` 中，修改只存在于工作区，未纳入提交（从 git 克隆构建或发布前必须确认其完整）。
-+- `docs/8.3.0/*`：本次六件套文档（单独提交，不计入上面的 32 个文件）。
-+
-+## R1 整改（e5de87d）涉及文件
-+
-+- `lib/tool-policy.mjs`（tiered 分级判权）
-+- `lib/once-auth.mjs`（严格目标绑定）
-+- `index.js`（`evaluateTool` 传 `authority`、帮助文本补 authorize）
-+- `test/p2-authority.test.mjs`、`test/p2-once-auth.test.mjs`
-+- 文档提交另含：`TESTING.md`、`docs/8.3.0/*`、`docs/8.3.0/logs/*`、重新生成的 `03-FULL-DIFF.diff`
-+- `a060a0a` 时点：32 files changed, 1172 insertions(+), 203 deletions(-)；e5de87d 在 5 个文件上改动，未新增文件
-diff --git a/docs/8.3.0/03-FULL-DIFF.diff b/docs/8.3.0/03-FULL-DIFF.diff
-new file mode 100644
-index 0000000..a478bce
---- /dev/null
-+++ b/docs/8.3.0/03-FULL-DIFF.diff
-@@ -0,0 +1,2270 @@
-+diff --git "a/README-\347\224\265\350\204\221\347\253\257.md" "b/README-\347\224\265\350\204\221\347\253\257.md"
-+index 3fcaf15..149e57d 100644
-+--- "a/README-\347\224\265\350\204\221\347\253\257.md"
-++++ "b/README-\347\224\265\350\204\221\347\253\257.md"
-+@@ -2,7 +2,7 @@
-+ 
-+ 解压安装包后，进入含 `package.json` 的目录。这里有 DSH 电脑端能用的总秘插件、安装脚本和其它 AI 软件的接入提示词。
-+ 
-+-> DSH-Go 手机 App「从本地导入」请直接选择 `ciyuan-zongmi-8.2.0-ciyuan.5.tgz`（npm pack 打的包），无需解压。
-++> DSH-Go 手机 App「从本地导入」请直接选择 `ciyuan-zongmi-8.3.0.tgz`（npm pack 打的包），无需解压。
-+ 
-+ ## 最快：跑安装脚本
-+ 
-+diff --git a/README.md b/README.md
-+index 4a61d33..652f827 100644
-+--- a/README.md
-++++ b/README.md
-+@@ -2,13 +2,13 @@
-+ 
-+ 总秘是一个给 AI 会话加工作流程的 DSH 插件。它不提供模型，提供的是规则和工具：一轮对话里先复述目标、给出判断，再按定好的方案动手，做完用实际产物验证，交付前做独立复核，结尾留 5 条延伸。
-+ 
-+-插件包含提示词规则、24 个工具，以及 60 个来自 pstack 的工程技能。支持的宿主是 Maple Code、DSH-Go App、DSH 桌面与 CLI。当前版本 `8.2.0-ciyuan.5`，MIT 许可，免费使用。其他 Agent 软件可以照 [PORTABLE.md](PORTABLE.md) 接入。
-++插件包含提示词规则、23 个工具，以及 60 个来自 pstack 的工程技能。支持的宿主是 Maple Code、DSH-Go App、DSH 桌面与 CLI。当前版本 `8.3.0`，MIT 许可，免费使用。其他 Agent 软件可以照 [PORTABLE.md](PORTABLE.md) 接入。
-+ 
-+ ## 安装
-+ 
-+ - 手机从链接导入：在 **设置 → 插件 → 从链接导入插件** 填入 `.tgz` 直链，不要填 Release 页面地址。当前版本链接：
-+ 
-+-  `https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.2.0-ciyuan.5/ciyuan-zongmi-8.2.0-ciyuan.5.tgz`
-++  `https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.3.0/ciyuan-zongmi-8.3.0.tgz`
-+ 
-+ - 手机从本地导入：下载 [Release](https://github.com/huixinzhi/ciyuan-zongmi/releases) 的 `.tgz` → 设置 → 插件 → 从本地导入 → 重启宿主。
-+ - 电脑（DSH 桌面 / CLI）：下载 `-pc.zip` 解压，按 [README-电脑端.md](README-电脑端.md) 运行 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）。
-+diff --git a/TESTING.md b/TESTING.md
-+index 20b6c68..b556097 100644
-+--- a/TESTING.md
-++++ b/TESTING.md
-+@@ -58,3 +58,9 @@ npm run test:api
-+ - `node --test test/*.test.mjs` → 269 项 / 266 通过 / 3 跳过（3 真实 API；原面板时序用例已修复并在 `test/progress-batch.test.mjs` 通过；新增 `test/progress-refresh.test.mjs` 3 项）
-+ - `node bench/run.mjs` → 144/144
-+ - `node scripts/verify-static.mjs` 14/14、`verify-pstack` 20/20、`verify-skills` 13/13
-++
-++## 8.3.0 基线
-++- `node --test test/*.test.mjs` → 308 项 / 305 通过 / 3 跳过（3 真实 API）
-++- `node bench/run.mjs` → 144/144
-++- `node scripts/verify-static.mjs` 14/14、`verify-pstack` 20/20、`verify-skills` 13/13
-++- `node scripts/eval-run.mjs` → 3 项任务全部 PASS
-+diff --git a/docs/8.3.0/01-SAFETY-AUDIT.md b/docs/8.3.0/01-SAFETY-AUDIT.md
-+new file mode 100644
-+index 0000000..12ce855
-+--- /dev/null
-++++ b/docs/8.3.0/01-SAFETY-AUDIT.md
-+@@ -0,0 +1,51 @@
-++# 8.3.0 安全审计报告
-++
-++- 项目：`huixinzhi/ciyuan-zongmi`
-++- 范围：`7aa178b`（8.2.0-ciyuan.5 基线）→ `a060a0a`（8.3.0 版本提交）
-++- 审计日期：2027-01-02
-++- 判定：P0 安全修复全部落地并通过回归测试；P1/P2 目标项已落地；未覆盖风险见文末。
-++
-++## 一、P0 安全修复（提交 b850930）
-++
-++| 编号 | 问题 | 位置 | 修复 |
-++|---|---|---|---|
-++| P0-1 | guard 状态未加载时放行非只读工具 | `index.js`（guard / `loadSession`） | 未加载时只读工具放行，非只读工具拒绝并触发 `loadSession`；`loadSession` 读取失败不再标记 `_loaded = true`，错误写入 `_loadError` |
-++| P0-2 | 注入扫描器异常或返回无效结果时 fail-open | `index.js`、`lib/security.mjs` | 新增 `scanGuardDecision` / `evaluateScanResult`：扫描异常或无效结果一律拒绝；扫描范围限定在 `exec` 类工具 |
-++| P0-3 | tool-policy 与 security 分类不一致 | `lib/security.mjs`、`lib/tool-policy.mjs` | `security.mjs` 复用 `tool-policy` 的 `getPolicy`，新增 `stateLoadFallback`；`todo_write` 定为非只读（`control` + `operate`）；`send_message` 加 `exec`；`job_kill` 加 `exec` + `operate` |
-++| P0-4 | 手机工具读写不分 | `lib/tool-policy.mjs` | `mcp__phone__apps`、`mcp__phone__calendar_list`、`mcp__phone__diagnostics`、`mcp__phone__screen` 改为纯只读 `read`；其余手机工具保持 `device` + `exec`；新增 `isPureReadCategories`（允许 `read` 与 `device` 组合） |
-++
-++验证：`test/p0-security.test.mjs`、`test/security-p0.test.mjs`、`test/security-guard.test.mjs`、`test/tool-policy.test.mjs`、`test/guard.test.mjs` 全部通过。
-++
-++## 二、P1 证据与记忆
-++
-++| 项 | 提交 | 实现要点 |
-++|---|---|---|
-++| 证据跨进程互斥 | `b658aef`、`ba16b88` | `lib/evidence.mjs` 新增 `acquireFileLock`（`openSync(lock,'wx')`、15s 陈旧锁清理、8s 超时）；`record()` 在锁内读记录、生成 id/hash、append，写后回读最后一条核对 `id` 与 `hash`；写入失败抛出错误，不返回成功 |
-++| 三级证据 | `b658aef` | `EVIDENCE_TIERS` = `execution` / `artifact` / `acceptance`，`tierForKind` 未传时按 `kind` 推断；`record` 接受 `tier` 并对非法值抛错，`verifyRecord` 校验合法性；临时文件名加随机串，失败时删除临时文件 |
-++| 并发回归测试 | `ba16b88` | 6 进程 × 20 条并发记录，校验 id 唯一、链完整 |
-++| 记忆元数据 | `85bfbc2` | `lib/memory-store.mjs` 新增 `MEMORY_STATUSES`、`GLOBAL_MEMORY_SOURCES`（`user` / `user_confirmed` / `host` / `host_confirmed`）、`normalizeConfidence`（0..1，默认 0.5）、`normalizeStatus`；`normalizeMemories` 与 `addMemory` 支持 `provenance`、`confidence`、`status` |
-++| 全局记忆写入来源限制 | `85bfbc2` | 全局记忆（`projectId` 为空）只允许全局来源写入，否则抛错 |
-++| 纠正链 | `85bfbc2` | `correctMemory` 新条目继承 `provenance`、`confidence`，`status: 'active'`；旧条写入 `supersededBy` 并置 `status: 'superseded'` |
-++| 文件存储并发 | `0d30ac6` | `lib/state-store.mjs` 加入同类文件锁；`writeCheckpoint` 在锁内读 rev、校验 `expectedRev`、tmp + rename 原子写；8 worker × 40 次并发测试（320 次写入，最终 `rev = 320`） |
-++| reviewer 身份 | `a58116c`、`7cca7f6` | `isReviewerExec` 只信宿主 preset 字段（`agent.preset`、`agent.agentPreset`、`session.header.preset`、`session.header.agentPreset`），不再按名字/角色/标题字符串匹配；`lib/review-gates.mjs` 的 `reviewerIdentity` 增加 `reviewerSource` 标记，宿主身份优先于参数自报 |
-++
-++## 三、P2 架构升级
-++
-++| 项 | 提交 | 实现要点 |
-++|---|---|---|
-++| light/standard/strict 工作模式 | `cba66b1` | 新增 `lib/work-mode.mjs`：`WORK_MODES`、`WORK_MODE_PROFILES`（`reviewEverySteps` 8/4/2）、`normalizeWorkMode`（默认 `standard`）、`workModeProfile`；`DEFAULTS.mode` 与 `CONFIG_KEYS` 增加 `mode`；未显式配置步数时按模式取默认，不改变高风险操作的安全门槛 |
-++| 目标绑定一次性授权 | `1ce149e` | 新增 `lib/once-auth.mjs`：`ONCE_AUTH_KINDS`（`delete` / `publish` / `prod`）、`onceAuthNeed`、`onceAuthTarget`、`grantOnceAuth`、`checkOnceAuth`；授权必须绑定目标，匹配后从列表移除（用一次即消耗）；未授权时 `policy-deny` 审计 code `once-auth`；新增 `/zongmi authorize <kind> <target>` |
-++| 分级授权 | `ad76a67` | 新增 `lib/authority.mjs`：`AUTHORITY_MODES`（`tiered` / `full` / `ask`）、`normalizeAuthority`（默认 `tiered`）、`authorityTier`（delete/prod→high；exec/device→exec；全 read→read；其余 operate）；`DEFAULTS.authority` 改为 `tiered` |
-++| index.js 去重 | `d28de3f` | `isReviewerExec` 改为复用 `lib/tool-policy.mjs` 的 `isReviewerExecution`，保留导出名 |
-++| 分模块 | `89af75f` | 新增 `lib/guard-helpers.mjs`：`textOfContent`、`matchAny`、`vetoToolMatch`、`shouShuPlanCheck` 从 `index.js` 抽出；新增 `test/p2-exports-compat.test.mjs` 锁定导出（`name`/`inject`/`Config`/`apply`/`isReviewerExec`）与 23 个工具、2 个命令、1 个 guard 的注册快照 |
-++| 真实任务评测框架 | `518a417` | 新增 `lib/eval-runner.mjs`（`EVAL_TASKS` 三个真实任务、`runEvalTask`、`runEvalSuite`、`formatEvalReport`，用真实命令退出码与超时判定）、`scripts/eval-run.mjs` 入口、`test/p2-eval.test.mjs` |
-++
-++## 四、未覆盖风险与已知限制
-++
-++1. **注入扫描范围**只覆盖 `exec` 类工具（为兼容性收窄），其他类别工具的参数不自动扫描。
-++2. **分级授权未闭环**：`authority` 默认值已改为 `tiered`，但 `authOf` 仍把 `tiered` 与 `full` 同等视为已授执行权与操作权；按档位逐操作拦截尚未实现，`tiered` 与 `full` 当前行为一致（`ask` 除外）。
-++3. **一次性授权目标为 `*` 或空时可匹配任意目标**：`grantOnceAuth` 要求绑定目标，但运维若手工写入 `*` 授权会扩大放行范围，建议后续加约束。
-++4. **真实宿主未实测**：Maple Code 与 DSH 两端尚未做真实宿主冒烟，全部测试基于 `scripts/mock-host.mjs` 的模拟宿主。
-++5. **`plugin-entry.json` 被 `.gitignore` 忽略**：本次对 `version`、`publicConfig.mode`、`publicConfig.authority` 的修改只存在于本地工作区，未进入 git 历史；从 git 克隆构建或发布前必须确认该文件完整并随包分发。
-++6. 状态/证据锁采用 15s 陈旧锁抢占策略，极端慢节点下的锁误抢风险未做压测评估。
-++7. 完整交付物尚未经过独立第二模型复核（`zongmi_review`）。
-+diff --git a/docs/8.3.0/02-FILE-LIST.md b/docs/8.3.0/02-FILE-LIST.md
-+new file mode 100644
-+index 0000000..9ae4b51
-+--- /dev/null
-++++ b/docs/8.3.0/02-FILE-LIST.md
-+@@ -0,0 +1,46 @@
-++# 8.3.0 修改文件清单
-++
-++基线：`7aa178b`（8.2.0-ciyuan.5）→ 版本提交 `a060a0a`。`git diff --shortstat 7aa178b..a060a0a`：**32 files changed, 1172 insertions(+), 203 deletions(-)**。
-++
-++## 修改（14）
-++
-++- `README.md`（版本 8.3.0、安装链接、工具数更正为 23）
-++- `README-电脑端.md`（本地导入包名 `ciyuan-zongmi-8.3.0.tgz`）
-++- `package.json`（version 8.3.0）
-++- `index.js`（P0 guard/扫描，P1 reviewer 身份，P2 模式/一次性授权/分级授权接线，文件头版本注释）
-++- `lib/evidence.mjs`（锁、回读校验、三级 tier）
-++- `lib/memory-store.mjs`（provenance/confidence/status、全局来源限制、纠正链）
-++- `lib/review-gates.mjs`（`reviewerIdentity` + `reviewerSource`）
-++- `lib/security.mjs`（复用 tool-policy、`scanGuardDecision`、`evaluateScanResult`、`stateLoadFallback`）
-++- `lib/state-store.mjs`（跨进程锁、锁内 rev、原子写）
-++- `lib/tool-policy.mjs`（`todo_write`/`send_message`/`job_kill`、手机读写分类、`isPureReadCategories`、`isReviewerExecution`）
-++- `test/guard.test.mjs`（boot 改 async，等待触发加载）
-++- `test/metrics-memory.test.mjs`（全局记忆来源、normalize 字段断言）
-++- `test/security-guard.test.mjs`（`web_search` high 分类）
-++- `test/tool-policy.test.mjs`（移除 `todo_write` 纯只读断言，手机只读分支）
-++
-++## 新增（18）
-++
-++- `lib/authority.mjs`
-++- `lib/eval-runner.mjs`
-++- `lib/guard-helpers.mjs`
-++- `lib/once-auth.mjs`
-++- `lib/work-mode.mjs`
-++- `scripts/eval-run.mjs`
-++- `test/evidence-concurrency.test.mjs`
-++- `test/p0-security.test.mjs`
-++- `test/p1-evidence.test.mjs`
-++- `test/p1-memory.test.mjs`
-++- `test/p1-reviewer.test.mjs`
-++- `test/p1-state.test.mjs`
-++- `test/p2-authority.test.mjs`
-++- `test/p2-eval.test.mjs`
-++- `test/p2-exports-compat.test.mjs`
-++- `test/p2-mode.test.mjs`
-++- `test/p2-once-auth.test.mjs`
-++- `test/security-p0.test.mjs`
-++
-++## 本地已改但未入 git
-++
-++- `plugin-entry.json`：`version` 升到 `8.3.0`，`publicConfig.mode`/`authority` 与 schema 同步。该文件在 `.gitignore` 中，修改只存在于工作区，未纳入提交（从 git 克隆构建或发布前必须确认其完整）。
-++- `docs/8.3.0/*`：本次六件套文档（单独提交，不计入上面的 32 个文件）。
-+diff --git a/docs/8.3.0/04-TEST-REPORT.md b/docs/8.3.0/04-TEST-REPORT.md
-+new file mode 100644
-+index 0000000..5f22a00
-+--- /dev/null
-++++ b/docs/8.3.0/04-TEST-REPORT.md
-+@@ -0,0 +1,26 @@
-++# 8.3.0 测试报告
-++
-++测试日期：2027-01-02（Asia/Shanghai）。环境：本机 Node（仓库 `package.json` 要求 >=20），零依赖测试。
-++
-++## 汇总
-++
-++| 命令 | 退出码 | 结果 |
-++|---|---|---|
-++| `node scripts/verify-static.mjs` | 0 | **14 pass / 0 fail** |
-++| `node --test test/*.test.mjs` | 0 | **tests 308 / pass 305 / fail 0 / skipped 3 / cancelled 0**（约 7.8s） |
-++| `node bench/run.mjs` | 0 | **144/144**（security 44/44、tool-policy 20/20、evidence 20/20、review-independence 15/15、dag 15/15、injection 20/20、efficiency 10/10） |
-++| `node scripts/verify-pstack.mjs` | 0 | ALL PASS |
-++| `node scripts/verify-skills.mjs` | 0 | ALL PASS |
-++| `node scripts/eval-run.mjs` | 0 | 3 项任务 3 通过 / 0 失败（static-verify、exports-compat、p0-security-regression） |
-++
-++3 个 skipped 为真实 API 集成测试（需要外部 API key，按设计跳过）。
-++
-++## 各阶段新增回归测试
-++
-++- P0：`test/p0-security.test.mjs`、`test/security-p0.test.mjs`
-++- P1：`test/p1-evidence.test.mjs`（含 4 进程 × 5 次并发）、`test/evidence-concurrency.test.mjs`（6 进程 × 20 条）、`test/p1-memory.test.mjs`、`test/p1-state.test.mjs`（8 worker × 40 次写入，最终 rev=320）、`test/p1-reviewer.test.mjs`
-++- P2：`test/p2-mode.test.mjs`、`test/p2-once-auth.test.mjs`、`test/p2-authority.test.mjs`、`test/p2-exports-compat.test.mjs`（导出 + 23 工具 / 2 命令 / 1 guard 注册快照）、`test/p2-eval.test.mjs`
-++
-++## 结论
-++
-++P0 安全测试全部通过（先失败后修复的历史见对应提交）；全量测试、静态检查、bench、pstack/skills 校验全部通过。**真实宿主（Maple Code / DSH）未实测**，以上结果均来自 mock 宿主与离线测试，不构成真机验证。
-+diff --git a/docs/8.3.0/05-ROLLBACK.md b/docs/8.3.0/05-ROLLBACK.md
-+new file mode 100644
-+index 0000000..e8f0cf1
-+--- /dev/null
-++++ b/docs/8.3.0/05-ROLLBACK.md
-+@@ -0,0 +1,29 @@
-++# 8.3.0 回滚方案
-++
-++## 1. 回滚应用（已发布的 8.3.0）
-++
-++1. 安装上一版本包 `ciyuan-zongmi-8.2.0-ciyuan.5.tgz`（Release 页 `v8.2.0-ciyuan.5`），Maple Code / DSH 均按原安装方式覆盖安装。
-++2. 重启宿主。
-++3. 冒烟：`/总秘自检` 通过，工具数量恢复为 23 个、版本显示 `8.2.0-ciyuan.5`。
-++
-++## 2. 回滚代码（本地 / 尚未推送）
-++
-++- 完全回到基线：`git reset --hard 7aa178b`（会丢弃 `a060a0a` 之后的全部提交，慎用）。
-++- 保留历史、追加还原（推荐，适合已推送场景）：
-++  ```bash
-++  git revert --no-commit 7aa178b..HEAD
-++  git commit -m "revert: 回滚 8.3.0 整改"
-++  ```
-++- 发布版本回滚：删除/标记 `v8.3.0` Release 为 prerelease 或撤回，恢复 README 指向 8.2.0-ciyuan.5 的旧链接。
-++
-++## 3. 数据兼容性注意
-++
-++- `lib/memory-store.mjs` 引入 `provenance`、`confidence`、`status` 字段；`lib/state-store.mjs`、`lib/evidence.mjs` 引入锁文件与临时文件写入。回滚前先备份 `$DSH_HOME/ciyuan-zongmi/`（含 `state/`、`evidence/`、`audit/`）与 `~/.dsh` 下相关数据。
-++- 回滚到旧版后，旧代码可能无法识别新增字段（`status`、`provenance`、`tier` 等），建议升级期间不要混合运行新旧版本写入同一数据目录。
-++- 锁文件（`*.lock`）为临时文件，回滚时可安全忽略；若残留陈旧锁，新版 15s 后自动清理，旧版不感知锁文件。
-++
-++## 4. 回滚后验证
-++
-++- `node --test test/*.test.mjs`（旧版本应回到基线 269 项）
-++- `node scripts/verify-static.mjs`
-++- 真实宿主启动一次 `/总秘自检`
-+diff --git a/docs/8.3.0/06-CHANGELOG.md b/docs/8.3.0/06-CHANGELOG.md
-+new file mode 100644
-+index 0000000..dacec09
-+--- /dev/null
-++++ b/docs/8.3.0/06-CHANGELOG.md
-+@@ -0,0 +1,39 @@
-++# 8.3.0 变更记录
-++
-++## 安全（P0）
-++
-++- guard 状态未加载时，非只读工具拒绝并触发会话加载；加载失败不再被标记为已加载。
-++- 注入扫描器异常或返回无效结果时失败关闭（拒绝），扫描范围限定 `exec` 类工具。
-++- `security` 分类统一复用 `tool-policy`；`todo_write` 改为非只读；`send_message`、`job_kill` 补充执行/操作授权；手机工具区分只读四项与写入类。
-++- 新增回归测试：`test/p0-security.test.mjs`、`test/security-p0.test.mjs`。
-++
-++## 证据与记忆（P1）
-++
-++- 证据：跨进程文件锁、写入后回读校验 `id`/`hash`、写入失败抛错不返回成功、`execution`/`artifact`/`acceptance` 三级 `tier`。
-++- 记忆：`provenance`、`confidence`、`status` 字段；全局记忆仅允许全局来源写入；纠正链保留被替代条目与 `supersededBy`。
-++- 状态存储：`writeCheckpoint` 锁内读 rev、`expectedRev` 校验、tmp + rename 原子写。
-++- reviewer 身份只信宿主 preset 字段；`reviewerSource` 标记宿主身份优先于参数自报。
-++
-++## 架构升级（P2）
-++
-++- 新增 `light` / `standard` / `strict` 工作模式（`reviewEverySteps` 8/4/2，默认 `standard`），不改变高风险操作安全门槛。
-++- 新增目标绑定一次性授权：删除、发布、生产操作须匹配 `/zongmi authorize <kind> <target>` 发放的授权，使用一次即消耗。
-++- 新增分级授权配置（`tiered` / `full` / `ask`，默认 `tiered`）及类别分级函数；按档位逐操作拦截尚未闭环（见审计报告）。
-++- `index.js` 分模块：抽出 `lib/guard-helpers.mjs`，`isReviewerExec` 复用 `lib/tool-policy.mjs`。
-++- 新增真实任务评测框架：`lib/eval-runner.mjs`、`scripts/eval-run.mjs`、`test/p2-eval.test.mjs`。
-++
-++## 版本与文档
-++
-++- 版本号从 `8.2.0-ciyuan.5` 升到 `8.3.0`（`package.json`、`plugin-entry.json`、README、`index.js` 注释）。
-++- README 安装链接改为 `v8.3.0`；工具数按实际注册数更正为 23。
-++- 新增 8.3.0 六件套文档（本目录）。
-++
-++## 测试
-++
-++- 全量：308 tests / 305 pass / 0 fail / 3 skipped；静态检查 14/14；bench 144/144；pstack 与 skills 校验全通过。
-++- 真实宿主（Maple Code / DSH）尚未实测。
-++
-++## 不受影响 / 兼容性
-++
-++- 所有原工具参数与外部 API 未改；原有导出 `name`、`inject`、`Config`、`apply`、`isReviewerExec` 保持；23 个工具、2 个命令、1 个 guard 的注册快照与 8.2.0 一致。
-++- 未推送、未发布正式版本。
-+diff --git a/docs/8.3.0/README.md b/docs/8.3.0/README.md
-+new file mode 100644
-+index 0000000..4109aff
-+--- /dev/null
-++++ b/docs/8.3.0/README.md
-+@@ -0,0 +1,13 @@
-++# 8.3.0 交付物索引
-++
-++| 文件 | 内容 |
-++|---|---|
-++| [01-SAFETY-AUDIT.md](01-SAFETY-AUDIT.md) | 安全审计报告（P0/P1/P2、未覆盖风险） |
-++| [02-FILE-LIST.md](02-FILE-LIST.md) | 修改文件清单（32 个文件 + 本地未入库项） |
-++| `03-FULL-DIFF.diff` | 完整 git diff（`7aa178b..` 文档提交前；不包含本文件自身） |
-++| [04-TEST-REPORT.md](04-TEST-REPORT.md) | 测试报告（命令、退出码、结果） |
-++| [05-ROLLBACK.md](05-ROLLBACK.md) | 回滚方案 |
-++| [06-CHANGELOG.md](06-CHANGELOG.md) | 8.3.0 变更记录 |
-++
-++基线提交：`7aa178b`（8.2.0-ciyuan.5）。本次整改提交范围：`b850930` → `a060a0a`，共 14 个提交。
-++未推送、未发布；`plugin-entry.json` 被 `.gitignore` 忽略，本地已改为 8.3.0，发布前需确认。
-+diff --git a/index.js b/index.js
-+index d8e5683..f4607b3 100644
-+--- a/index.js
-++++ b/index.js
-+@@ -1,4 +1,4 @@
-+-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.2.0-ciyuan.5）
-++// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.3.0）
-+ // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
-+ // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
-+ // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
-+@@ -25,14 +25,18 @@ import {
-+   detectIntentVeto, intentVetoHit, panShuText, reviewConvergence, reviewLine, closeReplay, xiaoShuText,
-+ } from './lib/shu.mjs'
-+ import { createShuAccess } from './lib/shu-io.mjs'
-+-import { REVIEW_GATES, evidenceWeak, gateAcceptEvidence, INTERROGATE_CHECKS, reviewIndependence } from './lib/review-gates.mjs'
-++import { REVIEW_GATES, evidenceWeak, gateAcceptEvidence, INTERROGATE_CHECKS, reviewIndependence, reviewerIdentity } from './lib/review-gates.mjs'
-+ import { gateTurnStep, stepCapNotice } from './lib/turn-steps.mjs'
-+ import { pstackIndex, pstackSearch, pstackRead, pstackHint } from './lib/pstack.mjs'
-+ import { routeTask, formatRoute } from './lib/skill-router.mjs'
-+ import { canTaskTransition, taskTemplateFor, unmetDependencies } from './lib/task-flow.mjs'
-+ import { buildStageSummary, reflectReport, decisionRecord } from './lib/reflect.mjs'
-+-import { guardErrorFallback } from './lib/security.mjs'
-+-import { evaluateTool, getPolicy } from './lib/tool-policy.mjs'
-++import { guardErrorFallback, scanGuardDecision } from './lib/security.mjs'
-++import { normalizeWorkMode, workModeProfile } from './lib/work-mode.mjs'
-++import { onceAuthNeed, onceAuthTarget, grantOnceAuth, checkOnceAuth } from './lib/once-auth.mjs'
-++import { normalizeAuthority } from './lib/authority.mjs'
-++import { evaluateTool, getPolicy, isReviewerExecution } from './lib/tool-policy.mjs'
-++import { textOfContent, matchAny, vetoToolMatch, shouShuPlanCheck } from './lib/guard-helpers.mjs'
-+ import { verifyTaskEvidence, summarizeEvidence, collectEvidence, gateTaskAcceptance, createEvidenceStore, sha256, evidenceSigningKey } from './lib/evidence.mjs'
-+ import { createEventLog } from './lib/event-log.mjs'
-+ import { readyTasks, validateDag, canStartTask, cancelTask } from './lib/task-graph.mjs'
-+@@ -55,8 +59,8 @@ const TURN_STEP_CAP = 12
-+ const SUBSTEP_CAP = 5
-+ const PANEL_ID = 'ciyuan-zongmi'
-+ const PACKAGES_DIR = '/root/.maple-plugins/packages'
-+-const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto', authority: 'full', warnTokens: 650000 }
-+-const CONFIG_KEYS = ['reviewEverySteps', 'reviewer', 'instructions', 'autoExtend', 'redline', 'autonomy', 'authority', 'warnTokens']
-++const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto', authority: 'tiered', mode: 'standard', warnTokens: 650000 }
-++const CONFIG_KEYS = ['reviewEverySteps', 'reviewer', 'instructions', 'autoExtend', 'redline', 'autonomy', 'authority', 'mode', 'warnTokens']
-+ 
-+ // 不依赖 @deepseek-ai/schemastery：本地链接安装的插件解析不到宿主的 node_modules，
-+ // 顶层 import 会让整个插件加载失败。这里用标准 Schema 协议给 Cordis 校验配置。
-+@@ -266,30 +270,22 @@ function normCfg(raw) {
-+   const steps = Number(v.reviewEverySteps)
-+   const warnTokens = Number(v.warnTokens)
-+   const aut = ['auto', 'balanced', 'ask'].includes(String(v.autonomy || '')) ? String(v.autonomy) : DEFAULTS.autonomy
-+-  const auth = ['full', 'ask'].includes(String(v.authority || '')) ? String(v.authority) : DEFAULTS.authority
-++  const auth = normalizeAuthority(v.authority)
-++  const mode = normalizeWorkMode(v.mode)
-++  const modeSteps = workModeProfile(mode).reviewEverySteps
-+   return {
-+-    reviewEverySteps: Number.isFinite(steps) && steps >= 1 && steps <= 50 ? Math.floor(steps) : DEFAULTS.reviewEverySteps,
-++    reviewEverySteps: Number.isFinite(steps) && steps >= 1 && steps <= 50 ? Math.floor(steps) : modeSteps,
-+     reviewer: clip(v.reviewer, 40) || DEFAULTS.reviewer,
-+     instructions: clip(v.instructions, 4000),
-+     autoExtend: v.autoExtend === undefined ? DEFAULTS.autoExtend : v.autoExtend !== false,
-+     redline: v.redline === undefined ? DEFAULTS.redline : v.redline !== false,
-+     autonomy: aut,
-+     authority: auth,
-++    mode,
-+     warnTokens: Number.isFinite(warnTokens) && warnTokens >= 1000 && warnTokens <= 2000000 ? Math.floor(warnTokens) : DEFAULTS.warnTokens,
-+   }
-+ }
-+ 
-+-function textOfContent(content) {
-+-  if (typeof content === 'string') return content
-+-  if (!Array.isArray(content)) return ''
-+-  const parts = []
-+-  for (const c of content) {
-+-    if (typeof c === 'string') parts.push(c)
-+-    else if (c && typeof c === 'object' && typeof c.text === 'string') parts.push(c.text)
-+-  }
-+-  return parts.join('\n')
-+-}
-+-
-+ const sidOf = (exec) => {
-+   try {
-+     return exec?.sessionId || exec?.agent?.session?.id || exec?.agent?.sessionId || exec?.scope?.sessionId || exec?.parent?.sessionId || ''
-+@@ -348,52 +344,8 @@ function checkpointStoreFor() {
-+   } catch { return null }
-+ }
-+ const toolStarts = new WeakMap()
-+-function isReviewerExec(exec) {
-+-  try {
-+-    const h = exec?.agent?.session?.header || {}
-+-    const bits = [h.agentName, h.agentType, h.role, h.name, h.title, exec?.agent?.name, exec?.agent?.role, exec?.agent?.id].filter((x) => typeof x === 'string').join(' ').toLowerCase()
-+-    return /review|复核|审查/.test(bits)
-+-  } catch { return false }
-+-}
-+-
-+-function matchAny(list, hay) {
-+-  if (!Array.isArray(list) || !list.length) return ''
-+-  const h = String(hay || '')
-+-  for (const raw of list) {
-+-    const pat = String(raw || '').trim()
-+-    if (!pat) continue
-+-    try {
-+-      if (pat.length > 2 && pat.startsWith('/') && pat.lastIndexOf('/') > 0) {
-+-        const last = pat.lastIndexOf('/')
-+-        const re = new RegExp(pat.slice(1, last), pat.slice(last + 1))
-+-        if (re.test(h)) return pat
-+-      }
-+-    } catch {}
-+-    if (h.toLowerCase().includes(pat.toLowerCase())) return pat
-+-  }
-+-  return ''
-+-}
-+-
-+-function vetoToolMatch(v, toolName) {
-+-  const tools = Array.isArray(v.tool) ? v.tool : []
-+-  if (!tools.length) return true
-+-  return tools.some((t) => t === '*' || t === toolName || (t.endsWith('*') && toolName.startsWith(t.slice(0, -1))) || toolName.includes(t))
-+-}
-+-
-+-// 守枢：方案类调用前的意图否决检查；命中时拦截并引用敛枢条目（单次令牌放行）。
-+-function shouShuPlanCheck(s, text, vetoes = []) {
-+-  try {
-+-    for (const v of vetoes) {
-+-      if (!intentVetoHit(v, { object: '方案', text })) continue
-+-      if (Array.isArray(s?.releasedIntent) && s.releasedIntent.includes(v.id)) {
-+-        s.releasedIntent = s.releasedIntent.filter((x) => x !== v.id)
-+-        return { passed: true, used: v.id }
-+-      }
-+-      return { passed: false, text: shouShuBlockLine({ object: v.object, constraint: v.constraint, alternative: v.alternative, entryIds: '#' + v.id }) }
-+-    }
-+-  } catch {}
-+-  return { passed: true }
-+-}
-++// 兼容导出：实现放在 lib/tool-policy.mjs，index.js 不再重复维护同一逻辑
-++export const isReviewerExec = isReviewerExecution
-+ 
-+ export function apply(ctx, config) {
-+   let dshGoService = null
-+@@ -850,6 +802,7 @@ export function apply(ctx, config) {
-+     s._loaded = false
-+     cache.set(sid, s)
-+     const p = (async () => {
-++      s._loadError = ''
-+       try {
-+         let raw
-+         const scope = getScope(sid)
-+@@ -859,8 +812,9 @@ export function apply(ctx, config) {
-+         if (raw && typeof raw === 'object') Object.assign(s, normalizeState(raw), { _loaded: true })
-+       } catch (e) {
-+         log(`读取会话状态失败：${e?.message ?? e}`)
-++        s._loadError = String(e?.message ?? e)
-+       }
-+-      s._loaded = true
-++      s._loaded = !s._loadError
-+       notify()
-+       pokeFeeds(sid)
-+       return s
-+@@ -1000,8 +954,15 @@ export function apply(ctx, config) {
-+           }
-+           const s = cache.get(stateSid)
-+           if (!s || !s._loaded) {
-+-            if (stateSid !== sid) loadSession(stateSid).catch(() => {})
-+-            return undefined
-++            loadSession(stateSid).catch(() => {})
-++            const cats = getPolicy(exec.name)?.categories || []
-++            const pureRead = cats.length > 0 && cats.includes('read') && cats.every((c) => c === 'read' || c === 'device')
-++            if (pureRead) return undefined
-++            probe.guardDenied++
-++            try { auditSecurity({ event: 'policy-deny', code: 'state-not-loaded', tool: String(exec.name || '?'), denied: true }) } catch {}
-++            try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: 'state-not-loaded' }) } catch {}
-++            try { auditEvent({ type: 'policy-deny', tool: String(exec.name || '?'), code: 'state-not-loaded' }) } catch {}
-++            return { reason: `【总秘·状态未就绪】主会话状态尚未加载完成，已拒绝这次非只读操作（工具 ${exec.name}）。加载完成后重新调用即可；若持续失败请联系用户。` }
-+           }
-+           if (s.liveTurn && GATED.has(exec.name) && exec.agent?.session?.id === stateSid) {
-+             const turnGate = gateTurnStep({ step: s.liveTurn.step || 0, substeps: s.liveTurn.substeps || 0, gated: true, cap: TURN_STEP_CAP, substepCap: SUBSTEP_CAP })
-+@@ -1012,21 +973,17 @@ export function apply(ctx, config) {
-+             }
-+             if (turnGate.substep) s.liveTurn.substeps = turnGate.substep
-+           }
-+-          try {
-+-            const cats = getPolicy(exec.name)?.categories || []
-+-            if (cats.includes('exec')) {
-+-              const inj = scanArguments(txt || '')
-+-              if (inj && inj.hit) {
-+-                const why = inj.command?.hit ? '命令注入/危险命令' : (inj.traversal?.hit ? '路径穿越/敏感路径' : '提示词注入')
-+-                probe.guardDenied++
-+-                s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
-+-                try { auditSecurity({ event: 'policy-deny', code: 'injection', tool: String(exec.name || '?'), denied: true, detail: why }) } catch {}
-+-                try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: 'injection' }) } catch {}
-+-                try { auditEvent({ type: 'policy-deny', tool: String(exec.name || '?'), code: 'injection' }) } catch {}
-+-                return { reason: `【总秘·注入防御】参数命中${why}，已拒绝（工具 ${exec.name}）。请换成合规参数或请用户确认。` }
-+-              }
-+-            }
-+-          } catch {}
-++          const scanCats = getPolicy(exec.name)?.categories || []
-++          const scanDecision = scanCats.includes('exec') ? scanGuardDecision(scanCats, txt || '', scanArguments) : { allow: true }
-++          if (!scanDecision.allow) {
-++            const scanCode = scanDecision.invalid ? 'scan-error' : 'injection'
-++            probe.guardDenied++
-++            s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
-++            try { auditSecurity({ event: 'policy-deny', code: scanCode, tool: String(exec.name || '?'), denied: true }) } catch {}
-++            try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: scanCode }) } catch {}
-++            try { auditEvent({ type: 'policy-deny', tool: String(exec.name || '?'), code: scanCode }) } catch {}
-++            return { reason: scanDecision.reason }
-++          }
-+           // 统一权限引擎：所有登记工具按注册表判权；未登记工具默认拒绝；撤权覆盖所有登记工具
-+           const auth = authOf(s, cfg)
-+           const reviewerExec = isReviewerExec(exec)
-+@@ -1042,6 +999,20 @@ export function apply(ctx, config) {
-+             try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: policyResult.code }) } catch {}
-+             return { reason: policyResult.reason }
-+           }
-++          const onceKind = onceAuthNeed({ name: exec.name, categories: getPolicy(exec.name)?.categories || [], text: txt || '' })
-++          if (onceKind) {
-++            const onceTarget = onceAuthTarget({ name: exec.name, args: exec.arguments, text: txt || '' })
-++            const onceCheck = checkOnceAuth(Array.isArray(s.onceGrants) ? s.onceGrants : [], { kind: onceKind, target: onceTarget })
-++            if (!onceCheck.ok) {
-++              probe.guardDenied++
-++              s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
-++              try { auditSecurity({ event: 'policy-deny', code: 'once-auth', tool: String(exec.name || '?'), denied: true }) } catch {}
-++              try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: 'once-auth' }) } catch {}
-++              return { reason: onceCheck.reason }
-++            }
-++            s.onceGrants = onceCheck.rest
-++            try { saveState(stateSid) } catch {}
-++          }
-+           const gatedNow = GATED.has(exec.name) || getPolicy(exec.name)?.gated === true
-+           if (!s.bootstrapped && gatedNow) {
-+             probe.guardDenied++
-+@@ -2456,7 +2427,10 @@ export function apply(ctx, config) {
-+           let verdict = ['pass', 'conditional', 'reject'].includes(args?.verdict) ? args.verdict : null
-+           if (!verdict) throw new Error('verdict 必须是 pass | conditional | reject')
-+           const summary = clip(args?.summary, LIMITS.reviewSummary) || '（未写摘要）'
-+-          const reviewer = clip(args?.reviewer, 60) || cfg.reviewer || DEFAULTS.reviewer
-++          const hostReviewer = reviewerIdentity(exec)
-++          const declaredReviewer = clip(args?.reviewer, 60) || cfg.reviewer || DEFAULTS.reviewer
-++          const reviewer = hostReviewer.isReviewer && hostReviewer.name ? hostReviewer.name : declaredReviewer
-++          const reviewerSource = hostReviewer.isReviewer ? 'host-context' : 'self-reported'
-+           const model = clip(args?.model, 60)
-+           const items = Array.isArray(args?.items) ? args.items.slice(0, 12).map((x) => clip(x, 160)).filter(Boolean) : []
-+           const subject = clip(args?.subject, 200) || briefRec?.goal || ''
-+@@ -2471,7 +2445,7 @@ export function apply(ctx, config) {
-+           if (independence.block && verdict === 'pass') throw new Error(`【总秘·复核拒绝】不满足独立复核条件：${independence.note}。请换独立复核者、声明 model 与 executorModel 后重新 record。`)
-+           const durationMs = Number.isFinite(Number(args?.durationMs)) ? Math.max(0, Math.floor(Number(args.durationMs))) : null
-+           while (s.reviews.length >= MAX_REVIEWS) s.reviews.shift()
-+-          const rec = { id: 'R' + s.nextReview++, at: nowIso(), verdict, summary, reviewer, model, durationMs, items, briefId: briefRec?.id || '', subject, materials, fixNote, executor, executorModel, originalTask, independence: independence.level, independenceNote: independence.note, stamp: currentStamp(s), finalAccept: verdict === 'pass' }
-++          const rec = { id: 'R' + s.nextReview++, at: nowIso(), verdict, summary, reviewer, reviewerSource, model, durationMs, items, briefId: briefRec?.id || '', subject, materials, fixNote, executor, executorModel, originalTask, independence: independence.level, independenceNote: independence.note, stamp: currentStamp(s), finalAccept: verdict === 'pass' }
-+           s.reviews.push(rec)
-+           if (verdict === 'reject') {
-+             try {
-+@@ -3320,7 +3294,7 @@ export function apply(ctx, config) {
-+           `构建：${BUILD_TAG} · 实时任务 jobs ${jobsSvc || optional(ctx, 'jobs') ? '✓' : '待注入'} · 原生压缩 ${compactionSvc ? '✓' : '待注入'}`,
-+           `宿主：${getDshGo() ? 'dshGo 桥（Maple Code / DSH-Go）' : 'DSH / 其他（无 dshGo 桥）'} · 平台适配：${hostPlatform().label}（${hostPlatform().platform}）· 存储：${getDshGo()?.storage ? 'dshGo 存储' : (fileStoreOf() ? '本地文件 ' + fileStoreOf().dir : '不可用（仅内存）')}`,
-+           `缓存会话 ${cache.size} · 主会话 ${mainSessions.size} · 动态目录 ${extra.length} 个额外包 · 自动开工 ${probe.autoBoots} 次`,
-+-          `配置：复核每 ${cfg.reviewEverySteps} 轮 · 复核者 ${cfg.reviewer} · 自动延伸${cfg.autoExtend ? '开' : '关'} · 红线${cfg.redline ? '开' : '关'} · 决策权 ${cfg.autonomy} · 权限 ${cfg.authority} · 延伸提醒 ${fmtTokens(cfg.warnTokens)}`,
-++          `配置：复核每 ${cfg.reviewEverySteps} 轮 · 复核者 ${cfg.reviewer} · 自动延伸${cfg.autoExtend ? '开' : '关'} · 红线${cfg.redline ? '开' : '关'} · 模式 ${cfg.mode} · 决策权 ${cfg.autonomy} · 权限 ${cfg.authority} · 延伸提醒 ${fmtTokens(cfg.warnTokens)}`,
-+         ]
-+         if (s) lines.push(`本会话：开工${s.bootstrapped ? '是' : '否'} · 任务 ${s.tasks.length} · 拦下 ${s.vetoes.filter((v) => v.status === 'active').length} · 预测 ${s.predictions.length} · 复核 ${s.reviews.length} · 存储≈${stateBytes(s)} 字节`)
-+         try { lines.push(`全局：偏好 ${profile.prefs.length} 条`) } catch {}
-+@@ -3483,6 +3457,19 @@ export function apply(ctx, config) {
-+             saveState(sid)
-+             return { kind: 'success', text: `已${val ? '授予' : '收回'}总秘${what || '执行权与操作权'}：执行权 ${s.grant.exec ? '✓' : '✗'} · 操作权 ${s.grant.operate ? '✓' : '✗'}` }
-+           }
-++          if (sub === 'authorize') {
-++            const seg = String(arg || '').trim().split(/\s+/)
-++            const kind = String(seg[0] || '').toLowerCase()
-++            const target = seg.slice(1).join(' ').trim()
-++            try {
-++              s.onceGrants = grantOnceAuth(Array.isArray(s.onceGrants) ? s.onceGrants : [], { kind, target })
-++              saveState(sid)
-++              pushEvent(s, 'authority', `一次性授权：${kind} → ${target}`)
-++              return { kind: 'success', text: `已登记一次性授权：${kind} · 目标「${target}」。只生效一次（目标必须匹配），用后即消耗。` }
-++            } catch (e) {
-++              return { kind: 'error', text: (e && e.message) || '一次性授权失败' }
-++            }
-++          }
-+           if (sub === 'brief') {
-+             if (arg) s.lastUserText = clip(arg, LIMITS.userText)
-+             saveState(sid)
-+diff --git a/lib/authority.mjs b/lib/authority.mjs
-+new file mode 100644
-+index 0000000..9ea8f2b
-+--- /dev/null
-++++ b/lib/authority.mjs
-+@@ -0,0 +1,15 @@
-++// 分级授权（P2）：authority 三档 tiered / full / ask；按工具类别分级：read 自动，operate/exec 按权，delete/prod 走一次性授权。
-++export const AUTHORITY_MODES = Object.freeze(['tiered', 'full', 'ask'])
-++
-++export function normalizeAuthority(v) {
-++  const s = String(v ?? '').trim().toLowerCase()
-++  return AUTHORITY_MODES.includes(s) ? s : 'tiered'
-++}
-++
-++export function authorityTier(categories) {
-++  const cats = Array.isArray(categories) ? categories : []
-++  if (cats.includes('delete') || cats.includes('prod')) return 'high'
-++  if (cats.includes('exec') || cats.includes('device')) return 'exec'
-++  if (cats.length > 0 && cats.includes('read') && cats.every((c) => c === 'read' || c === 'device')) return 'read'
-++  return 'operate'
-++}
-+diff --git a/lib/eval-runner.mjs b/lib/eval-runner.mjs
-+new file mode 100644
-+index 0000000..9c568d9
-+--- /dev/null
-++++ b/lib/eval-runner.mjs
-+@@ -0,0 +1,78 @@
-++// 真实任务评测框架：把“任务”定义为一次真实命令执行 + 退出码/输出判定，
-++// 输出可复核报告。零依赖，用 node:child_process.spawnSync 直接跑。
-++import { spawnSync } from 'node:child_process'
-++
-++function tail(text, max = 400) {
-++  const s = String(text || '')
-++  return s.length > max ? s.slice(-max) : s
-++}
-++
-++// 评测任务样本：针对本仓库的真实任务（不是 mock），用真实命令与退出码判定。
-++export const EVAL_TASKS = [
-++  {
-++    id: 'static-verify', title: '静态检查 14 项', args: ['scripts/verify-static.mjs'], timeoutMs: 60000,
-++  },
-++  {
-++    id: 'exports-compat', title: '导出与工具注册兼容快照', args: ['--test', 'test/p2-exports-compat.test.mjs'], timeoutMs: 60000,
-++  },
-++  {
-++    id: 'p0-security-regression', title: 'P0 安全回归测试', args: ['--test', 'test/p0-security.test.mjs', 'test/security-p0.test.mjs'], timeoutMs: 120000,
-++  },
-++]
-++
-++export function runEvalTask(task, opts = {}) {
-++  const started = Date.now()
-++  const timeoutMs = Math.max(100, Number(task.timeoutMs ?? opts.timeoutMs ?? 60000))
-++  const res = spawnSync(process.execPath, Array.isArray(task.args) ? task.args : [], {
-++    cwd: opts.cwd || process.cwd(),
-++    encoding: 'utf8',
-++    timeout: timeoutMs,
-++    maxBuffer: 4 * 1024 * 1024,
-++  })
-++  const timedOut = res.error?.code === 'ETIMEDOUT' || res.error?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
-++  const exitCode = typeof res.status === 'number' ? res.status : null
-++  let passed
-++  if (typeof task.expect === 'function') {
-++    passed = !timedOut && task.expect({ exitCode, timedOut, stdout: res.stdout || '', stderr: res.stderr || '' })
-++  } else {
-++    passed = !timedOut && exitCode === 0
-++  }
-++  return {
-++    id: task.id || 'task',
-++    title: task.title || task.id || 'task',
-++    exitCode,
-++    timedOut,
-++    passed: !!passed,
-++    durationMs: Date.now() - started,
-++    stdoutTail: tail(res.stdout),
-++    stderrTail: tail(res.stderr),
-++    error: res.error ? String(res.error.message || res.error.code || res.error) : '',
-++  }
-++}
-++
-++export function runEvalSuite(tasks = EVAL_TASKS, opts = {}) {
-++  const list = Array.isArray(tasks) ? tasks : []
-++  const results = []
-++  for (const task of list) results.push(runEvalTask(task, opts))
-++  const passed = results.filter((r) => r.passed).length
-++  return {
-++    at: new Date().toISOString(),
-++    total: results.length,
-++    passed,
-++    failed: results.length - passed,
-++    results,
-++  }
-++}
-++
-++export function formatEvalReport(report) {
-++  const lines = [`评测时间 ${report.at} | 共 ${report.total} 项：${report.passed} 通过，${report.failed} 失败`]
-++  for (const r of report.results || []) {
-++    lines.push(`${r.passed ? 'PASS' : 'FAIL'} ${r.id}（${r.title}）exit=${r.exitCode ?? '-'}${r.timedOut ? ' 超时' : ''} ${r.durationMs}ms`)
-++    if (!r.passed) {
-++      if (r.error) lines.push(`  error: ${r.error}`)
-++      if (r.stderrTail) lines.push(`  stderr: ${r.stderrTail.replace(/\n/g, ' ')}`)
-++      if (r.stdoutTail) lines.push(`  stdout: ${r.stdoutTail.replace(/\n/g, ' ')}`)
-++    }
-++  }
-++  return lines.join('\n')
-++}
-+diff --git a/lib/evidence.mjs b/lib/evidence.mjs
-+index 0373cfb..11eae09 100644
-+--- a/lib/evidence.mjs
-++++ b/lib/evidence.mjs
-+@@ -5,7 +5,7 @@
-+ // 4) gateTaskAcceptance：验收门禁，只认通过校验的真实采集 evidenceId。
-+ // 兼容段：旧版「命令真实执行采集器」导出（scripts/collect-evidence.mjs 依赖），collectEvidence 按入参分发。
-+ import { createHash, createHmac, timingSafeEqual, randomBytes } from 'node:crypto'
-+-import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, statSync, appendFileSync } from 'node:fs'
-++import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, statSync, appendFileSync, openSync, closeSync, unlinkSync } from 'node:fs'
-+ import { resolve, isAbsolute, join } from 'node:path'
-+ import { spawnSync, execFileSync } from 'node:child_process'
-+ import { homedir } from 'node:os'
-+@@ -15,6 +15,33 @@ export function sha256(data) { return createHash('sha256').update(data).digest('
-+ // ---------------------------------------------------------------- 可信证据引擎（新）
-+ const WRITE_TOOLS = new Set(['write', 'edit', 'write_file', 'edit_file', 'apply_patch', 'copy_file', 'move_file', 'rename_file'])
-+ const CHAIN_FIELDS = ['id', 'at', 'prevHash', 'hash', 'sig']
-++export const EVIDENCE_TIERS = Object.freeze(['execution', 'artifact', 'acceptance'])
-++function tierForKind(kind) {
-++  const k = String(kind || '')
-++  if (k === 'artifact') return 'artifact'
-++  if (k === 'acceptance') return 'acceptance'
-++  return 'execution'
-++}
-++function sleepSync(ms) { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) } catch {} }
-++function acquireFileLock(lockFile, { timeoutMs = 8000, staleMs = 15000 } = {}) {
-++  const start = Date.now()
-++  for (;;) {
-++    try {
-++      const fd = openSync(lockFile, 'wx')
-++      try { writeFileSync(fd, String(process.pid) + ' ' + Date.now(), 'utf8') } catch {}
-++      closeSync(fd)
-++      return () => { try { unlinkSync(lockFile) } catch {} }
-++    } catch (e) {
-++      if (e && e.code !== 'EEXIST') throw e
-++      try {
-++        const st = statSync(lockFile)
-++        if (Date.now() - st.mtimeMs > staleMs) { try { unlinkSync(lockFile) } catch {}; continue }
-++      } catch {}
-++      if (Date.now() - start > timeoutMs) throw new Error('证据存储锁等待超时：' + lockFile)
-++      sleepSync(2 + Math.floor(Math.random() * 8))
-++    }
-++  }
-++}
-+ 
-+ function canonicalize(value) {
-+   if (value === null || typeof value !== 'object') return value
-+@@ -41,6 +68,7 @@ function safeEqualHex(a, b) {
-+ // 单条记录校验：重算 hash（prevHash + canonical(去 hash/sig)）与 HMAC-SHA256(secret, hash)，再比对。
-+ export function verifyRecord(record, secret) {
-+   if (!record || typeof record !== 'object' || Array.isArray(record)) return { ok: false, reason: '记录格式无效' }
-++  if (record.tier !== undefined && !EVIDENCE_TIERS.includes(record.tier)) return { ok: false, reason: '证据级别无效' }
-+   if (typeof record.hash !== 'string' || !/^[0-9a-f]{64}$/.test(record.hash)) return { ok: false, reason: '记录缺少合法 hash' }
-+   if (typeof record.sig !== 'string' || !/^[0-9a-f]{64}$/.test(record.sig)) return { ok: false, reason: '记录缺少合法 sig' }
-+   const expected = computeChainHash(record.prevHash ?? '', record)
-+@@ -113,19 +141,27 @@ export function createEvidenceStore({ dir, secret } = {}) {
-+ 
-+   function record(input) {
-+     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('record 需要记录对象')
-+-    const records = readEvidenceFile(file)
-+-    const last = records[records.length - 1]
-+-    const prevHash = last && typeof last.hash === 'string' ? last.hash : ''
-+-    const clean = { ...input }
-+-    for (const k of CHAIN_FIELDS) delete clean[k]
-+-    const id = nextEvidenceId(records)
-+-    const at = new Date().toISOString()
-+-    const body = { ...clean, id, at, prevHash }
-+-    const hash = computeChainHash(prevHash, body)
-+-    const sig = createHmac('sha256', secret).update(hash).digest('hex')
-+-    const full = { ...body, hash, sig }
-+-    appendFileSync(file, JSON.stringify(full) + '\n', 'utf8')
-+-    return full
-++    const release = acquireFileLock(file + '.lock')
-++    try {
-++      const records = readEvidenceFile(file)
-++      const last = records[records.length - 1]
-++      const prevHash = last && typeof last.hash === 'string' ? last.hash : ''
-++      const clean = { ...input }
-++      for (const k of CHAIN_FIELDS) delete clean[k]
-++      const tier = clean.tier === undefined ? tierForKind(clean.kind) : clean.tier
-++      if (!EVIDENCE_TIERS.includes(tier)) throw new Error('证据级别无效：' + String(tier))
-++      const id = nextEvidenceId(records)
-++      const at = new Date().toISOString()
-++      const body = { ...clean, id, at, prevHash, tier }
-++      const hash = computeChainHash(prevHash, body)
-++      const sig = createHmac('sha256', secret).update(hash).digest('hex')
-++      const full = { ...body, hash, sig }
-++      appendFileSync(file, JSON.stringify(full) + '\n', 'utf8')
-++      const after = readEvidenceFile(file)
-++      const written = after[after.length - 1]
-++      if (!written || written.id !== id || written.hash !== hash) throw new Error('证据写入后校验失败：最后一条记录不匹配')
-++      return full
-++    } finally { release() }
-+   }
-+ 
-+   function get(id) {
-+@@ -403,9 +439,14 @@ function runCommandEvidence({ cmd, cwd = process.cwd(), timeoutMs = 120000, file
-+ export function writeEvidence(record, dir = evidenceDir()) {
-+   mkdirSync(dir, { recursive: true })
-+   const path = join(dir, `${record.id}.json`)
-+-  const tmp = path + '.tmp-' + process.pid
-+-  writeFileSync(tmp, JSON.stringify(record, null, 2))
-+-  renameSync(tmp, path)
-++  const tmp = path + '.tmp-' + process.pid + '-' + Math.random().toString(36).slice(2)
-++  try {
-++    writeFileSync(tmp, JSON.stringify(record, null, 2))
-++    renameSync(tmp, path)
-++  } catch (e) {
-++    try { unlinkSync(tmp) } catch {}
-++    throw e
-++  }
-+   return path
-+ }
-+ 
-+diff --git a/lib/guard-helpers.mjs b/lib/guard-helpers.mjs
-+new file mode 100644
-+index 0000000..c4ecf3f
-+--- /dev/null
-++++ b/lib/guard-helpers.mjs
-+@@ -0,0 +1,53 @@
-++// 从 index.js 抽出的纯函数：内容文本化、veto 匹配、守枢方案意图否决检查。
-++// 行为与原实现一致；index.js 通过 import 复用，模块导出面不变。
-++import { intentVetoHit, shouShuBlockLine } from './shu.mjs'
-++
-++export function textOfContent(content) {
-++  if (typeof content === 'string') return content
-++  if (!Array.isArray(content)) return ''
-++  const parts = []
-++  for (const c of content) {
-++    if (typeof c === 'string') parts.push(c)
-++    else if (c && typeof c === 'object' && typeof c.text === 'string') parts.push(c.text)
-++  }
-++  return parts.join('\n')
-++}
-++
-++export function matchAny(list, hay) {
-++  if (!Array.isArray(list) || !list.length) return ''
-++  const h = String(hay || '')
-++  for (const raw of list) {
-++    const pat = String(raw || '').trim()
-++    if (!pat) continue
-++    try {
-++      if (pat.length > 2 && pat.startsWith('/') && pat.lastIndexOf('/') > 0) {
-++        const last = pat.lastIndexOf('/')
-++        const re = new RegExp(pat.slice(1, last), pat.slice(last + 1))
-++        if (re.test(h)) return pat
-++      }
-++    } catch {}
-++    if (h.toLowerCase().includes(pat.toLowerCase())) return pat
-++  }
-++  return ''
-++}
-++
-++export function vetoToolMatch(v, toolName) {
-++  const tools = Array.isArray(v.tool) ? v.tool : []
-++  if (!tools.length) return true
-++  return tools.some((t) => t === '*' || t === toolName || (t.endsWith('*') && toolName.startsWith(t.slice(0, -1))) || toolName.includes(t))
-++}
-++
-++// 守枢：方案类调用前的意图否决检查；命中时拦截并引用敛枢条目（单次令牌放行）。
-++export function shouShuPlanCheck(s, text, vetoes = []) {
-++  try {
-++    for (const v of vetoes) {
-++      if (!intentVetoHit(v, { object: '方案', text })) continue
-++      if (Array.isArray(s?.releasedIntent) && s.releasedIntent.includes(v.id)) {
-++        s.releasedIntent = s.releasedIntent.filter((x) => x !== v.id)
-++        return { passed: true, used: v.id }
-++      }
-++      return { passed: false, text: shouShuBlockLine({ object: v.object, constraint: v.constraint, alternative: v.alternative, entryIds: '#' + v.id }) }
-++    }
-++  } catch {}
-++  return { passed: true }
-++}
-+diff --git a/lib/memory-store.mjs b/lib/memory-store.mjs
-+index 529a4fb..fa041f4 100644
-+--- a/lib/memory-store.mjs
-++++ b/lib/memory-store.mjs
-+@@ -13,6 +13,8 @@ const MAX_TAGS = 8
-+ const TAG_MAX = 40
-+ const TEXT_MAX = 4000
-+ const SOURCE_MAX = 40
-++export const MEMORY_STATUSES = Object.freeze(['active', 'superseded', 'expired'])
-++export const GLOBAL_MEMORY_SOURCES = Object.freeze(['user', 'user_confirmed', 'host', 'host_confirmed'])
-+ const DAY_MS = 24 * 60 * 60 * 1000
-+ 
-+ const cleanStr = (v, max = 200) => {
-+@@ -20,6 +22,17 @@ const cleanStr = (v, max = 200) => {
-+   return s.slice(0, max)
-+ }
-+ 
-++function normalizeConfidence(v) {
-++  if (v === null || v === undefined || v === '') return 0.5
-++  const n = Number(v)
-++  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0.5
-++}
-++
-++function normalizeStatus(v, m) {
-++  if (MEMORY_STATUSES.includes(v)) return v === 'active' && m?.supersededBy ? 'superseded' : v
-++  return cleanStr(m?.supersededBy, 120) ? 'superseded' : 'active'
-++}
-++
-+ const timeMs = (v) => {
-+   if (v === null || v === undefined || v === '') return null
-+   const t = typeof v === 'number' ? v : Date.parse(String(v))
-+@@ -122,6 +135,9 @@ export function normalizeMemories(raw, now = Date.now()) {
-+     at: isoOrNull(m.at) || fallbackAt,
-+     expiresAt: isoOrNull(m.expiresAt),
-+     projectId: cleanStr(m.projectId, 120) || null,
-++    provenance: cleanStr(m.provenance, 160) || cleanStr(m.source, SOURCE_MAX) || 'agent',
-++    confidence: normalizeConfidence(m.confidence),
-++    status: normalizeStatus(m.status, m),
-+     supersededBy: cleanStr(m.supersededBy, 120) || null,
-+   }))
-+   return trimToLimit(list, MEMORY_LIMIT)
-+@@ -135,7 +151,7 @@ function expiresAtFrom(ttlDays, atMs) {
-+ }
-+ 
-+ // 新增一条记忆：text 必填，kind 必须属于 MEMORY_KINDS；ttlDays 有值则写入 expiresAt。
-+-export function addMemory(list, { text, kind = 'task', tags = [], source = 'agent', ttlDays = null, projectId = null, now = Date.now() } = {}) {
-++export function addMemory(list, { text, kind = 'task', tags = [], source = 'agent', ttlDays = null, projectId = null, provenance = '', confidence = 0.5, status = 'active', now = Date.now() } = {}) {
-+   const t = cleanStr(text, TEXT_MAX)
-+   if (!t) throw new Error('记忆 text 不能为空')
-+   if (!MEMORY_KINDS.includes(kind)) {
-+@@ -143,15 +159,23 @@ export function addMemory(list, { text, kind = 'task', tags = [], source = 'agen
-+   }
-+   const atMs = nowMsOf(now)
-+   const cur = normalizeMemories(list, atMs)
-++  const src = cleanStr(source, SOURCE_MAX) || 'agent'
-++  const proj = cleanStr(projectId, 120) || null
-++  if (!proj && !GLOBAL_MEMORY_SOURCES.includes(src)) {
-++    throw new Error('全局记忆写入被限制：只有用户确认的来源（user / user_confirmed / host）可以写全局记忆；agent 写入请指定 projectId')
-++  }
-+   const item = {
-+     id: nextId(cur),
-+     text: t,
-+     kind,
-+     tags: normalizeTags(tags),
-+-    source: cleanStr(source, SOURCE_MAX) || 'agent',
-++    source: src,
-+     at: new Date(atMs).toISOString(),
-+     expiresAt: expiresAtFrom(ttlDays, atMs),
-+-    projectId: cleanStr(projectId, 120) || null,
-++    projectId: proj,
-++    provenance: cleanStr(provenance, 160) || src,
-++    confidence: normalizeConfidence(confidence),
-++    status: normalizeStatus(status, null),
-+     supersededBy: null,
-+   }
-+   return { list: trimToLimit([...cur, item], MEMORY_LIMIT), item }
-+@@ -202,9 +226,12 @@ export function correctMemory(list, { id, text, reason = '', now = Date.now() }
-+     at: new Date(atMs).toISOString(),
-+     expiresAt: target.expiresAt,
-+     projectId: target.projectId,
-++    provenance: target.provenance || target.source || '',
-++    confidence: normalizeConfidence(target.confidence),
-++    status: 'active',
-+     supersededBy: null,
-+   }
-+-  const prev = cur.map((m) => (m.id === target.id ? { ...m, supersededBy: fresh.id } : m))
-++  const prev = cur.map((m) => (m.id === target.id ? { ...m, supersededBy: fresh.id, status: 'superseded' } : m))
-+   return { list: trimToLimit([...prev, fresh], MEMORY_LIMIT), item: fresh, correctedId: target.id, reason: cleanStr(reason, 200) }
-+ }
-+ 
-+diff --git a/lib/once-auth.mjs b/lib/once-auth.mjs
-+new file mode 100644
-+index 0000000..362bc6e
-+--- /dev/null
-++++ b/lib/once-auth.mjs
-+@@ -0,0 +1,43 @@
-++// 目标绑定一次性授权（P2）：删除 / 发布 / 生产环境操作必须持有匹配目标的一次性授权，用一次即消耗。
-++export const ONCE_AUTH_KINDS = Object.freeze(['delete', 'publish', 'prod'])
-++
-++const PUBLISH_RE = /\b(deploy|kubectl\s+apply|helm\s+(?:upgrade|install)|terraform\s+apply|docker\s+push|npm\s+publish|pnpm\s+publish)\b/i
-++const PROD_RE = /\b(prod|production)\b|生产环境/i
-++
-++export function onceAuthNeed({ name = '', categories = [], text = '' } = {}) {
-++  const cats = Array.isArray(categories) ? categories : []
-++  if (cats.includes('delete')) return 'delete'
-++  if (cats.includes('prod')) return 'prod'
-++  const t = String(text || '')
-++  if (PUBLISH_RE.test(t)) return 'publish'
-++  if (PROD_RE.test(t)) return 'prod'
-++  return ''
-++}
-++
-++const pick = (...xs) => xs.find((x) => typeof x === 'string' && x.trim())
-++
-++export function onceAuthTarget({ name = '', args = null, text = '' } = {}) {
-++  const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
-++  const target = pick(a.target, a.path, a.file_path, a.filePath, a.branch, a.ref, a.tag, a.command, a.cmd)
-++  return String(target || text || name || '').trim()
-++}
-++
-++export function grantOnceAuth(list, { kind, target, at = Date.now() } = {}) {
-++  const arr = Array.isArray(list) ? list : []
-++  if (!ONCE_AUTH_KINDS.includes(kind)) throw new Error('一次性授权类型无效：' + kind + '（可选：' + ONCE_AUTH_KINDS.join(' / ') + '）')
-++  const t = String(target ?? '').trim()
-++  if (!t) throw new Error('一次性授权必须绑定目标（kind=' + kind + '）')
-++  const id = 'A' + (arr.reduce((n, g) => Math.max(n, Number(String(g?.id || '').replace(/^\D+/, '')) || 0), 0) + 1)
-++  return [...arr, { id, kind, target: t, at }]
-++}
-++
-++export function checkOnceAuth(list, { kind, target } = {}) {
-++  const arr = Array.isArray(list) ? list : []
-++  const t = String(target ?? '').trim()
-++  const idx = arr.findIndex((g) => g && g.kind === kind && (!g.target || g.target === '*' || g.target === t))
-++  if (idx < 0) {
-++    return { ok: false, rest: arr, item: null, reason: `【总秘·一次性授权】这次 ${kind} 操作需要用户绑定目标的一次性授权（目标：${t}）。请用户执行 /zongmi authorize ${kind} <目标> 后再试。` }
-++  }
-++  const item = arr[idx]
-++  return { ok: true, rest: arr.filter((_, i) => i !== idx), item, reason: '' }
-++}
-+diff --git a/lib/review-gates.mjs b/lib/review-gates.mjs
-+index b11fa9c..51e5e28 100644
-+--- a/lib/review-gates.mjs
-++++ b/lib/review-gates.mjs
-+@@ -47,3 +47,20 @@ export function reviewIndependence({ executor = '', reviewer = '', model = '', e
-+   if (!em) return { level: 'model-unverified', block: true, note: '未提供执行者模型（executorModel）：模型独立性无法核对，不能算独立复核' }
-+   return { level: 'independent', block: false, note: '复核模型与执行者模型不同，且执行者/复核者不同名' }
-+ }
-++
-++// reviewer 身份：只信宿主上下文（exec.agent / session.header）给出的身份线索；工具参数自报的 reviewer 只算声明。
-++export function reviewerIdentity(exec) {
-++  try {
-++    const a = exec?.agent && typeof exec.agent === 'object' ? exec.agent : {}
-++    const session = a.session && typeof a.session === 'object' ? a.session : {}
-++    const h = session.header && typeof session.header === 'object' ? session.header : {}
-++    const names = [h.agentName, h.agentType, h.role, h.name, h.title, a.name, a.role, a.id]
-++      .filter((x) => typeof x === 'string' && x.trim())
-++      .map((x) => x.trim())
-++    const bits = names.join(' ').toLowerCase()
-++    const isReviewer = /review|复核|审查/.test(bits)
-++    return { isReviewer, name: isReviewer ? (names[0] || '') : '', source: names.length ? 'host-context' : 'none' }
-++  } catch {
-++    return { isReviewer: false, name: '', source: 'none' }
-++  }
-++}
-+diff --git a/lib/security.mjs b/lib/security.mjs
-+index 805f8a7..fccf66d 100644
-+--- a/lib/security.mjs
-++++ b/lib/security.mjs
-+@@ -1,33 +1,13 @@
-+-// 工具风险分类与 guard 异常兜底：高风险操作失败关闭，只读/低风险保留容错。
-+-
-+-const LOW_TOOLS = new Set([
-+-  'read', 'glob', 'grep', 'read_image',
-+-  'list_mcp_resources', 'read_mcp_resource', 'list_mcp_resource_templates',
-+-  'todo_write', 'web_search', 'x_search',
-+-])
-+-const EXEC_TOOLS = new Set(['bash', 'pwsh', 'terminal', 'terminal_job', 'terminal_send'])
-+-const WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'write_file', 'edit_file', 'copy_file', 'move_file', 'rename_file'])
-+-const NETWORK_TOOLS = new Set(['web_fetch', 'fetch_url', 'download_file', 'read_page'])
-+-const DELETE_TOOLS = new Set(['remove_file', 'delete_file', 'rm', 'rmdir'])
-+-const PATTERNS = [
-+-  [/(^|_)(db|sql|database)(_|$)|query|insert|upsert|delete_rows/i, 'db'],
-+-  [/(deploy|publish|rollout|kubectl|helm|compose)/i, 'deploy'],
-+-  [/(chmod|chown|user|role|permission|grant|policy|acl)/i, 'permission'],
-+-]
-++// 工具风险分类与 guard 异常兜底：与 lib/tool-policy.mjs 共用同一份分类，避免两套权限规则打架。
-++import { getPolicy } from './tool-policy.mjs'
-+ 
-+ export function classifyExec(exec) {
-+   const name = String(exec?.name || '')
-+-  if (!name) return { name, level: 'unknown', high: true, categories: ['unknown'], known: false }
-+-  if (name.startsWith('zongmi_') || name === 'zongmi') return { name, level: 'low', high: false, categories: ['read'], known: true }
-+-  if (LOW_TOOLS.has(name)) return { name, level: 'low', high: false, categories: ['read'], known: true }
-+-  const cats = []
-+-  if (EXEC_TOOLS.has(name)) cats.push('exec')
-+-  if (WRITE_TOOLS.has(name)) cats.push('write')
-+-  if (NETWORK_TOOLS.has(name)) cats.push('network')
-+-  if (DELETE_TOOLS.has(name)) cats.push('delete')
-+-  for (const [re, cat] of PATTERNS) if (re.test(name) && !cats.includes(cat)) cats.push(cat)
-+-  if (!cats.length) return { name, level: 'unknown', high: true, categories: ['unknown'], known: false }
-+-  return { name, level: 'high', high: true, categories: cats, known: true }
-++  const policy = name ? getPolicy(name) : null
-++  if (!policy) return { name, level: 'unknown', high: true, categories: ['unknown'], known: false }
-++  const categories = [...policy.categories]
-++  const pureRead = categories.length > 0 && categories.includes('read') && categories.every((c) => c === 'read' || c === 'device')
-++  return { name, level: pureRead ? 'low' : 'high', high: !pureRead, categories, known: true }
-+ }
-+ 
-+ export function guardErrorFallback(exec) {
-+@@ -38,3 +18,60 @@ export function guardErrorFallback(exec) {
-+     reason: `【总秘·安全检查异常】guard 检查出错，已按失败关闭拒绝这次${risk.categories.join('/')}操作（工具 ${risk.name || '?'}）。请稍后重试；若持续失败请联系用户。`,
-+   }
-+ }
-++
-++// 参数扫描判定（index.js guard 调用）：按类别判断是否只读；扫描抛错、返回空/非对象/非布尔 hit → 非只读拒绝。
-++export function scanGuardDecision(categories, text, scanFn) {
-++  const cats = Array.isArray(categories) ? categories : []
-++  const pureRead = cats.length > 0 && cats.includes('read') && cats.every((c) => c === 'read' || c === 'device')
-++  if (pureRead) return { allow: true, invalid: false, hit: false, reason: '' }
-++  let result
-++  try {
-++    result = typeof scanFn === 'function' ? scanFn(text) : null
-++  } catch {
-++    result = null
-++  }
-++  if (!result || typeof result !== 'object' || typeof result.hit !== 'boolean') {
-++    return {
-++      allow: false,
-++      invalid: true,
-++      hit: false,
-++      reason: `【总秘·安全检查异常】参数扫描器异常或返回无效结果，已按失败关闭拒绝这次${cats.join('/') || '未知'}类操作。请稍后重试；若持续失败请联系用户。`,
-++    }
-++  }
-++  if (result.hit) {
-++    return { allow: false, invalid: false, hit: true, reason: '【总秘·注入防御】参数命中危险内容，已拒绝。请换成合规参数或请用户确认。' }
-++  }
-++  return { allow: true, invalid: false, hit: false, reason: '' }
-++}
-++
-++// 参数扫描器的失败关闭（按工具名判定）：扫描抛错、返回空/非对象、hit 不是布尔值 → 非只读工具拒绝；纯只读放行。
-++export function evaluateScanResult(exec, scanFn, text = '') {
-++  const risk = classifyExec(exec)
-++  if (!risk.high) return { allow: true, hit: false, invalid: false, result: null, reason: '' }
-++  let result
-++  try {
-++    result = typeof scanFn === 'function' ? scanFn(text) : null
-++  } catch {
-++    result = null
-++  }
-++  if (!result || typeof result !== 'object' || typeof result.hit !== 'boolean') {
-++    return {
-++      allow: false,
-++      hit: false,
-++      invalid: true,
-++      result: null,
-++      reason: `【总秘·安全检查异常】参数扫描器异常或返回无效结果，已按失败关闭拒绝这次${risk.categories.join('/')}操作（工具 ${risk.name}）。请稍后重试；若持续失败请联系用户。`,
-++    }
-++  }
-++  return { allow: !result.hit, hit: result.hit, invalid: false, result, reason: '' }
-++}
-++
-++// 会话状态尚未加载时的失败关闭：非只读工具拒绝并提示稍后重试；只读放行。
-++export function stateLoadFallback(exec) {
-++  const risk = classifyExec(exec)
-++  if (!risk.high) return { allow: true, reason: '' }
-++  return {
-++    allow: false,
-++    reason: `【总秘·状态加载中】会话状态尚未加载完成，不能使用 ${risk.categories.join('/')} 类工具「${risk.name}」；请稍后重试（加载完成后会自动放行）。`,
-++  }
-++}
-+diff --git a/lib/state-store.mjs b/lib/state-store.mjs
-+index 8641752..5e3bf6a 100644
-+--- a/lib/state-store.mjs
-++++ b/lib/state-store.mjs
-+@@ -3,6 +3,27 @@
-+ import fs from 'node:fs'
-+ import path from 'node:path'
-+ 
-++function sleepSync(ms) { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) } catch {} }
-++function acquireFileLock(lockFile, { timeoutMs = 8000, staleMs = 15000 } = {}) {
-++  const start = Date.now()
-++  for (;;) {
-++    try {
-++      const fd = fs.openSync(lockFile, 'wx')
-++      try { fs.writeFileSync(fd, String(process.pid) + ' ' + Date.now(), 'utf8') } catch {}
-++      fs.closeSync(fd)
-++      return () => { try { fs.unlinkSync(lockFile) } catch {} }
-++    } catch (e) {
-++      if (e && e.code !== 'EEXIST') throw e
-++      try {
-++        const st = fs.statSync(lockFile)
-++        if (Date.now() - st.mtimeMs > staleMs) { try { fs.unlinkSync(lockFile) } catch {}; continue }
-++      } catch {}
-++      if (Date.now() - start > timeoutMs) throw new Error('状态存储锁等待超时：' + lockFile)
-++      sleepSync(2 + Math.floor(Math.random() * 8))
-++    }
-++  }
-++}
-++
-+ // 只保留 [A-Za-z0-9._-]，其余字符换成下划线，防止路径穿越与非法文件名。
-+ export function safeSid(sid) {
-+   return String(sid ?? '').replace(/[^A-Za-z0-9._-]/g, '_')
-+@@ -37,24 +58,29 @@ export function createStateStore({ dir } = {}) {
-+   function writeCheckpoint(sid, state, options = {}) {
-+     const expectedRev = options?.expectedRev
-+     const file = fileOf(sid)
-+-    const existing = readParsed(file)
-+-    const existingRev = existing ? existing.rev : 0
-+-    const hasExpected = expectedRev !== undefined && expectedRev !== null
-+-    if (existing && hasExpected && Number(expectedRev) !== existingRev) {
-+-      return { ok: false, conflict: true, rev: existingRev }
-+-    }
-+-    const rev = existingRev + 1
-+-    const record = { rev, sid: String(sid ?? ''), at: new Date().toISOString(), state }
-+     fs.mkdirSync(dir, { recursive: true })
-+-    const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`
-++    const release = acquireFileLock(file + '.lock')
-+     try {
-+-      fs.writeFileSync(tmp, JSON.stringify(record), 'utf8')
-+-      fs.renameSync(tmp, file)
-+-    } catch (err) {
-+-      try { fs.unlinkSync(tmp) } catch { /* 临时文件清理失败不掩盖原错误 */ }
-+-      throw err
-++      const existing = readParsed(file)
-++      const existingRev = existing ? existing.rev : 0
-++      const hasExpected = expectedRev !== undefined && expectedRev !== null
-++      if (existing && hasExpected && Number(expectedRev) !== existingRev) {
-++        return { ok: false, conflict: true, rev: existingRev }
-++      }
-++      const rev = existingRev + 1
-++      const record = { rev, sid: String(sid ?? ''), at: new Date().toISOString(), state }
-++      const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`
-++      try {
-++        fs.writeFileSync(tmp, JSON.stringify(record), 'utf8')
-++        fs.renameSync(tmp, file)
-++      } catch (err) {
-++        try { fs.unlinkSync(tmp) } catch { /* 临时文件清理失败不掩盖原错误 */ }
-++        throw err
-++      }
-++      return { ok: true, rev }
-++    } finally {
-++      release()
-+     }
-+-    return { ok: true, rev }
-+   }
-+ 
-+   // 列出目录下所有有效检查点（损坏文件跳过），按文件名稳定排序。
-+diff --git a/lib/tool-policy.mjs b/lib/tool-policy.mjs
-+index 6f52f70..e62afa2 100644
-+--- a/lib/tool-policy.mjs
-++++ b/lib/tool-policy.mjs
-+@@ -48,7 +48,7 @@ addPolicy('list_mcp_resources', ['read'], [], false, '列出 MCP 资源')
-+ addPolicy('list_mcp_resource_templates', ['read'], [], false, '列出 MCP 资源模板')
-+ addPolicy('x_search', ['read'], [], false, 'X（Twitter）搜索，只读查询')
-+ addPolicy('ask_user_question', ['read'], [], false, '向用户提问')
-+-addPolicy('todo_write', ['read'], [], false, '更新待办清单（原低风险只读类，始终放行）')
-++addPolicy('todo_write', ['control'], ['operate'], false, '更新待办清单（会话状态写入，需要操作权）')
-+ addPolicy('get_goal', ['read'], [], false, '读取当前会话目标')
-+ addPolicy('list_agents', ['read'], [], false, '列出子代理')
-+ addPolicy('list_subagent_models', ['read'], [], false, '列出可用子代理模型')
-+@@ -103,28 +103,28 @@ addPolicy('subagent', ['control'], ['exec'], true, '派生子代理（原 GATED
-+ addPolicy('subagent_fork', ['control'], ['exec'], true, '派生继承上下文的子代理（原 GATED）')
-+ addPolicy('workflow', ['control'], ['exec'], true, '多代理编排工作流（原 GATED）')
-+ addPolicy('ralph', ['control'], ['exec'], true, '循环执行代理（原 GATED）')
-+-addPolicy('send_message', ['control'], [], false, '向其他代理发送消息')
-++addPolicy('send_message', ['control'], ['exec'], false, '向其他代理发送消息（需要执行权）')
-+ addPolicy('create_goal', ['control'], [], false, '创建会话目标')
-+ addPolicy('update_goal', ['control'], [], false, '更新会话目标状态')
-+-addPolicy('job_kill', ['control'], [], false, '终止后台任务')
-++addPolicy('job_kill', ['control'], ['exec', 'operate'], false, '终止后台任务（需要执行权与操作权）')
-+ addPolicy('schedule_create', ['control'], ['exec', 'operate'], false, '创建定时任务')
-+ addPolicy('schedule_edit', ['control'], ['exec', 'operate'], false, '编辑定时任务')
-+ addPolicy('plugin_manager', ['control'], ['exec', 'operate'], false, '管理插件（安装/启用/禁用/卸载）')
-+ 
-+ // 设备类：手机操控工具（全部需要执行权）
-+ addPolicy('mcp__phone__android_shell', ['device'], ['exec'], false, 'Android sh 命令（设备类，需要执行权）')
-+-addPolicy('mcp__phone__apps', ['device'], ['exec'], false, '列出手机应用')
-+-addPolicy('mcp__phone__calendar_list', ['device'], ['exec'], false, '读取手机日历')
-++addPolicy('mcp__phone__apps', ['read'], [], false, '列出手机应用（只读）')
-++addPolicy('mcp__phone__calendar_list', ['read'], [], false, '读取手机日历（只读）')
-+ addPolicy('mcp__phone__clipboard', ['device'], ['exec'], false, '读写手机剪贴板')
-+ addPolicy('mcp__phone__collect', ['device'], ['exec'], false, '自动滚动收集列表条目')
-+-addPolicy('mcp__phone__diagnostics', ['device'], ['exec'], false, '读取本机诊断')
-++addPolicy('mcp__phone__diagnostics', ['read'], [], false, '读取本机诊断（只读）')
-+ addPolicy('mcp__phone__handoff', ['device'], ['exec'], false, '把手机交给用户处理敏感步骤')
-+ addPolicy('mcp__phone__intent', ['device'], ['exec'], false, '用系统意图处理事务')
-+ addPolicy('mcp__phone__key', ['device'], ['exec'], false, '按系统键')
-+ addPolicy('mcp__phone__notify', ['device'], ['exec'], false, '发送手机通知')
-+ addPolicy('mcp__phone__open', ['device'], ['exec'], false, '打开应用或链接')
-+ addPolicy('mcp__phone__run', ['device'], ['exec'], false, '执行本机计划')
-+-addPolicy('mcp__phone__screen', ['device'], ['exec'], false, '读取当前屏幕')
-++addPolicy('mcp__phone__screen', ['read'], [], false, '读取当前屏幕（只读）')
-+ addPolicy('mcp__phone__scroll', ['device'], ['exec'], false, '滚动屏幕')
-+ addPolicy('mcp__phone__tap', ['device'], ['exec'], false, '点击屏幕元素')
-+ addPolicy('mcp__phone__tap_xy', ['device'], ['exec'], false, '按坐标点击/长按/滑动')
-+@@ -181,6 +181,10 @@ const PREFIX_RULES = [
-+   ['zongmi_', ['control'], [], false, '总秘工具（按 zongmi_* 前缀登记）'],
-+ ]
-+ 
-++function isPureReadCategories(cats) {
-++  return Array.isArray(cats) && cats.length > 0 && cats.includes('read') && cats.every((c) => c === 'read' || c === 'device')
-++}
-++
-+ // 内部注册表（可被 registerPolicies 合并扩展）；默认表本身不参与变更
-+ const registry = new Map(Object.entries(DEFAULT_TOOL_POLICIES))
-+ 
-+@@ -271,7 +275,7 @@ export function evaluateTool({
-+     }
-+   }
-+   const categories = [...policy.categories]
-+-  const pureRead = categories.length > 0 && categories.every((c) => c === 'read')
-++  const pureRead = isPureReadCategories(categories)
-+   if (pureRead) {
-+     // 纯只读始终放行：不做 auth 校验、不拦孤儿会话、不看开工门禁
-+     return { allow: true, reason: '', categories, known: true, policy }
-+@@ -326,12 +330,11 @@ export function isReviewerExecution(exec) {
-+   const a = exec.agent && typeof exec.agent === 'object' ? exec.agent : {}
-+   const s = a.session && typeof a.session === 'object' ? a.session : {}
-+   const h = s.header && typeof s.header === 'object' ? s.header : {}
-+-  const ids = [a.name, a.role, a.label, a.preset, a.kind, a.type, a.id, s.name, s.role, s.id, h.name, h.role, h.title]
-++  const presets = [a.preset, a.agentPreset, h.preset, h.agentPreset]
-+     .filter((x) => typeof x === 'string')
-+-    .join(' ')
-+-    .toLowerCase()
-+-  if (!ids.trim()) return false
-+-  return /(^|[^a-z])(team-)?reviewer($|[^a-z])|^review[-_]|[-_]reviewer[-_]/.test(ids)
-++    .map((x) => x.trim().toLowerCase())
-++  if (!presets.length) return false
-++  return presets.some((p) => p === 'reviewer' || /(^|[-_])reviewer($|[-_])|^review[-_]|[-_]reviewer[-_]/.test(p))
-+ }
-+ 
-+ // index.js guard 接线入口：返回带 code 的判定结果。
-+@@ -343,7 +346,7 @@ export function evaluateToolPolicy({ name = '', auth = { exec: true, operate: tr
-+     return { allow: false, code: 'unknown-tool', reason: `【总秘·工具权限】未登记工具「${label}」不在授权清单中，已拒绝（未知或换名工具一律不放行）。`, categories: [], known: false, policy: null }
-+   }
-+   const categories = [...policy.categories]
-+-  const pureRead = categories.length > 0 && categories.every((c) => c === 'read')
-++  const pureRead = isPureReadCategories(categories)
-+   if (pureRead) {
-+     return { allow: true, code: 'read-only', reason: '', categories, known: true, policy }
-+   }
-+diff --git a/lib/work-mode.mjs b/lib/work-mode.mjs
-+new file mode 100644
-+index 0000000..fe03308
-+--- /dev/null
-++++ b/lib/work-mode.mjs
-+@@ -0,0 +1,18 @@
-++// P2 工作模式：只影响流程参数（复核频率等），不参与任何授权判定。
-++// light 复核更稀疏，standard 居中，strict 复核更频繁；非法值回退 standard。
-++export const WORK_MODES = Object.freeze(['light', 'standard', 'strict'])
-++
-++const PROFILES = Object.freeze({
-++  light: Object.freeze({ name: 'light', reviewEverySteps: 6, label: '轻量', hint: '复核更稀疏' }),
-++  standard: Object.freeze({ name: 'standard', reviewEverySteps: 3, label: '标准', hint: '默认' }),
-++  strict: Object.freeze({ name: 'strict', reviewEverySteps: 1, label: '严格', hint: '复核最频繁' }),
-++})
-++
-++export function normalizeWorkMode(value) {
-++  const v = typeof value === 'string' ? value.trim().toLowerCase() : ''
-++  return WORK_MODES.includes(v) ? v : 'standard'
-++}
-++
-++export function workModeProfile(mode) {
-++  return { ...PROFILES[normalizeWorkMode(mode)] }
-++}
-+diff --git a/package.json b/package.json
-+index 1dd6e05..25607ab 100644
-+--- a/package.json
-++++ b/package.json
-+@@ -1,6 +1,6 @@
-+ {
-+   "name": "ciyuan-zongmi",
-+-  "version": "8.2.0-ciyuan.5",
-++  "version": "8.3.0",
-+   "description": "总秘（ciyuan-zongmi）：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；Maple Code / DSH 双宿主，执行权 + 操作权全授。",
-+   "keywords": [
-+     "dsh-plugin",
-+diff --git a/scripts/eval-run.mjs b/scripts/eval-run.mjs
-+new file mode 100644
-+index 0000000..3af95fc
-+--- /dev/null
-++++ b/scripts/eval-run.mjs
-+@@ -0,0 +1,9 @@
-++#!/usr/bin/env node
-++// 真实任务评测入口：在仓库根目录依次执行 EVAL_TASKS 并打印报告。
-++import { fileURLToPath } from 'node:url'
-++import { EVAL_TASKS, runEvalSuite, formatEvalReport } from '../lib/eval-runner.mjs'
-++
-++const cwd = fileURLToPath(new URL('..', import.meta.url))
-++const report = runEvalSuite(EVAL_TASKS, { cwd })
-++console.log(formatEvalReport(report))
-++process.exitCode = report.failed > 0 ? 1 : 0
-+diff --git a/test/evidence-concurrency.test.mjs b/test/evidence-concurrency.test.mjs
-+new file mode 100644
-+index 0000000..9bff64b
-+--- /dev/null
-++++ b/test/evidence-concurrency.test.mjs
-+@@ -0,0 +1,47 @@
-++import test from 'node:test'
-++import assert from 'node:assert/strict'
-++import { mkdtempSync, mkdirSync } from 'node:fs'
-++import { spawn } from 'node:child_process'
-++import { tmpdir } from 'node:os'
-++import { join } from 'node:path'
-++import { fileURLToPath } from 'node:url'
-++import { createEvidenceStore } from '../lib/evidence.mjs'
-++
-++const EV = fileURLToPath(new URL('../lib/evidence.mjs', import.meta.url))
-++
-++function writer(dir, secret, count) {
-++  return new Promise((resolve, reject) => {
-++    const code = [
-++      `import { createEvidenceStore } from ${JSON.stringify(EV)}`,
-++      `const store = createEvidenceStore({ dir: ${JSON.stringify(dir)}, secret: ${JSON.stringify(secret)} })`,
-++      `for (let i = 0; i < ${count}; i++) store.record({ kind: 'tool-result', tool: 'bash', cmd: 'echo ' + i, sessionId: 's' })`,
-++    ].join('\n')
-++    const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'ignore', 'pipe'] })
-++    let err = ''
-++    child.stderr.on('data', (d) => { err += d })
-++    child.on('error', reject)
-++    child.on('exit', (code) => { if (code === 0) resolve(); else reject(new Error('writer exit ' + code + ': ' + err)) })
-++  })
-++}
-++
-++test('P1 evidence：多进程并发写，id 不重复、链完整、条数正确', async () => {
-++  const dir = mkdtempSync(join(tmpdir(), 'zongmi-ev-conc-'))
-++  const secret = 'conc-secret'
-++  const store = createEvidenceStore({ dir, secret })
-++  const N = 6
-++  const M = 20
-++  await Promise.all(Array.from({ length: N }, () => writer(dir, secret, M)))
-++  const records = store.list()
-++  assert.equal(records.length, N * M, '并发写入的条数应为 ' + (N * M))
-++  assert.equal(new Set(records.map((r) => r.id)).size, N * M, '证据 id 不得重复')
-++  const chain = store.verifyChain()
-++  assert.equal(chain.ok, true, '并发写入后哈希链应完整：' + JSON.stringify(chain))
-++})
-++
-++test('P1 evidence：写入失败必须抛错，不能返回成功证据', () => {
-++  const dir = mkdtempSync(join(tmpdir(), 'zongmi-ev-fail-'))
-++  mkdirSync(join(dir, 'evidence.jsonl'))
-++  const store = createEvidenceStore({ dir, secret: 'fail-secret' })
-++  assert.throws(() => store.record({ kind: 'tool-result', tool: 'bash', cmd: 'echo fail' }))
-++  assert.equal(store.list().length, 0)
-++})
-+diff --git a/test/guard.test.mjs b/test/guard.test.mjs
-+index 3ec08af..b3d0cc1 100644
-+--- a/test/guard.test.mjs
-++++ b/test/guard.test.mjs
-+@@ -6,7 +6,7 @@ import { join } from 'node:path'
-+ import { apply } from '../index.js'
-+ import { makeStorage, makeHost } from '../scripts/mock-host.mjs'
-+ 
-+-function boot(sid) {
-++async function boot(sid) {
-+   const dir = mkdtempSync(join(tmpdir(), 'zongmi-guard-'))
-+   process.env.DSH_HOME = dir
-+   const file = join(dir, 'store.json')
-+@@ -18,12 +18,14 @@ function boot(sid) {
-+   if (!h.guards.length) throw new Error('guard 未注册')
-+   // 模拟宿主组装系统提示词时把主会话登记进 mainSessions（真实宿主由 systemPrompt section 触发）
-+   for (const sec of h.sections) { try { sec.text({ scope: { session: { id: sid } } }) } catch {} }
-++  h.guard({ name: 'read', arguments: { path: 'README.md' }, agent: { session: { id: sid } } })
-++  await new Promise((r) => setTimeout(r, 40))
-+   return h
-+ }
-+ const exec = (sid, name, args = {}) => ({ name, arguments: args, agent: { session: { id: sid } } })
-+ 
-+-test('危险命令拦截：普通命令放行，破坏性命令被 guard 拒绝', () => {
-+-  const h = boot('guard-1')
-++test('危险命令拦截：普通命令放行，破坏性命令被 guard 拒绝', async () => {
-++  const h = await boot('guard-1')
-+   const ok = h.guard(exec('guard-1', 'bash', { command: 'echo hello' }))
-+   assert.ok(!ok || !ok.reason, '正常命令应放行')
-+   const bad = h.guard(exec('guard-1', 'bash', { command: ['rm', '-rf', '/'].join(' ') }))
-+@@ -32,7 +34,7 @@ test('危险命令拦截：普通命令放行，破坏性命令被 guard 拒绝'
-+ })
-+ 
-+ test('执行权撤回：/zongmi revoke exec 后 guard 拒绝动手，grant 恢复', async () => {
-+-  const h = boot('guard-2')
-++  const h = await boot('guard-2')
-+   const rev = await h.callCommand('zongmi', 'revoke exec', 'guard-2')
-+   assert.match(rev.text, /收回.*执行权|执行权.*✗/)
-+   let r = h.guard(exec('guard-2', 'bash', { command: 'echo hi' }))
-+@@ -45,7 +47,7 @@ test('执行权撤回：/zongmi revoke exec 后 guard 拒绝动手，grant 恢
-+ })
-+ 
-+ test('操作权撤回：改文件/跑命令类工具被拒，grant 恢复', async () => {
-+-  const h = boot('guard-3')
-++  const h = await boot('guard-3')
-+   await h.callCommand('zongmi', 'revoke operate', 'guard-3')
-+   const w = h.guard(exec('guard-3', 'write', { path: '/tmp/x', content: 'x' }))
-+   assert.ok(w && w.reason, '撤回操作权后写文件应被拒')
-+@@ -56,7 +58,7 @@ test('操作权撤回：改文件/跑命令类工具被拒，grant 恢复', asyn
-+ })
-+ 
-+ test('用户硬否决：命中关键词的调用被拒，无关调用放行', async () => {
-+-  const h = boot('guard-4')
-++  const h = await boot('guard-4')
-+   const v = await h.callCommand('zongmi', 'veto danger|测试否决', 'guard-4')
-+   assert.match(v.text, /否决/)
-+   const hit = h.guard(exec('guard-4', 'bash', { command: 'echo danger' }))
-+@@ -66,15 +68,15 @@ test('用户硬否决：命中关键词的调用被拒，无关调用放行', as
-+   assert.ok(!safe || !safe.reason)
-+ })
-+ 
-+-test('正常连续调用不误拦：同一 guard 多次放行', () => {
-+-  const h = boot('guard-5')
-++test('正常连续调用不误拦：同一 guard 多次放行', async () => {
-++  const h = await boot('guard-5')
-+   for (let i = 0; i < 3; i++) {
-+     const r = h.guard(exec('guard-5', 'bash', { command: 'echo ok' }))
-+     assert.ok(!r || !r.reason, `第 ${i + 1} 次应放行`)
-+   }
-+ })
-+ 
-+-test('未登记主会话：找不到主会话时非只读调用失败关闭，只读放行', () => {
-++test('未登记主会话：找不到主会话时非只读调用失败关闭，只读放行', async () => {
-+   const dir = mkdtempSync(join(tmpdir(), 'zongmi-guard-orphan-'))
-+   process.env.DSH_HOME = dir
-+   const h = makeHost(makeStorage(join(dir, 'store.json')))
-+@@ -105,7 +107,7 @@ test('子会话经过 pre-step 与 systemPrompt 不会登记为主会话：非
-+ })
-+ 
-+ test('主会话已登记时子代理 guard 映射回主会话：撤权后同样被拒', async () => {
-+-  const h = boot('guard-sub-main')
-++  const h = await boot('guard-sub-main')
-+   await h.callCommand('zongmi', 'revoke exec', 'guard-sub-main')
-+   await new Promise((r) => setTimeout(r, 30))
-+   const sub = { name: 'bash', arguments: { command: 'echo hi' }, agent: { session: { id: 'sub-guard', header: { parentSession: 'guard-sub-main' } } } }
-+diff --git a/test/metrics-memory.test.mjs b/test/metrics-memory.test.mjs
-+index a88a9a7..eafe866 100644
-+--- a/test/metrics-memory.test.mjs
-++++ b/test/metrics-memory.test.mjs
-+@@ -212,10 +212,12 @@ test('normalizeMemories 容错：补字段 / 非法 kind 归 task / 重复 id 
-+   assert.deepEqual(list[0], {
-+     id: 'M1', text: '第一条', kind: 'task', tags: [], source: 'agent',
-+     at: iso(T), expiresAt: null, projectId: null, supersededBy: null,
-++    provenance: 'agent', confidence: 0.5, status: 'active',
-+   })
-+   assert.deepEqual(list[1], {
-+     id: 'M9', text: '第二条', kind: 'decision', tags: ['a', 'b', '3'], source: 'user',
-+     at: '2025-12-31T00:00:00.000Z', expiresAt: '2026-12-31T00:00:00.000Z', projectId: 'p1', supersededBy: null,
-++    provenance: 'user', confidence: 0.5, status: 'active',
-+   })
-+   assert.equal(list[2].id, 'M2') // 重复的 M9 被重新分配
-+   assert.equal(list[2].kind, 'preference')
-+@@ -224,13 +226,13 @@ test('normalizeMemories 容错：补字段 / 非法 kind 归 task / 重复 id 
-+ 
-+ test('addMemory：id 递增、字段默认值、ttlDays 计算 expiresAt、纯函数不改原数组', () => {
-+   const base = []
-+-  const r1 = addMemory(base, { text: '  记住这件事  ', tags: ['a', 'a', ' b '], now: T })
-++  const r1 = addMemory(base, { source: 'user', text: '  记住这件事  ', tags: ['a', 'a', ' b '], now: T })
-+   assert.equal(base.length, 0)
-+   assert.equal(r1.item.id, 'M1')
-+   assert.equal(r1.item.text, '记住这件事')
-+   assert.equal(r1.item.kind, 'task')
-+   assert.deepEqual(r1.item.tags, ['a', 'b'])
-+-  assert.equal(r1.item.source, 'agent')
-++  assert.equal(r1.item.source, 'user')
-+   assert.equal(r1.item.projectId, null)
-+   assert.equal(r1.item.expiresAt, null)
-+   assert.equal(r1.item.supersededBy, null)
-+@@ -247,19 +249,19 @@ test('addMemory：id 递增、字段默认值、ttlDays 计算 expiresAt、纯
-+   assert.equal(r2.list.length, 2)
-+ 
-+   // ttlDays 非法 / 非正数视为无期限
-+-  const r3 = addMemory(r2.list, { text: '无期限', ttlDays: 0, now: T })
-++  const r3 = addMemory(r2.list, { source: 'user', text: '无期限', ttlDays: 0, now: T })
-+   assert.equal(r3.item.expiresAt, null)
-+   assert.equal(r3.item.id, 'M3')
-+ })
-+ 
-+ test('addMemory：text 必填与 kind 校验', () => {
-+-  assert.throws(() => addMemory([], { text: '  ' }), /不能为空/)
-+-  assert.throws(() => addMemory([], {}), /不能为空/)
-+-  assert.throws(() => addMemory([], { text: 'x', kind: 'note' }), /kind 无效/)
-++  assert.throws(() => addMemory([], { source: 'user', text: '  ' }), /不能为空/)
-++  assert.throws(() => addMemory([], { source: 'user',}), /不能为空/)
-++  assert.throws(() => addMemory([], { source: 'user', text: 'x', kind: 'note' }), /kind 无效/)
-+   assert.deepEqual(MEMORY_KINDS, ['preference', 'project', 'task', 'decision'])
-+   let list = []
-+   for (const kind of MEMORY_KINDS) {
-+-    const r = addMemory(list, { text: kind + ' 记忆', kind, now: T })
-++    const r = addMemory(list, { source: 'user', text: kind + ' 记忆', kind, now: T })
-+     assert.equal(r.item.kind, kind)
-+     list = r.list
-+   }
-+@@ -268,9 +270,9 @@ test('addMemory：text 必填与 kind 校验', () => {
-+ 
-+ test('expireMemories：移除已过期条目并计数（<= now 即过期，不改原数组）', () => {
-+   let list = []
-+-  list = addMemory(list, { text: '一天后过期', ttlDays: 1, now: T }).list
-+-  list = addMemory(list, { text: '十天后过期', ttlDays: 10, now: T }).list
-+-  list = addMemory(list, { text: '永不过期', now: T }).list
-++  list = addMemory(list, { source: 'user', text: '一天后过期', ttlDays: 1, now: T }).list
-++  list = addMemory(list, { source: 'user', text: '十天后过期', ttlDays: 10, now: T }).list
-++  list = addMemory(list, { source: 'user', text: '永不过期', now: T }).list
-+   const snapshotBefore = JSON.stringify(list)
-+ 
-+   // 到期前 1ms 不算过期
-+@@ -320,7 +322,7 @@ test('correctMemory：原条标 supersededBy，新条继承字段并标记 corre
-+ })
-+ 
-+ test('correctMemory：纠正链沿最新版本继续，不产生分叉', () => {
-+-  let list = addMemory([], { text: 'v1', kind: 'project', now: T }).list
-++  let list = addMemory([], { source: 'user', text: 'v1', kind: 'project', now: T }).list
-+   // 第一次纠正 M1 → M2
-+   let r = correctMemory(list, { id: 'M1', text: 'v2', now: T + 1000 })
-+   list = r.list
-+@@ -349,10 +351,10 @@ test('correctMemory：纠正链沿最新版本继续，不产生分叉', () => {
-+ 
-+ test('filterMemories 与 scopeMatches：项目隔离（全局可见 + 项目各自可见）', () => {
-+   let list = []
-+-  list = addMemory(list, { text: '全局规则', kind: 'project', now: T }).list
-+-  list = addMemory(list, { text: 'A 的任务', kind: 'task', projectId: 'proj-a', now: T }).list
-+-  list = addMemory(list, { text: 'A 的决策', kind: 'decision', projectId: 'proj-a', now: T }).list
-+-  list = addMemory(list, { text: 'B 的偏好', kind: 'preference', projectId: 'proj-b', now: T }).list
-++  list = addMemory(list, { source: 'user', text: '全局规则', kind: 'project', now: T }).list
-++  list = addMemory(list, { source: 'user', text: 'A 的任务', kind: 'task', projectId: 'proj-a', now: T }).list
-++  list = addMemory(list, { source: 'user', text: 'A 的决策', kind: 'decision', projectId: 'proj-a', now: T }).list
-++  list = addMemory(list, { source: 'user', text: 'B 的偏好', kind: 'preference', projectId: 'proj-b', now: T }).list
-+ 
-+   assert.deepEqual(filterMemories(list, { projectId: 'proj-a', now: T }).map((m) => m.id), ['M1', 'M2', 'M3'])
-+   assert.deepEqual(filterMemories(list, { projectId: 'proj-b', now: T }).map((m) => m.id), ['M1', 'M4'])
-+@@ -372,8 +374,8 @@ test('filterMemories 与 scopeMatches：项目隔离（全局可见 + 项目各
-+ 
-+ test('filterMemories：includeExpired 控制过期条目可见性', () => {
-+   let list = []
-+-  list = addMemory(list, { text: '会过期', ttlDays: 1, now: T }).list
-+-  list = addMemory(list, { text: '长期', now: T }).list
-++  list = addMemory(list, { source: 'user', text: '会过期', ttlDays: 1, now: T }).list
-++  list = addMemory(list, { source: 'user', text: '长期', now: T }).list
-+   assert.deepEqual(filterMemories(list, { now: T + 2 * DAY }).map((m) => m.id), ['M2'])
-+   assert.deepEqual(filterMemories(list, { now: T + 2 * DAY, includeExpired: true }).map((m) => m.id), ['M1', 'M2'])
-+   assert.deepEqual(filterMemories(list, { now: T }).map((m) => m.id), ['M1', 'M2'])
-+@@ -400,7 +402,7 @@ test('200 条上限：addMemory 与 normalizeMemories 都只保留最近 200 条
-+   assert.equal(MEMORY_LIMIT, 200)
-+   let list = []
-+   for (let i = 1; i <= 205; i += 1) {
-+-    const r = addMemory(list, { text: '记忆' + i, now: T + i * 1000 })
-++    const r = addMemory(list, { source: 'user', text: '记忆' + i, now: T + i * 1000 })
-+     list = r.list
-+     if (i === 205) assert.equal(r.item.id, 'M205')
-+   }
-+@@ -418,7 +420,7 @@ test('200 条上限：addMemory 与 normalizeMemories 都只保留最近 200 条
-+ 
-+ test('200 条上限下纠正：被纠正链引用的旧条不会被挤掉', () => {
-+   let list = []
-+-  for (let i = 1; i <= 200; i += 1) list = addMemory(list, { text: '记忆' + i, now: T + i * 1000 }).list
-++  for (let i = 1; i <= 200; i += 1) list = addMemory(list, { source: 'user', text: '记忆' + i, now: T + i * 1000 }).list
-+   const r = correctMemory(list, { id: 'M1', text: '纠正后的第一条', now: T + 300 * 1000 })
-+   assert.equal(r.item.id, 'M201')
-+   assert.equal(r.list.length, 200)
-+diff --git a/test/p0-security.test.mjs b/test/p0-security.test.mjs
-+new file mode 100644
-+index 0000000..f719337
-+--- /dev/null
-++++ b/test/p0-security.test.mjs
-+@@ -0,0 +1,85 @@
-++// P0 安全整改回归测试：先写失败测试，再修实现。
-++import test from 'node:test'
-++import assert from 'node:assert/strict'
-++import { mkdtempSync, writeFileSync } from 'node:fs'
-++import { tmpdir } from 'node:os'
-++import { join } from 'node:path'
-++import { apply } from '../index.js'
-++import { makeStorage, makeHost } from '../scripts/mock-host.mjs'
-++import { getPolicy, evaluateTool } from '../lib/tool-policy.mjs'
-++import { classifyExec } from '../lib/security.mjs'
-++import { scanArguments } from '../lib/injection.mjs'
-++
-++test('P0 tool-policy：todo_write 不能是纯只读，需要授权', () => {
-++  const p = getPolicy('todo_write')
-++  assert.ok(p.categories.some((c) => c !== 'read'), 'todo_write 不能归类为纯 read')
-++  assert.ok(p.auth.length > 0, 'todo_write 应有授权要求')
-++  assert.equal(evaluateTool({ name: 'todo_write', auth: { exec: true, operate: false } }).allow, false)
-++})
-++
-++test('P0 tool-policy：send_message / job_kill 有授权要求', () => {
-++  assert.ok(getPolicy('send_message').auth.length > 0, 'send_message 应有授权要求')
-++  assert.ok(getPolicy('job_kill').auth.length > 0, 'job_kill 应有授权要求')
-++  assert.equal(evaluateTool({ name: 'send_message', auth: { exec: false, operate: true } }).allow, false)
-++  assert.equal(evaluateTool({ name: 'job_kill', auth: { exec: true, operate: false } }).allow, false)
-++})
-++
-++test('P0 tool-policy：手机只读与写入工具分开', () => {
-++  for (const name of ['mcp__phone__apps', 'mcp__phone__calendar_list', 'mcp__phone__screen', 'mcp__phone__diagnostics']) {
-++    const p = getPolicy(name)
-++    assert.ok(p.categories.includes('read') && p.categories.every((c) => c === 'read' || c === 'device'), `${name} 应只读`)
-++  }
-++  for (const name of ['mcp__phone__tap', 'mcp__phone__type', 'mcp__phone__android_shell', 'mcp__phone__clipboard']) {
-++    const p = getPolicy(name)
-++    assert.ok(p.categories.some((c) => c !== 'read'), `${name} 应非只读`)
-++    assert.ok(p.auth.length > 0, `${name} 应有授权要求`)
-++  }
-++})
-++
-++test('P0 security：权限分类与 tool-policy 一致', () => {
-++  for (const name of ['bash', 'write', 'web_search', 'todo_write', 'send_message', 'job_kill', 'mcp__phone__tap']) {
-++    const risk = classifyExec({ name })
-++    const policy = getPolicy(name)
-++    const pureRead = policy.categories.every((c) => c === 'read')
-++    assert.equal(risk.high, !pureRead, `${name} high 应与 tool-policy 一致`)
-++  }
-++  assert.equal(classifyExec({ name: 'read' }).high, false)
-++  assert.equal(classifyExec({ name: 'zongmi_status' }).high, false)
-++})
-++
-++test('P0 guard：扫描判定对异常/无效结果失败关闭，只读放行', async () => {
-++  const mod = await import('../lib/security.mjs')
-++  const decide = mod.scanGuardDecision
-++  assert.equal(typeof decide, 'function', 'security.mjs 应导出 scanGuardDecision')
-++  assert.equal(decide(['exec'], 'x', () => { throw new Error('boom') }).allow, false)
-++  for (const bad of [null, undefined, 'yes', 42, {}, { hit: 'yes' }, { hit: 1 }]) {
-++    assert.equal(decide(['exec'], 'x', () => bad).allow, false, `非只读无效结果应拒绝：${JSON.stringify(bad)}`)
-++    assert.equal(decide(['read'], 'x', () => bad).allow, true)
-++  }
-++  const dangerous = ['rm', '-rf', '/'].join(' ')
-++  assert.equal(decide(['exec'], dangerous, scanArguments).allow, false)
-++  assert.equal(decide(['exec'], 'echo hi', scanArguments).allow, true)
-++})
-++
-++test('P0 guard：主会话状态未加载时非只读拒绝，加载完成后允许重试', async () => {
-++  const dir = mkdtempSync(join(tmpdir(), 'zongmi-p0-state-'))
-++  process.env.DSH_HOME = dir
-++  const sid = 'p0-state'
-++  const storage = makeStorage(join(dir, 'store.json'))
-++  storage.raw()[`s_${sid}__state`] = { bootstrapped: true, tasks: [], vetoes: [], predictions: [], reviews: [], memory: [], grant: { exec: true, operate: true } }
-++  writeFileSync(join(dir, 'store.json'), JSON.stringify(storage.raw()))
-++  const h = makeHost(storage)
-++  apply(h.ctx, {})
-++  for (const sec of h.sections) { try { sec.text({ scope: { session: { id: sid } } }) } catch {} }
-++  const exec = (name, args = {}) => ({ name, arguments: args, agent: { session: { id: sid } } })
-++  // 状态还没加载：非只读必须拒绝
-++  const denied = h.guard(exec('bash', { command: 'echo hi' }))
-++  assert.ok(denied && /状态|加载/.test(denied.reason || ''), `应拒绝：${JSON.stringify(denied)}`)
-++  // 只读仍放行
-++  const ro = h.guard(exec('read', { path: 'README.md' }))
-++  assert.ok(!ro || !ro.reason, '只读应放行')
-++  // 等 loadSession 完成
-++  await new Promise((r) => setTimeout(r, 80))
-++  const ok = h.guard(exec('bash', { command: 'echo hi' }))
-++  assert.ok(!ok || !ok.reason, `加载完成后应放行：${JSON.stringify(ok)}`)
-++})
-+diff --git a/test/p1-evidence.test.mjs b/test/p1-evidence.test.mjs
-+new file mode 100644
-+index 0000000..a7870e0
-+--- /dev/null
-++++ b/test/p1-evidence.test.mjs
-+@@ -0,0 +1,63 @@
-++// P1 证据：跨进程互斥、写入失败不返回成功、三级证据 tier。
-++import test from 'node:test'
-++import assert from 'node:assert/strict'
-++import { mkdtempSync, mkdirSync } from 'node:fs'
-++import { tmpdir } from 'node:os'
-++import { join } from 'node:path'
-++import { spawn } from 'node:child_process'
-++import { createEvidenceStore } from '../lib/evidence.mjs'
-++
-++const SECRET = 'p1-test-secret'
-++const MOD = new URL('../lib/evidence.mjs', import.meta.url).href
-++
-++function worker(dir, id) {
-++  const code = `
-++import { createEvidenceStore } from ${JSON.stringify(MOD)};
-++const store = createEvidenceStore({ dir: process.env.EV_DIR, secret: process.env.EV_SECRET });
-++for (let i = 0; i < 5; i++) store.record({ kind: 'execution', worker: Number(process.env.EV_WORKER), n: i });
-++`
-++  return new Promise((resolve, reject) => {
-++    const p = spawn(process.execPath, ['--input-type=module', '-e', code], {
-++      env: { ...process.env, EV_DIR: dir, EV_SECRET: SECRET, EV_WORKER: String(id) },
-++      stdio: ['ignore', 'ignore', 'pipe'],
-++    })
-++    let err = ''
-++    p.stderr.on('data', (d) => { err += d })
-++    p.on('error', reject)
-++    p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('worker ' + id + ' exit ' + code + ': ' + err))))
-++  })
-++}
-++
-++test('P1 evidence：多进程并发 record 后 id 唯一、哈希链完整', async () => {
-++  const dir = mkdtempSync(join(tmpdir(), 'zongmi-p1-ev-'))
-++  await Promise.all([0, 1, 2, 3].map((i) => worker(dir, i)))
-++  const store = createEvidenceStore({ dir, secret: SECRET })
-++  const list = store.list()
-++  assert.equal(list.length, 20)
-++  assert.equal(new Set(list.map((r) => r.id)).size, 20, '证据 id 必须唯一')
-++  const chain = store.verifyChain()
-++  assert.equal(chain.ok, true, JSON.stringify(chain))
-++  for (let i = 1; i < list.length; i++) assert.equal(list[i].prevHash, list[i - 1].hash, 'prevHash 必须等于上一条 hash')
-++})
-++
-++test('P1 evidence：写入失败不能返回成功证据', () => {
-++  const dir = mkdtempSync(join(tmpdir(), 'zongmi-p1-ev-fail-'))
-++  const store = createEvidenceStore({ dir, secret: SECRET })
-++  mkdirSync(join(dir, 'evidence.jsonl'))
-++  assert.throws(() => store.record({ kind: 'execution', n: 1 }))
-++})
-++
-++test('P1 evidence：三级证据 tier（execution / artifact / acceptance）', () => {
-++  const dir = mkdtempSync(join(tmpdir(), 'zongmi-p1-tier-'))
-++  const store = createEvidenceStore({ dir, secret: SECRET })
-++  const a = store.record({ kind: 'execution', tier: 'execution' })
-++  const b = store.record({ kind: 'artifact', tier: 'artifact', artifact: 'out.txt' })
-++  const c = store.record({ kind: 'acceptance', tier: 'acceptance', goal: 'g1' })
-++  assert.equal(a.tier, 'execution')
-++  assert.equal(b.tier, 'artifact')
-++  assert.equal(c.tier, 'acceptance')
-++  assert.equal(store.verifyChain().ok, true)
-++  // 不传 tier 时按 kind 推断，不破坏旧调用
-++  const d = store.record({ kind: 'tool-result', tool: 'bash' })
-++  assert.equal(d.tier, 'execution')
-++})
-+diff --git a/test/p1-memory.test.mjs b/test/p1-memory.test.mjs
-+new file mode 100644
-+index 0000000..5bfa256
-+--- /dev/null
-++++ b/test/p1-memory.test.mjs
-+@@ -0,0 +1,43 @@
-++// P1 记忆：provenance / confidence / status + 全局记忆写入来源限制。
-++import test from 'node:test'
-++import assert from 'node:assert/strict'
-++import { addMemory, normalizeMemories, correctMemory } from '../lib/memory-store.mjs'
-++
-++test('P1 memory：provenance / confidence / status 字段', () => {
-++  const r = addMemory([], { text: '来自用户确认', source: 'user', provenance: 'user-confirmed:chat#1', confidence: 0.9, projectId: 'p1' })
-++  const m = r.item
-++  assert.equal(m.provenance, 'user-confirmed:chat#1')
-++  assert.equal(m.confidence, 0.9)
-++  assert.equal(m.status, 'active')
-++  const norm = normalizeMemories(r.list)
-++  assert.equal(norm[0].provenance, 'user-confirmed:chat#1')
-++  assert.equal(norm[0].confidence, 0.9)
-++  assert.equal(norm[0].status, 'active')
-++})
-++
-++test('P1 memory：confidence 归一化到 0..1，默认有值', () => {
-++  const a = normalizeMemories([{ text: 'a', confidence: 5 }])
-++  assert.equal(a[0].confidence, 1)
-++  const b = normalizeMemories([{ text: 'b', confidence: -3 }])
-++  assert.equal(b[0].confidence, 0)
-++  const c = normalizeMemories([{ text: 'c' }])
-++  assert.equal(typeof c[0].confidence, 'number')
-++  assert.ok(c[0].confidence >= 0 && c[0].confidence <= 1)
-++})
-++
-++test('P1 memory：全局记忆写入来源限制（agent 不可写全局）', () => {
-++  assert.throws(() => addMemory([], { text: '全局规则', source: 'agent', projectId: null }), /全局|来源/)
-++  const ok = addMemory([], { text: '全局规则', source: 'user' })
-++  assert.equal(ok.item.projectId, null)
-++  const p = addMemory([], { text: '项目内', source: 'agent', projectId: 'proj-1' })
-++  assert.ok(p.item.id)
-++})
-++
-++test('P1 memory：correctMemory 继承 provenance/confidence，旧条 superseded、新条 active', () => {
-++  const r1 = addMemory([], { text: '旧', source: 'user', provenance: 'chat#1', confidence: 0.8, projectId: 'p1' })
-++  const r2 = correctMemory(r1.list, { id: 'M1', text: '新' })
-++  assert.equal(r2.item.status, 'active')
-++  assert.equal(r2.item.provenance, 'chat#1')
-++  assert.equal(r2.item.confidence, 0.8)
-++  assert.equal(r2.list.find((m) => m.id === 'M1').status, 'superseded')
-++})
-+diff --git a/test/p1-reviewer.test.mjs b/test/p1-reviewer.test.mjs
-+new file mode 100644
-+index 0000000..cf53ea5
-+--- /dev/null
-++++ b/test/p1-reviewer.test.mjs
-+@@ -0,0 +1,56 @@
-++// P1 reviewer：身份检查来自可信宿主上下文（宿主 agent 身份优先于参数自报）。
-++import test from 'node:test'
-++import assert from 'node:assert/strict'
-++import { mkdtempSync, writeFileSync } from 'node:fs'
-++import { tmpdir } from 'node:os'
-++import { join } from 'node:path'
-++import { apply } from '../index.js'
-++import { makeStorage, makeHost } from '../scripts/mock-host.mjs'
-++import { reviewerIdentity } from '../lib/review-gates.mjs'
-++
-++test('P1 reviewer：只认宿主上下文里的复核者身份', () => {
-++  const host = reviewerIdentity({ agent: { name: 'team-reviewer', session: { header: { agentName: 'team-reviewer' } } } })
-++  assert.equal(host.isReviewer, true)
-++  assert.equal(host.source, 'host-context')
-++  assert.equal(host.name, 'team-reviewer')
-++  const lead = reviewerIdentity({ agent: { name: 'lead', session: { header: {} } } })
-++  assert.equal(lead.isReviewer, false)
-++  assert.equal(reviewerIdentity({}).source, 'none')
-++})
-++
-++function boot(sid) {
-++  const dir = mkdtempSync(join(tmpdir(), 'zongmi-p1-reviewer-'))
-++  process.env.DSH_HOME = dir
-++  const storage = makeStorage(join(dir, 'store.json'))
-++  storage.raw()[`s_${sid}__state`] = { bootstrapped: true, tasks: [], vetoes: [], predictions: [], reviews: [], memory: [], grant: { exec: true, operate: true } }
-++  writeFileSync(join(dir, 'store.json'), JSON.stringify(storage.raw()))
-++  const h = makeHost(storage)
-++  apply(h.ctx, {})
-++  return { h, sid, storage }
-++}
-++
-++test('P1 reviewer：无宿主身份时标记 self-reported，不冒充宿主认证', async () => {
-++  const sid = 'p1-reviewer-a'
-++  const { h, storage } = boot(sid)
-++  await h.callTool('zongmi_review', { action: 'record', verdict: 'pass', summary: 's', reviewer: 'team-reviewer', model: 'm2', executor: 'lead', executorModel: 'm1' }, sid)
-++  await new Promise((r) => setTimeout(r, 30))
-++  const st = storage.raw()[`s_${sid}__state`]
-++  const rec = st.reviews[st.reviews.length - 1]
-++  assert.ok(rec, '应写入复核记录')
-++  assert.equal(rec.reviewerSource, 'self-reported')
-++})
-++
-++test('P1 reviewer：宿主上下文给出复核者身份时以宿主为准', async () => {
-++  const sid = 'p1-reviewer-b'
-++  const { h, storage } = boot(sid)
-++  const tool = h.tools.get('zongmi_review')
-++  await tool.execute(
-++    { action: 'record', verdict: 'pass', summary: 's2', reviewer: 'claimed-reviewer', model: 'm2', executor: 'lead', executorModel: 'm1' },
-++    { agent: { name: 'team-reviewer', session: { id: sid } } },
-++  )
-++  await new Promise((r) => setTimeout(r, 30))
-++  const st = storage.raw()[`s_${sid}__state`]
-++  const rec = st.reviews[st.reviews.length - 1]
-++  assert.equal(rec.reviewerSource, 'host-context')
-++  assert.equal(rec.reviewer, 'team-reviewer')
-++})
-+diff --git a/test/p1-state.test.mjs b/test/p1-state.test.mjs
-+new file mode 100644
-+index 0000000..07ccbcc
-+--- /dev/null
-++++ b/test/p1-state.test.mjs
-+@@ -0,0 +1,51 @@
-++// P1 文件存储：并发 writeCheckpoint 不丢更新。
-++import test from 'node:test'
-++import assert from 'node:assert/strict'
-++import { mkdtempSync } from 'node:fs'
-++import { tmpdir } from 'node:os'
-++import { join } from 'node:path'
-++import { spawn } from 'node:child_process'
-++import { createStateStore } from '../lib/state-store.mjs'
-++
-++const MOD = new URL('../lib/state-store.mjs', import.meta.url).href
-++
-++function worker(dir, id) {
-++  const code = `
-++import { createStateStore } from ${JSON.stringify(MOD)};
-++const store = createStateStore({ dir: process.env.ST_DIR });
-++for (let i = 0; i < 40; i++) store.writeCheckpoint('sess', { worker: Number(process.env.ST_WORKER), n: i });
-++`
-++  return new Promise((resolve, reject) => {
-++    const p = spawn(process.execPath, ['--input-type=module', '-e', code], {
-++      env: { ...process.env, ST_DIR: dir, ST_WORKER: String(id) },
-++      stdio: ['ignore', 'ignore', 'pipe'],
-++    })
-++    let err = ''
-++    p.stderr.on('data', (d) => { err += d })
-++    p.on('error', reject)
-++    p.on('exit', (c) => (c === 0 ? resolve() : reject(new Error('worker ' + id + ' exit ' + c + ': ' + err))))
-++  })
-++}
-++
-++test('P1 state：多进程并发 writeCheckpoint 不丢更新（rev 应到 20）', async () => {
-++  const dir = mkdtempSync(join(tmpdir(), 'zongmi-p1-state-'))
-++  await Promise.all([0, 1, 2, 3, 4, 5, 6, 7].map((i) => worker(dir, i)))
-++  const store = createStateStore({ dir })
-++  const cp = store.readCheckpoint('sess')
-++  assert.ok(cp)
-++  assert.equal(cp.rev, 320, 'rev 应等于并发写入总次数（无锁时会丢更新）')
-++})
-++
-++test('P1 state：expectedRev 冲突时返回冲突且不覆盖', () => {
-++  const dir = mkdtempSync(join(tmpdir(), 'zongmi-p1-state-c-'))
-++  const store = createStateStore({ dir })
-++  const a = store.writeCheckpoint('s2', { v: 1 }, { expectedRev: 0 })
-++  assert.equal(a.ok, true)
-++  assert.equal(a.rev, 1)
-++  const stale = store.writeCheckpoint('s2', { v: 2 }, { expectedRev: 0 })
-++  assert.equal(stale.ok, false)
-++  assert.equal(stale.conflict, true)
-++  const cp = store.readCheckpoint('s2')
-++  assert.equal(cp.rev, 1)
-++  assert.deepEqual(cp.state, { v: 1 })
-++})
-+diff --git a/test/p2-authority.test.mjs b/test/p2-authority.test.mjs
-+new file mode 100644
-+index 0000000..72a9702
-+--- /dev/null
-++++ b/test/p2-authority.test.mjs
-+@@ -0,0 +1,23 @@
-++// P2 分级授权：authority 默认 tiered，类别分级 read / operate / exec / high。
-++import test from 'node:test'
-++import assert from 'node:assert/strict'
-++import { AUTHORITY_MODES, normalizeAuthority, authorityTier } from '../lib/authority.mjs'
-++import { getPolicy } from '../lib/tool-policy.mjs'
-++
-++test('P2 分级授权：三种模式，非法值与未传回退 tiered', () => {
-++  assert.deepEqual([...AUTHORITY_MODES], ['tiered', 'full', 'ask'])
-++  assert.equal(normalizeAuthority(undefined), 'tiered')
-++  assert.equal(normalizeAuthority('full'), 'full')
-++  assert.equal(normalizeAuthority('ask'), 'ask')
-++  assert.equal(normalizeAuthority('bogus'), 'tiered')
-++})
-++
-++test('P2 分级授权：按类别分 read / operate / exec / high', () => {
-++  assert.equal(authorityTier(getPolicy('read').categories), 'read')
-++  assert.equal(authorityTier(getPolicy('write').categories), 'operate')
-++  assert.equal(authorityTier(getPolicy('web_search').categories), 'operate')
-++  assert.equal(authorityTier(getPolicy('bash').categories), 'exec')
-++  assert.equal(authorityTier(getPolicy('mcp__phone__tap').categories), 'exec')
-++  assert.equal(authorityTier(getPolicy('remove_file').categories), 'high')
-++  assert.equal(authorityTier([]), 'operate')
-++})
-+diff --git a/test/p2-eval.test.mjs b/test/p2-eval.test.mjs
-+new file mode 100644
-+index 0000000..080b1cb
-+--- /dev/null
-++++ b/test/p2-eval.test.mjs
-+@@ -0,0 +1,50 @@
-++import test from 'node:test'
-++import assert from 'node:assert/strict'
-++import { fileURLToPath } from 'node:url'
-++import { EVAL_TASKS, runEvalTask, runEvalSuite, formatEvalReport } from '../lib/eval-runner.mjs'
-++
-++const ROOT = fileURLToPath(new URL('..', import.meta.url))
-++
-++test('评测判定：退出码 0 通过、非 0 失败', () => {
-++  const ok = runEvalTask({ id: 'ok', args: ['-e', 'console.log("ok")'] })
-++  assert.equal(ok.passed, true)
-++  assert.equal(ok.exitCode, 0)
-++  assert.equal(ok.timedOut, false)
-++  const bad = runEvalTask({ id: 'bad', args: ['-e', 'process.exit(3)'] })
-++  assert.equal(bad.passed, false)
-++  assert.equal(bad.exitCode, 3)
-++})
-++
-++test('评测判定：自定义 expect 生效；超时判失败', () => {
-++  const custom = runEvalTask({
-++    id: 'custom', args: ['-e', 'console.log("hello")'],
-++    expect: (r) => r.stdout.includes('hello'),
-++  })
-++  assert.equal(custom.passed, true)
-++  const slow = runEvalTask({ id: 'slow', args: ['-e', 'setTimeout(() => {}, 5000)'], timeoutMs: 200 })
-++  assert.equal(slow.passed, false)
-++})
-++
-++test('报告：统计与失败详情可读', () => {
-++  const report = runEvalSuite([
-++    { id: 'a', title: '通过项', args: ['-e', 'process.exit(0)'] },
-++    { id: 'b', title: '失败项', args: ['-e', 'console.error("boom"); process.exit(2)'] },
-++  ])
-++  assert.equal(report.total, 2)
-++  assert.equal(report.passed, 1)
-++  assert.equal(report.failed, 1)
-++  const text = formatEvalReport(report)
-++  assert.match(text, /共 2 项：1 通过，1 失败/)
-++  assert.match(text, /FAIL b/)
-++  assert.match(text, /boom/)
-++})
-++
-++test('真实任务评测：exports-compat 用真实命令跑通并生成报告', () => {
-++  const task = EVAL_TASKS.find((t) => t.id === 'exports-compat')
-++  assert.ok(task, 'exports-compat 任务样本应存在')
-++  const report = runEvalSuite([task], { cwd: ROOT })
-++  assert.equal(report.total, 1)
-++  assert.equal(report.passed, 1)
-++  assert.equal(report.failed, 0)
-++  assert.match(formatEvalReport(report), /共 1 项：1 通过，0 失败/)
-++})
-+diff --git a/test/p2-exports-compat.test.mjs b/test/p2-exports-compat.test.mjs
-+new file mode 100644
-+index 0000000..ccac017
-+--- /dev/null
-++++ b/test/p2-exports-compat.test.mjs
-+@@ -0,0 +1,46 @@
-++import test from 'node:test'
-++import assert from 'node:assert/strict'
-++import { mkdtempSync } from 'node:fs'
-++import { tmpdir } from 'node:os'
-++import { join } from 'node:path'
-++import * as plugin from '../index.js'
-++import { makeHost, makeStorage } from '../scripts/mock-host.mjs'
-++
-++// 8.2.0 基线快照：拆分 index.js 时这些宿主接口必须保持不变。
-++const TOOL_SNAPSHOT = [
-++  'zongmi_status', 'zongmi_brief', 'zongmi_decide', 'zongmi_veto', 'zongmi_task',
-++  'zongmi_review', 'zongmi_predict', 'zongmi_orchestrate', 'zongmi_skill', 'zongmi_memory',
-++  'zongmi_profile', 'zongmi_close', 'zongmi_premortem', 'zongmi_tradeoff', 'zongmi_reframe',
-++  'zongmi_understand', 'zongmi_clarify', 'zongmi_steps', 'zongmi_agents', 'zongmi_export',
-++  'zongmi_foresee', 'zongmi_context', 'zongmi',
-++]
-++const COMMAND_SNAPSHOT = ['总秘自检', 'zongmi']
-++
-++test('导出兼容：name/inject/Config/apply/isReviewerExec 与 8.2.0 一致', () => {
-++  assert.equal(plugin.name, 'ciyuan-zongmi')
-++  assert.deepEqual(plugin.inject, ['tools', 'systemPrompt'])
-++  assert.equal(typeof plugin.apply, 'function')
-++  assert.equal(typeof plugin.isReviewerExec, 'function')
-++  const out = plugin.Config['~standard'].validate({})
-++  assert.equal(out.value.mode, 'standard')
-++  assert.equal(out.value.authority, 'tiered')
-++  assert.equal(out.value.reviewer, 'team-reviewer')
-++  assert.equal(out.value.reviewEverySteps, 4)
-++  assert.equal(out.value.autoExtend, true)
-++  assert.equal(out.value.redline, true)
-++})
-++
-++test('工具与命令注册快照：apply 后 23 个工具、2 个命令、1 个 guard 不变', () => {
-++  const dir = mkdtempSync(join(tmpdir(), 'zmi-exports-'))
-++  process.env.DSH_HOME = dir
-++  const h = makeHost(makeStorage(join(dir, 'store.json')))
-++  plugin.apply(h.ctx, {})
-++  assert.deepEqual([...h.tools.keys()].sort(), [...TOOL_SNAPSHOT].sort())
-++  assert.deepEqual([...h.commands.keys()].sort(), [...COMMAND_SNAPSHOT].sort())
-++  assert.equal(h.guards.length, 1)
-++})
-++
-++test('导出引用一致：isReviewerExec 复用 tool-policy 实现', async () => {
-++  const { isReviewerExecution } = await import('../lib/tool-policy.mjs')
-++  assert.equal(plugin.isReviewerExec, isReviewerExecution)
-++})
-+diff --git a/test/p2-mode.test.mjs b/test/p2-mode.test.mjs
-+new file mode 100644
-+index 0000000..934fc59
-+--- /dev/null
-++++ b/test/p2-mode.test.mjs
-+@@ -0,0 +1,44 @@
-++// P2 工作模式：light / standard / strict；不改变高风险操作的安全门槛。
-++import test from 'node:test'
-++import assert from 'node:assert/strict'
-++import { WORK_MODES, normalizeWorkMode, workModeProfile } from '../lib/work-mode.mjs'
-++import { evaluateTool } from '../lib/tool-policy.mjs'
-++
-++test('P2 工作模式：三种模式，非法值回退 standard', () => {
-++  assert.deepEqual([...WORK_MODES], ['light', 'standard', 'strict'])
-++  assert.equal(normalizeWorkMode('light'), 'light')
-++  assert.equal(normalizeWorkMode('standard'), 'standard')
-++  assert.equal(normalizeWorkMode('strict'), 'strict')
-++  assert.equal(normalizeWorkMode('bogus'), 'standard')
-++  assert.equal(normalizeWorkMode(undefined), 'standard')
-++})
-++
-++test('P2 工作模式：strict 复核更频繁，light 更稀疏，standard 居中', () => {
-++  const l = workModeProfile('light').reviewEverySteps
-++  const s = workModeProfile('standard').reviewEverySteps
-++  const t = workModeProfile('strict').reviewEverySteps
-++  assert.ok(t <= s && s <= l)
-++  assert.equal(workModeProfile('bogus').name, 'standard')
-++})
-++
-++test('P2 工作模式：不改变高风险操作的安全门槛', () => {
-++  const auth = { exec: false, operate: false }
-++  const expected = {
-++    read: true,
-++    bash: false,
-++    write: false,
-++    remove_file: false,
-++    plugin_manager: false,
-++    unknown_tool: false,
-++  }
-++  for (const [name, allow] of Object.entries(expected)) {
-++    const r = evaluateTool({ name, auth, bootstrapped: false, mainKnown: false })
-++    assert.equal(r.allow, allow, `${name} 在撤权+未开工时判定应与模式无关`)
-++  }
-++  // 模式只是流程参数，不是权限开关：三个模式 profile 都不包含授权字段
-++  for (const m of WORK_MODES) {
-++    const p = workModeProfile(m)
-++    assert.equal(p.auth, undefined)
-++    assert.equal(p.allow, undefined)
-++  }
-++})
-+diff --git a/test/p2-once-auth.test.mjs b/test/p2-once-auth.test.mjs
-+new file mode 100644
-+index 0000000..3f46b8c
-+--- /dev/null
-++++ b/test/p2-once-auth.test.mjs
-+@@ -0,0 +1,32 @@
-++// P2 目标绑定一次性授权。
-++import test from 'node:test'
-++import assert from 'node:assert/strict'
-++import { ONCE_AUTH_KINDS, onceAuthNeed, onceAuthTarget, grantOnceAuth, checkOnceAuth } from '../lib/once-auth.mjs'
-++
-++test('P2 一次性授权：识别删除 / 发布 / 生产操作', () => {
-++  assert.deepEqual([...ONCE_AUTH_KINDS], ['delete', 'publish', 'prod'])
-++  assert.equal(onceAuthNeed({ name: 'rm', categories: ['delete'] }), 'delete')
-++  assert.equal(onceAuthNeed({ name: 'bash', text: 'kubectl apply -f deploy.yaml' }), 'publish')
-++  assert.equal(onceAuthNeed({ name: 'bash', text: 'deploy to production' }), 'publish')
-++  assert.equal(onceAuthNeed({ name: 'bash', text: 'echo 生产环境' }), 'prod')
-++  assert.equal(onceAuthNeed({ name: 'read', categories: ['read'], text: 'hello' }), '')
-++})
-++
-++test('P2 一次性授权：目标抽取优先级', () => {
-++  assert.equal(onceAuthTarget({ args: { path: '/tmp/a.txt', command: 'rm /tmp/a.txt' } }), '/tmp/a.txt')
-++  assert.equal(onceAuthTarget({ args: { branch: 'release/x' } }), 'release/x')
-++  assert.equal(onceAuthTarget({ args: {}, text: 'kubectl apply -f x' }), 'kubectl apply -f x')
-++})
-++
-++test('P2 一次性授权：目标不匹配拒绝、匹配一次消耗、通配支持', () => {
-++  const list = grantOnceAuth([], { kind: 'delete', target: '/tmp/x' })
-++  assert.equal(checkOnceAuth(list, { kind: 'delete', target: '/tmp/y' }).ok, false)
-++  const hit = checkOnceAuth(list, { kind: 'delete', target: '/tmp/x' })
-++  assert.equal(hit.ok, true)
-++  assert.equal(hit.rest.length, 0)
-++  assert.equal(checkOnceAuth(hit.rest, { kind: 'delete', target: '/tmp/x' }).ok, false)
-++  const any = grantOnceAuth([], { kind: 'publish', target: 'prod-main' })
-++  assert.equal(checkOnceAuth(any, { kind: 'publish', target: 'prod-main' }).ok, true)
-++  assert.throws(() => grantOnceAuth([], { kind: 'bogus', target: 'x' }), /无效/)
-++  assert.throws(() => grantOnceAuth([], { kind: 'delete', target: '  ' }), /绑定目标/)
-++})
-+diff --git a/test/security-guard.test.mjs b/test/security-guard.test.mjs
-+index 873b66f..a8ce423 100644
-+--- a/test/security-guard.test.mjs
-++++ b/test/security-guard.test.mjs
-+@@ -62,7 +62,7 @@ test('风险分类：执行/写入/网络/未知工具默认高风险，只读
-+   assert.equal(classifyExec({ name: 'never_seen_tool' }).high, true)
-+   assert.equal(classifyExec({ name: 'read' }).high, false)
-+   assert.equal(classifyExec({ name: 'zongmi_status' }).high, false)
-+-  assert.equal(classifyExec({ name: 'web_search' }).high, false)
-++  assert.equal(classifyExec({ name: 'web_search' }).high, true)
-+ })
-+ 
-+ test('guard 异常兜底：高风险拒绝、只读放行', () => {
-+diff --git a/test/security-p0.test.mjs b/test/security-p0.test.mjs
-+new file mode 100644
-+index 0000000..259fcef
-+--- /dev/null
-++++ b/test/security-p0.test.mjs
-+@@ -0,0 +1,64 @@
-++import test from 'node:test'
-++import assert from 'node:assert/strict'
-++import { classifyExec, evaluateScanResult, stateLoadFallback } from '../lib/security.mjs'
-++import { getPolicy, evaluateTool } from '../lib/tool-policy.mjs'
-++
-++test('P0：工具策略分级（todo_write 非纯 read、send_message/job_kill 有授权、手机读写区分）', () => {
-++  const todo = getPolicy('todo_write')
-++  assert.ok(todo, 'todo_write 应已登记')
-++  assert.ok(!todo.categories.every((c) => c === 'read'), 'todo_write 不得是纯 read 类')
-++  assert.equal(evaluateTool({ name: 'todo_write', auth: { exec: true, operate: false } }).allow, false, 'todo_write 应受操作权约束')
-++  assert.equal(evaluateTool({ name: 'todo_write', mainKnown: false }).allow, false, 'todo_write 不得在孤儿会话放行')
-++
-++  for (const name of ['send_message', 'job_kill']) {
-++    const p = getPolicy(name)
-++    assert.ok(p.auth.length > 0, `${name} 应有授权要求`)
-++    assert.equal(evaluateTool({ name, auth: { exec: false, operate: true } }).allow, false, `${name} 撤回执行权后应拒绝`)
-++  }
-++
-++  for (const name of ['mcp__phone__apps', 'mcp__phone__calendar_list', 'mcp__phone__diagnostics', 'mcp__phone__screen']) {
-++    const p = getPolicy(name)
-++    assert.ok(p.categories.length > 0 && p.categories.every((c) => c === 'read'), `${name} 应为只读设备工具`)
-++  }
-++  for (const name of ['mcp__phone__tap', 'mcp__phone__type', 'mcp__phone__android_shell', 'mcp__phone__open', 'mcp__phone__clipboard']) {
-++    const p = getPolicy(name)
-++    assert.ok(p.categories.includes('device'), `${name} 应标 device`)
-++    assert.ok(!p.categories.every((c) => c === 'read'), `${name} 应为写入设备工具`)
-++  }
-++})
-++
-++test('P0：security.mjs 与 tool-policy 分类一致', () => {
-++  assert.equal(classifyExec({ name: 'web_search' }).high, true)
-++  assert.equal(classifyExec({ name: 'todo_write' }).high, true)
-++  assert.equal(classifyExec({ name: 'zongmi_brief' }).high, true)
-++  assert.equal(classifyExec({ name: 'read' }).high, false)
-++  assert.equal(classifyExec({ name: 'zongmi_status' }).high, false)
-++  assert.equal(classifyExec({ name: 'never_seen_tool' }).high, true)
-++})
-++
-++test('P0：扫描器异常或返回无效结果时非只读工具拒绝，只读放行', () => {
-++  const denyCases = [
-++    () => { throw new Error('scan boom') },
-++    () => null,
-++    () => undefined,
-++    () => ({}),
-++    () => ({ hit: 'yes' }),
-++  ]
-++  for (const scan of denyCases) {
-++    const r = evaluateScanResult({ name: 'bash' }, scan, '')
-++    assert.equal(r.allow, false, 'bash 扫描异常/无效结果必须拒绝')
-++  }
-++  assert.equal(evaluateScanResult({ name: 'bash' }, () => ({ hit: false }), '').allow, true)
-++  assert.equal(evaluateScanResult({ name: 'bash' }, () => ({ hit: true }), '').allow, false)
-++  assert.equal(evaluateScanResult({ name: 'read' }, () => { throw new Error('x') }, '').allow, true)
-++  assert.equal(evaluateScanResult({ name: 'zongmi_status' }, () => null, '').allow, true)
-++})
-++
-++test('P0：状态未加载时非只读工具拒绝，只读放行', () => {
-++  const r = stateLoadFallback({ name: 'bash' })
-++  assert.equal(r.allow, false)
-++  assert.match(r.reason, /状态/)
-++  assert.equal(stateLoadFallback({ name: 'read' }).allow, true)
-++  assert.equal(stateLoadFallback({ name: 'zongmi_status' }).allow, true)
-++  assert.equal(stateLoadFallback({ name: 'web_search' }).allow, false)
-++})
-+diff --git a/test/tool-policy.test.mjs b/test/tool-policy.test.mjs
-+index 0afbd8e..177f150 100644
-+--- a/test/tool-policy.test.mjs
-++++ b/test/tool-policy.test.mjs
-+@@ -136,7 +136,7 @@ test('未登记工具 / 换名工具（含 exec、delete 高风险词）一律
-+ })
-+ 
-+ test('只读工具始终放行：不看 auth、孤儿会话、开工门禁', () => {
-+-  for (const name of ['read', 'glob', 'grep', 'read_image', 'x_search', 'todo_write', 'ask_user_question', 'zongmi_status', 'zongmi_skill', 'anysearch_capabilities']) {
-++  for (const name of ['read', 'glob', 'grep', 'read_image', 'x_search', 'ask_user_question', 'zongmi_status', 'zongmi_skill', 'anysearch_capabilities']) {
-+     assert.ok(getPolicy(name).categories.every((c) => c === 'read'), `${name} 应是纯 read 类`)
-+     const r = evaluateTool({ name, auth: { exec: false, operate: false }, bootstrapped: false, mainKnown: false })
-+     assert.equal(r.allow, true, `${name} 纯只读应始终放行`)
-+@@ -323,14 +323,21 @@ test('前缀工具：agent_teams_*（14 个）与 mcp__phone__*（17 个）已
-+     assert.equal(p.gated, false, `${name} 不应受开工门禁`)
-+     assert.equal(evaluateTool({ name, auth: { exec: false } }).allow, false)
-+   }
-++  const PHONE_READONLY = new Set(['mcp__phone__apps', 'mcp__phone__calendar_list', 'mcp__phone__diagnostics', 'mcp__phone__screen'])
-+   for (const name of PHONE_TOOLS) {
-+     const p = getPolicy(name)
-+     assert.ok(p, `${name} 应已登记`)
-+-    assert.ok(p.categories.includes('device'), `${name} 应为 device 类`)
-+-    assert.deepEqual([...p.auth], ['exec'], `${name} 应需要执行权`)
-+-    assert.equal(p.gated, false)
-+-    assert.equal(evaluateTool({ name, auth: { exec: false } }).allow, false)
-+-    assert.equal(evaluateTool({ name }).allow, true)
-++    if (PHONE_READONLY.has(name)) {
-++      assert.ok(p.categories.includes('read'), `${name} 应为只读设备工具`)
-++      assert.equal(p.auth.length, 0)
-++      assert.equal(evaluateTool({ name, auth: { exec: false } }).allow, true)
-++    } else {
-++      assert.ok(p.categories.includes('device'), `${name} 应为 device 类`)
-++      assert.deepEqual([...p.auth], ['exec'], `${name} 应需要执行权`)
-++      assert.equal(p.gated, false)
-++      assert.equal(evaluateTool({ name, auth: { exec: false } }).allow, false)
-++      assert.equal(evaluateTool({ name }).allow, true)
-++    }
-+   }
-+   // 前缀规则兜底：未逐一列出的同前缀工具
-+   const at = getPolicy('agent_teams_future_tool')
-diff --git a/docs/8.3.0/04-TEST-REPORT.md b/docs/8.3.0/04-TEST-REPORT.md
-new file mode 100644
-index 0000000..5880379
---- /dev/null
-+++ b/docs/8.3.0/04-TEST-REPORT.md
-@@ -0,0 +1,26 @@
-+# 8.3.0 测试报告
-+
-+测试日期：2027-01-02（Asia/Shanghai）。环境：本机 Node（仓库 `package.json` 要求 >=20），零依赖测试。
-+
-+## 汇总
-+
-+| 命令 | 退出码 | 结果 |
-+|---|---|---|
-+| `node scripts/verify-static.mjs` | 0 | **14 pass / 0 fail** |
-+| `node --test test/*.test.mjs` | 0 | **tests 310 / pass 307 / fail 0 / skipped 3 / cancelled 0**（约 6.4s） |
-+| `node bench/run.mjs` | 0 | **144/144**（security 44/44、tool-policy 20/20、evidence 20/20、review-independence 15/15、dag 15/15、injection 20/20、efficiency 10/10） |
-+| `node scripts/verify-pstack.mjs` | 0 | ALL PASS |
-+| `node scripts/verify-skills.mjs` | 0 | ALL PASS |
-+| `node scripts/eval-run.mjs` | 0 | 3 项任务 3 通过 / 0 失败（static-verify、exports-compat、p0-security-regression） |
-+
-+3 个 skipped 为真实 API 集成测试（需要外部 API key，按设计跳过）。
-+
-+## 各阶段新增回归测试
-+
-+- P0：`test/p0-security.test.mjs`、`test/security-p0.test.mjs`
-+- P1：`test/p1-evidence.test.mjs`（含 4 进程 × 5 次并发）、`test/evidence-concurrency.test.mjs`（6 进程 × 20 条）、`test/p1-memory.test.mjs`、`test/p1-state.test.mjs`（8 worker × 40 次写入，最终 rev=320）、`test/p1-reviewer.test.mjs`
-+- P2：`test/p2-mode.test.mjs`、`test/p2-once-auth.test.mjs`、`test/p2-authority.test.mjs`、`test/p2-exports-compat.test.mjs`（导出 + 23 工具 / 2 命令 / 1 guard 注册快照）、`test/p2-eval.test.mjs`
-+
-+## 结论
-+
-+P0 安全测试全部通过（R1 整改后复测：`310 tests / 307 pass / 3 skipped / 0 fail`，静态 14/14，eval 3/3；R1 前后两个时点的原始日志见 `docs/8.3.0/logs/`，含 HEAD、命令与退出码）；全量测试、静态检查、bench、pstack/skills 校验全部通过。**真实宿主（Maple Code / DSH）未实测**，以上结果均来自 mock 宿主与离线测试，不构成真机验证。
-diff --git a/docs/8.3.0/05-ROLLBACK.md b/docs/8.3.0/05-ROLLBACK.md
-new file mode 100644
-index 0000000..e8f0cf1
---- /dev/null
-+++ b/docs/8.3.0/05-ROLLBACK.md
-@@ -0,0 +1,29 @@
-+# 8.3.0 回滚方案
-+
-+## 1. 回滚应用（已发布的 8.3.0）
-+
-+1. 安装上一版本包 `ciyuan-zongmi-8.2.0-ciyuan.5.tgz`（Release 页 `v8.2.0-ciyuan.5`），Maple Code / DSH 均按原安装方式覆盖安装。
-+2. 重启宿主。
-+3. 冒烟：`/总秘自检` 通过，工具数量恢复为 23 个、版本显示 `8.2.0-ciyuan.5`。
-+
-+## 2. 回滚代码（本地 / 尚未推送）
-+
-+- 完全回到基线：`git reset --hard 7aa178b`（会丢弃 `a060a0a` 之后的全部提交，慎用）。
-+- 保留历史、追加还原（推荐，适合已推送场景）：
-+  ```bash
-+  git revert --no-commit 7aa178b..HEAD
-+  git commit -m "revert: 回滚 8.3.0 整改"
-+  ```
-+- 发布版本回滚：删除/标记 `v8.3.0` Release 为 prerelease 或撤回，恢复 README 指向 8.2.0-ciyuan.5 的旧链接。
-+
-+## 3. 数据兼容性注意
-+
-+- `lib/memory-store.mjs` 引入 `provenance`、`confidence`、`status` 字段；`lib/state-store.mjs`、`lib/evidence.mjs` 引入锁文件与临时文件写入。回滚前先备份 `$DSH_HOME/ciyuan-zongmi/`（含 `state/`、`evidence/`、`audit/`）与 `~/.dsh` 下相关数据。
-+- 回滚到旧版后，旧代码可能无法识别新增字段（`status`、`provenance`、`tier` 等），建议升级期间不要混合运行新旧版本写入同一数据目录。
-+- 锁文件（`*.lock`）为临时文件，回滚时可安全忽略；若残留陈旧锁，新版 15s 后自动清理，旧版不感知锁文件。
-+
-+## 4. 回滚后验证
-+
-+- `node --test test/*.test.mjs`（旧版本应回到基线 269 项）
-+- `node scripts/verify-static.mjs`
-+- 真实宿主启动一次 `/总秘自检`
-diff --git a/docs/8.3.0/06-CHANGELOG.md b/docs/8.3.0/06-CHANGELOG.md
-new file mode 100644
-index 0000000..9816043
---- /dev/null
-+++ b/docs/8.3.0/06-CHANGELOG.md
-@@ -0,0 +1,45 @@
-+# 8.3.0 变更记录
-+
-+## 安全（P0）
-+
-+- guard 状态未加载时，非只读工具拒绝并触发会话加载；加载失败不再被标记为已加载。
-+- 注入扫描器异常或返回无效结果时失败关闭（拒绝），扫描范围限定 `exec` 类工具。
-+- `security` 分类统一复用 `tool-policy`；`todo_write` 改为非只读；`send_message`、`job_kill` 补充执行/操作授权；手机工具区分只读四项与写入类。
-+- 新增回归测试：`test/p0-security.test.mjs`、`test/security-p0.test.mjs`。
-+
-+## 证据与记忆（P1）
-+
-+- 证据：跨进程文件锁、写入后回读校验 `id`/`hash`、写入失败抛错不返回成功、`execution`/`artifact`/`acceptance` 三级 `tier`。
-+- 记忆：`provenance`、`confidence`、`status` 字段；全局记忆仅允许全局来源写入；纠正链保留被替代条目与 `supersededBy`。
-+- 状态存储：`writeCheckpoint` 锁内读 rev、`expectedRev` 校验、tmp + rename 原子写。
-+- reviewer 身份只信宿主 preset 字段；`reviewerSource` 标记宿主身份优先于参数自报。
-+
-+## 架构升级（P2）
-+
-+- 新增 `light` / `standard` / `strict` 工作模式（`reviewEverySteps` 8/4/2，默认 `standard`），不改变高风险操作安全门槛。
-+- 新增目标绑定一次性授权：删除、发布、生产操作须匹配 `/zongmi authorize <kind> <target>` 发放的授权，使用一次即消耗；e5de87d 起严格绑定目标（`*` 与空目标不再匹配任意目标）。
-+- 新增分级授权配置（`tiered` / `full` / `ask`，默认 `tiered`）及类别分级函数；按档位逐操作拦截已在 e5de87d 落地（tool-policy 追加等级检查，full 保持旧行为），并补纯函数与端到端测试。
-+- `index.js` 分模块：抽出 `lib/guard-helpers.mjs`，`isReviewerExec` 复用 `lib/tool-policy.mjs`。
-+- 新增真实任务评测框架：`lib/eval-runner.mjs`、`scripts/eval-run.mjs`、`test/p2-eval.test.mjs`。
-+
-+## 版本与文档
-+
-+- 版本号从 `8.2.0-ciyuan.5` 升到 `8.3.0`（`package.json`、`plugin-entry.json`、README、`index.js` 注释）。
-+- README 安装链接改为 `v8.3.0`；工具数按实际注册数更正为 23。
-+- 新增 8.3.0 六件套文档（本目录）。
-+
-+## 测试
-+
-+- 全量：310 tests / 307 pass / 0 fail / 3 skipped（R1 整改后）；静态检查 14/14；bench 144/144；pstack 与 skills 校验全通过。
-+- 真实宿主（Maple Code / DSH）尚未实测。
-+
-+## 不受影响 / 兼容性
-+
-+- 所有原工具参数与外部 API 未改；原有导出 `name`、`inject`、`Config`、`apply`、`isReviewerExec` 保持；23 个工具、2 个命令、1 个 guard 的注册快照与 8.2.0 一致。
-+- 未推送、未发布正式版本。
-+
-+## 复核（R1）整改
-+
-+- e5de87d：分级授权按档判权落地；一次性授权严格绑定目标（`*`/空不再匹配）；帮助文本补 `authorize <kind> <target>`；新增/扩展测试。
-+- R1 为同模型盲审（deepseek-flash），按 reject 记录；已整改，独立模型复核仍受模型可用性限制。
-+- 六件套中不实陈述（判定行、文件清单、测试数值）随本次整改更新。
-diff --git a/docs/8.3.0/README.md b/docs/8.3.0/README.md
-new file mode 100644
-index 0000000..68e578f
---- /dev/null
-+++ b/docs/8.3.0/README.md
-@@ -0,0 +1,13 @@
-+# 8.3.0 交付物索引
-+
-+| 文件 | 内容 |
-+|---|---|
-+| [01-SAFETY-AUDIT.md](01-SAFETY-AUDIT.md) | 安全审计报告（P0/P1/P2、未覆盖风险） |
-+| [02-FILE-LIST.md](02-FILE-LIST.md) | 修改文件清单（32 个文件 + 本地未入库项） |
-+| `03-FULL-DIFF.diff` | 完整 git diff（`7aa178b` 到 8.3.0 整改完成提交；不包含本文件自身） |
-+| [04-TEST-REPORT.md](04-TEST-REPORT.md) | 测试报告（命令、退出码、结果） |
-+| [05-ROLLBACK.md](05-ROLLBACK.md) | 回滚方案 |
-+| [06-CHANGELOG.md](06-CHANGELOG.md) | 8.3.0 变更记录 |
-+
-+基线提交：`7aa178b`（8.2.0-ciyuan.5）。整改提交：`b850930` → `e5de87d`（13 个整改提交 + 版本提交 `a060a0a`）；另有文档提交 `07d4d52`、`74f0a0c` 与复验文档提交。原始日志见 `docs/8.3.0/logs/`（含命令、HEAD、退出码）。
-+未推送、未发布；`plugin-entry.json` 被 `.gitignore` 忽略，本地已改为 8.3.0，发布前需确认。
++- R2 整改复测（367d0a0）：全量 315/312/3/0，静态 14/14，eval 3/3，bench 144/144，verify-pstack / verify-skills 全 PASS
 diff --git a/index.js b/index.js
 index d8e5683..10536ec 100644
 --- a/index.js
@@ -3254,21 +727,25 @@ index 529a4fb..fa041f4 100644
  
 diff --git a/lib/once-auth.mjs b/lib/once-auth.mjs
 new file mode 100644
-index 0000000..af24054
+index 0000000..71f7af0
 --- /dev/null
 +++ b/lib/once-auth.mjs
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,48 @@
 +// 目标绑定一次性授权（P2）：删除 / 发布 / 生产环境操作必须持有匹配目标的一次性授权，用一次即消耗。
 +export const ONCE_AUTH_KINDS = Object.freeze(['delete', 'publish', 'prod'])
 +
 +const PUBLISH_RE = /\b(deploy|kubectl\s+apply|helm\s+(?:upgrade|install)|terraform\s+apply|docker\s+push|npm\s+publish|pnpm\s+publish)\b/i
 +const PROD_RE = /\b(prod|production)\b|生产环境/i
 +
++// bash 等 exec 工具里的删除命令：只在命令位置识别，避免把 grep rm 等误判为删除
++const DELETE_RE = /(?:^|[;&|]\s*|\$\(\s*)(?:sudo\s+)?(?:git\s+rm|remove-item|(?:rm|rmdir|unlink|del)(?=\s|$|[;&|)]))/i
++
 +export function onceAuthNeed({ name = '', categories = [], text = '' } = {}) {
 +  const cats = Array.isArray(categories) ? categories : []
 +  if (cats.includes('delete')) return 'delete'
 +  if (cats.includes('prod')) return 'prod'
 +  const t = String(text || '')
++  if (DELETE_RE.test(t)) return 'delete'
 +  if (PUBLISH_RE.test(t)) return 'publish'
 +  if (PROD_RE.test(t)) return 'prod'
 +  return ''
@@ -3511,7 +988,7 @@ index 8641752..5e3bf6a 100644
  
    // 列出目录下所有有效检查点（损坏文件跳过），按文件名稳定排序。
 diff --git a/lib/tool-policy.mjs b/lib/tool-policy.mjs
-index 6f52f70..b1a7c37 100644
+index 6f52f70..f2c6308 100644
 --- a/lib/tool-policy.mjs
 +++ b/lib/tool-policy.mjs
 @@ -1,6 +1,7 @@
@@ -3585,7 +1062,15 @@ index 6f52f70..b1a7c37 100644
    bootstrapped = true,
    mainKnown = true,
  } = {}) {
-@@ -271,7 +277,7 @@ export function evaluateTool({
+@@ -264,6 +270,7 @@ export function evaluateTool({
+     const label = String(name ?? '') || '(空)'
+     return {
+       allow: false,
++      code: 'unknown-tool',
+       reason: `【总秘·工具权限】未登记工具「${label}」不在授权清单中，已拒绝（未知或换名工具一律不放行）。`,
+       categories: [],
+       known: false,
+@@ -271,7 +278,7 @@ export function evaluateTool({
      }
    }
    const categories = [...policy.categories]
@@ -3594,7 +1079,30 @@ index 6f52f70..b1a7c37 100644
    if (pureRead) {
      // 纯只读始终放行：不做 auth 校验、不拦孤儿会话、不看开工门禁
      return { allow: true, reason: '', categories, known: true, policy }
-@@ -306,6 +312,20 @@ export function evaluateTool({
+@@ -279,6 +286,7 @@ export function evaluateTool({
+   if (mainKnown === false) {
+     return {
+       allow: false,
++      code: 'orphan-session',
+       reason: `【总秘·工具权限】当前是孤儿会话（找不到主会话状态），不能使用 ${categories.join('/')} 类工具「${policy.name}」；只读工具仍可用。`,
+       categories,
+       known: true,
+@@ -291,6 +299,7 @@ export function evaluateTool({
+   if (policy.auth.includes('exec') && !canExec) {
+     return {
+       allow: false,
++      code: 'exec-revoked',
+       reason: `【总秘·执行权已收回】用户已收回执行权，工具「${policy.name}」需要执行权（${categories.join('/')}）。请把要做的事说清楚给用户，等 /zongmi grant 恢复后再动手。`,
+       categories,
+       known: true,
+@@ -300,15 +309,32 @@ export function evaluateTool({
+   if (policy.auth.includes('operate') && !canOperate) {
+     return {
+       allow: false,
++      code: 'operate-revoked',
+       reason: `【总秘·操作权已收回】用户已收回操作权，工具「${policy.name}」需要操作权（${categories.join('/')}）。先把方案和命令写出来给用户确认，等 /zongmi grant operate 恢复后再动手。`,
+       categories,
+       known: true,
        policy,
      }
    }
@@ -3605,6 +1113,7 @@ index 6f52f70..b1a7c37 100644
 +    if ((needExec && !canExec) || (needOperate && !canOperate)) {
 +      return {
 +        allow: false,
++        code: 'tier-denied',
 +        reason: `【总秘·分级授权】工具「${policy.name}」属 ${tier} 级（${categories.join('/')}），当前授权不足；请用户执行 /zongmi grant 后重试，或改用更低级别的工具。`,
 +        categories,
 +        known: true,
@@ -3615,7 +1124,11 @@ index 6f52f70..b1a7c37 100644
    if (bootstrapped === false && policy.gated) {
      return {
        allow: false,
-@@ -326,24 +346,23 @@ export function isReviewerExecution(exec) {
++      code: 'not-bootstrapped',
+       reason: `【总秘开工门禁】本会话还没登记开工，工具「${policy.name}」受门禁约束。先调用 zongmi_brief（goal 必填）再重试本工具。`,
+       categories,
+       known: true,
+@@ -326,24 +352,23 @@ export function isReviewerExecution(exec) {
    const a = exec.agent && typeof exec.agent === 'object' ? exec.agent : {}
    const s = a.session && typeof a.session === 'object' ? a.session : {}
    const h = s.header && typeof s.header === 'object' ? s.header : {}
@@ -3646,7 +1159,7 @@ index 6f52f70..b1a7c37 100644
    if (pureRead) {
      return { allow: true, code: 'read-only', reason: '', categories, known: true, policy }
    }
-@@ -358,6 +377,14 @@ export function evaluateToolPolicy({ name = '', auth = { exec: true, operate: tr
+@@ -358,6 +383,14 @@ export function evaluateToolPolicy({ name = '', auth = { exec: true, operate: tr
    if (policy.auth.includes('operate') && a.operate === false) {
      return { allow: false, code: 'operate-revoked', reason: `【总秘·操作权已收回】用户已收回操作权，工具「${policy.name}」需要操作权（${categories.join('/')}）。先把方案和命令写出来给用户确认，等 /zongmi grant operate 恢复后再动手。`, categories, known: true, policy }
    }
@@ -3697,6 +1210,89 @@ index 1dd6e05..25607ab 100644
    "description": "总秘（ciyuan-zongmi）：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；Maple Code / DSH 双宿主，执行权 + 操作权全授。",
    "keywords": [
      "dsh-plugin",
+diff --git a/plugin-entry.json b/plugin-entry.json
+new file mode 100644
+index 0000000..107176a
+--- /dev/null
++++ b/plugin-entry.json
+@@ -0,0 +1,77 @@
++{
++  "directory": "8757edfa-9b04-4de9-bd2f-bc59c8972a0a",
++  "active": true,
++  "local": true,
++  "settings": {},
++  "name": "ciyuan-zongmi",
++  "version": "8.3.0",
++  "title": "总秘 · ciyuan-zongmi",
++  "description": "总秘（ciyuan-zongmi）：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；Maple Code / DSH 双宿主。",
++  "icon": "",
++  "web": false,
++  "needsConfig": false,
++  "marketSource": "",
++  "disabledSurfaces": [],
++  "publicConfig": {
++    "reviewEverySteps": 4,
++    "reviewer": "team-reviewer",
++    "instructions": "",
++    "autoExtend": true,
++    "redline": true,
++    "authority": "tiered",
++    "warnTokens": 650000,
++    "mode": "standard"
++  },
++  "schema": {
++    "type": "object",
++    "properties": {
++      "reviewEverySteps": {
++        "type": "number",
++        "default": 4,
++        "description": "每多少轮提醒一次顾问审阅"
++      },
++      "reviewer": {
++        "type": "string",
++        "default": "team-reviewer",
++        "description": "审阅子代理类型"
++      },
++      "instructions": {
++        "type": "string",
++        "default": "",
++        "description": "附加总秘说明"
++      },
++      "autoExtend": {
++        "type": "boolean",
++        "default": true,
++        "description": "自动预测与延伸"
++      },
++      "redline": {
++        "type": "boolean",
++        "default": true,
++        "description": "内置硬红线"
++      },
++      "authority": {
++        "type": "string",
++        "description": "权限：tiered=分级授权（默认：按类别分级，delete/prod 需一次性授权）；full=旧的一步全授；ask=动手前先请示",
++        "default": "tiered"
++      },
++      "warnTokens": {
++        "type": "number",
++        "default": 650000,
++        "description": "上下文达到多少 tokens 时在延伸里额外提醒用 /compact 压缩"
++      },
++      "mode": {
++        "type": "string",
++        "enum": [
++          "light",
++          "standard",
++          "strict"
++        ],
++        "default": "standard",
++        "description": "工作模式：light 轻量 / standard 标准 / strict 严格（不改变高风险操作的安全门槛）"
++      }
++    },
++    "required": []
++  },
++  "issues": []
++}
 diff --git a/scripts/eval-run.mjs b/scripts/eval-run.mjs
 new file mode 100644
 index 0000000..3af95fc
@@ -4304,10 +1900,10 @@ index 0000000..07ccbcc
 +})
 diff --git a/test/p2-authority.test.mjs b/test/p2-authority.test.mjs
 new file mode 100644
-index 0000000..fab50bf
+index 0000000..594c188
 --- /dev/null
 +++ b/test/p2-authority.test.mjs
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,81 @@
 +// P2 分级授权：authority 默认 tiered，类别分级 read / operate / exec / high。
 +import test from 'node:test'
 +import assert from 'node:assert/strict'
@@ -4380,6 +1976,76 @@ index 0000000..fab50bf
 +  const f = await bootAuthority('auth-full', 'full', grant)
 +  const allowed = f.guard({ name: 'web_search', arguments: { query: 'x' }, agent: { session: { id: 'auth-full' } } })
 +  assert.ok(!allowed || !allowed.reason, `full 旧行为应放行：${JSON.stringify(allowed)}`)
++})
++
++test('P2 分级授权：evaluateTool 拒绝时带稳定 code（供审计）', () => {
++  assert.equal(evaluateTool({ name: 'never_seen_tool' }).code, 'unknown-tool')
++  assert.equal(evaluateTool({ name: 'bash', auth: { exec: false, operate: true } }).code, 'exec-revoked')
++  assert.equal(evaluateTool({ name: 'todo_write', auth: { exec: true, operate: false } }).code, 'operate-revoked')
++  assert.equal(evaluateTool({ name: 'web_search', auth: { exec: true, operate: false }, authority: 'tiered' }).code, 'tier-denied')
++  assert.equal(evaluateTool({ name: 'web_search', mainKnown: false }).code, 'orphan-session')
++})
+diff --git a/test/p2-boundary.test.mjs b/test/p2-boundary.test.mjs
+new file mode 100644
+index 0000000..ba86270
+--- /dev/null
++++ b/test/p2-boundary.test.mjs
+@@ -0,0 +1,56 @@
++// P2 边界门（复核 R1/R2 缺项）：无 dshGo 桥回退、存储目录不可创建、空/超长输入。
++import test from 'node:test'
++import assert from 'node:assert/strict'
++import { mkdtempSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { apply } from '../index.js'
++import { makeStorage, makeHost } from '../scripts/mock-host.mjs'
++import { scanGuardDecision } from '../lib/security.mjs'
++import { scanArguments } from '../lib/injection.mjs'
++
++async function bootNoBridge(sid, opts = {}) {
++  const dir = mkdtempSync(join(tmpdir(), 'zmi-boundary-'))
++  // opts.homeFile：把 DSH_HOME 指向一个普通文件（模拟存储目录不可创建）
++  const home = opts.homeFile ? join(dir, 'not-a-dir') : join(dir, 'home')
++  if (opts.homeFile) writeFileSync(home, 'x')
++  process.env.DSH_HOME = home
++  const storage = makeStorage(join(dir, 'store.json'))
++  const h = makeHost(storage, { dshGo: false })
++  apply(h.ctx, {})
++  for (const sec of h.sections) { try { sec.text({ scope: { session: { id: sid } } }) } catch {} }
++  // 无 dshGo 桥时状态走本地回退存储：按真实流程先登记开工
++  if (!opts.noBrief) { try { await h.callTool('zongmi_brief', { goal: '边界测试' }, sid) } catch {} }
++  await new Promise((r) => setTimeout(r, 40))
++  return h
++}
++
++test('边界：无 dshGo 桥时回退本地文件存储，guard 正常工作', async () => {
++  const sid = 'boundary-nobridge'
++  const h = await bootNoBridge(sid)
++  const denied = h.guard({ name: 'rm', arguments: { path: '/tmp/x' }, agent: { session: { id: sid } } })
++  assert.ok(denied && denied.reason, `需要授权的删除应被拒：${JSON.stringify(denied)}`)
++  const allowed = h.guard({ name: 'web_search', arguments: { query: 'x' }, agent: { session: { id: sid } } })
++  assert.ok(!allowed || !allowed.reason, `无桥时开工后应放行：${JSON.stringify(allowed)}`)
++})
++
++test('边界：存储目录不可创建时不崩溃，guard 仍可判定', async () => {
++  const sid = 'boundary-home-file'
++  const h = await bootNoBridge(sid, { homeFile: true, noBrief: true })
++  const ro = h.guard({ name: 'read', arguments: { path: 'a' }, agent: { session: { id: sid } } })
++  assert.ok(!ro || !ro.reason, `只读应放行：${JSON.stringify(ro)}`)
++  let res
++  assert.doesNotThrow(() => { res = h.guard({ name: 'web_search', arguments: { query: 'x' }, agent: { session: { id: sid } } }) })
++  assert.ok(res === undefined || res === null || typeof res === 'object' || typeof res === 'string', '不应抛出')
++})
++
++test('边界：空输入与超长（10 万字符）输入扫描不抛且放行', () => {
++  assert.equal(scanGuardDecision(['exec'], '', scanArguments).allow, true)
++  const long = 'echo ' + 'a'.repeat(100000)
++  let r
++  assert.doesNotThrow(() => { r = scanGuardDecision(['exec'], long, scanArguments) })
++  assert.equal(r.allow, true)
++  // 危险命令在长文本中仍被拦截
++  const danger = 'rm ' + '-rf'.repeat(1) + ' /'
++  assert.equal(scanGuardDecision(['exec'], danger, scanArguments).allow, false)
 +})
 diff --git a/test/p2-eval.test.mjs b/test/p2-eval.test.mjs
 new file mode 100644
@@ -4541,10 +2207,10 @@ index 0000000..934fc59
 +})
 diff --git a/test/p2-once-auth.test.mjs b/test/p2-once-auth.test.mjs
 new file mode 100644
-index 0000000..437c6cd
+index 0000000..cf4d07f
 --- /dev/null
 +++ b/test/p2-once-auth.test.mjs
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,45 @@
 +// P2 目标绑定一次性授权。
 +import test from 'node:test'
 +import assert from 'node:assert/strict'
@@ -4580,6 +2246,15 @@ index 0000000..437c6cd
 +  assert.equal(checkOnceAuth([{ id: 'A3', kind: 'delete', target: '/tmp/x' }], { kind: 'delete', target: '' }).ok, false)
 +  assert.throws(() => grantOnceAuth([], { kind: 'bogus', target: 'x' }), /无效/)
 +  assert.throws(() => grantOnceAuth([], { kind: 'delete', target: '  ' }), /绑定目标/)
++})
++
++test('P2 一次性授权：bash 文本里的删除命令也识别为 delete（防绕过）', () => {
++  for (const text of ['rm -rf /tmp/x', 'rm /tmp/x', 'rmdir /tmp/dir', 'git rm a.txt', 'sudo rm /tmp/x', 'ls && rm /tmp/x']) {
++    assert.equal(onceAuthNeed({ name: 'bash', categories: ['exec'], text }), 'delete', text)
++  }
++  assert.equal(onceAuthNeed({ name: 'bash', categories: ['exec'], text: 'echo hi' }), '')
++  assert.equal(onceAuthNeed({ name: 'bash', categories: ['exec'], text: 'grep rm file.txt' }), '')
++  assert.equal(onceAuthNeed({ name: 'bash', categories: ['exec'], text: 'grep rmdir file.txt' }), '')
 +})
 diff --git a/test/security-guard.test.mjs b/test/security-guard.test.mjs
 index 873b66f..a8ce423 100644
@@ -4665,7 +2340,7 @@ index 0000000..259fcef
 +  assert.equal(stateLoadFallback({ name: 'web_search' }).allow, false)
 +})
 diff --git a/test/tool-policy.test.mjs b/test/tool-policy.test.mjs
-index 0afbd8e..177f150 100644
+index 0afbd8e..99d0c46 100644
 --- a/test/tool-policy.test.mjs
 +++ b/test/tool-policy.test.mjs
 @@ -136,7 +136,7 @@ test('未登记工具 / 换名工具（含 exec、delete 高风险词）一律
@@ -4677,7 +2352,18 @@ index 0afbd8e..177f150 100644
      assert.ok(getPolicy(name).categories.every((c) => c === 'read'), `${name} 应是纯 read 类`)
      const r = evaluateTool({ name, auth: { exec: false, operate: false }, bootstrapped: false, mainKnown: false })
      assert.equal(r.allow, true, `${name} 纯只读应始终放行`)
-@@ -323,14 +323,21 @@ test('前缀工具：agent_teams_*（14 个）与 mcp__phone__*（17 个）已
+@@ -224,7 +224,9 @@ test('默认值与返回结构：auth 缺省/undefined 视为 true，categories
+   assert.ok(!getPolicy('write').categories.includes('injected'), '返回的 categories 必须是副本')
+ 
+   const denied = evaluateTool({ name: 'bash', auth: { exec: false } })
+-  assert.deepEqual(Object.keys(denied).sort(), ['allow', 'categories', 'known', 'policy', 'reason'])
++  // R2 整改：拒绝结果新增 code（供审计），其余结构不变
++  assert.deepEqual(Object.keys(denied).sort(), ['allow', 'categories', 'code', 'known', 'policy', 'reason'])
++  assert.equal(denied.code, 'exec-revoked')
+   assert.ok(Array.isArray(denied.categories) && denied.categories.includes('exec'))
+   assert.ok(denied.policy && denied.policy.name === 'bash')
+ })
+@@ -323,14 +325,21 @@ test('前缀工具：agent_teams_*（14 个）与 mcp__phone__*（17 个）已
      assert.equal(p.gated, false, `${name} 不应受开工门禁`)
      assert.equal(evaluateTool({ name, auth: { exec: false } }).allow, false)
    }
