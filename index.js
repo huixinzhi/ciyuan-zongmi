@@ -33,6 +33,7 @@ import { canTaskTransition, taskTemplateFor, unmetDependencies } from './lib/tas
 import { buildStageSummary, reflectReport, decisionRecord } from './lib/reflect.mjs'
 import { guardErrorFallback, scanGuardDecision } from './lib/security.mjs'
 import { normalizeWorkMode, workModeProfile } from './lib/work-mode.mjs'
+import { onceAuthNeed, onceAuthTarget, grantOnceAuth, checkOnceAuth } from './lib/once-auth.mjs'
 import { evaluateTool, getPolicy } from './lib/tool-policy.mjs'
 import { verifyTaskEvidence, summarizeEvidence, collectEvidence, gateTaskAcceptance, createEvidenceStore, sha256, evidenceSigningKey } from './lib/evidence.mjs'
 import { createEventLog } from './lib/event-log.mjs'
@@ -1055,6 +1056,20 @@ export function apply(ctx, config) {
             try { auditSecurity({ event: 'policy-deny', code: policyResult.code, tool: String(exec.name || '?'), denied: true }) } catch {}
             try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: policyResult.code }) } catch {}
             return { reason: policyResult.reason }
+          }
+          const onceKind = onceAuthNeed({ name: exec.name, categories: getPolicy(exec.name)?.categories || [], text: txt || '' })
+          if (onceKind) {
+            const onceTarget = onceAuthTarget({ name: exec.name, args: exec.arguments, text: txt || '' })
+            const onceCheck = checkOnceAuth(Array.isArray(s.onceGrants) ? s.onceGrants : [], { kind: onceKind, target: onceTarget })
+            if (!onceCheck.ok) {
+              probe.guardDenied++
+              s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
+              try { auditSecurity({ event: 'policy-deny', code: 'once-auth', tool: String(exec.name || '?'), denied: true }) } catch {}
+              try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: 'once-auth' }) } catch {}
+              return { reason: onceCheck.reason }
+            }
+            s.onceGrants = onceCheck.rest
+            try { saveState(stateSid) } catch {}
           }
           const gatedNow = GATED.has(exec.name) || getPolicy(exec.name)?.gated === true
           if (!s.bootstrapped && gatedNow) {
@@ -3499,6 +3514,19 @@ export function apply(ctx, config) {
             try { logEvent({ type: 'authority', exec: s.grant.exec, operate: s.grant.operate }) } catch {}
             saveState(sid)
             return { kind: 'success', text: `已${val ? '授予' : '收回'}总秘${what || '执行权与操作权'}：执行权 ${s.grant.exec ? '✓' : '✗'} · 操作权 ${s.grant.operate ? '✓' : '✗'}` }
+          }
+          if (sub === 'authorize') {
+            const seg = String(arg || '').trim().split(/\s+/)
+            const kind = String(seg[0] || '').toLowerCase()
+            const target = seg.slice(1).join(' ').trim()
+            try {
+              s.onceGrants = grantOnceAuth(Array.isArray(s.onceGrants) ? s.onceGrants : [], { kind, target })
+              saveState(sid)
+              pushEvent(s, 'authority', `一次性授权：${kind} → ${target}`)
+              return { kind: 'success', text: `已登记一次性授权：${kind} · 目标「${target}」。只生效一次（目标必须匹配），用后即消耗。` }
+            } catch (e) {
+              return { kind: 'error', text: (e && e.message) || '一次性授权失败' }
+            }
           }
           if (sub === 'brief') {
             if (arg) s.lastUserText = clip(arg, LIMITS.userText)
