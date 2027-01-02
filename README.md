@@ -2,7 +2,7 @@
 
 给 AI 会话装一套工程方法：判断 → 拍板 → 执行 → 验证 → 复核 → 延伸。不是模型，是 DSH 插件（提示词规则 + 23 个工具 + 60 个 pstack 技能）。
 
-当前版本 `8.1.0-ciyuan.19` · MIT · 适用 Maple Code / DSH-Go App / DSH 桌面与 CLI（其他软件见 [PORTABLE.md](PORTABLE.md)）。
+当前版本 `8.1.0-ciyuan.20` · MIT · 适用 Maple Code / DSH-Go App / DSH 桌面与 CLI（其他软件见 [PORTABLE.md](PORTABLE.md)）。
 
 ## 优势
 
