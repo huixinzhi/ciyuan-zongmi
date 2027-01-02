@@ -1,0 +1,13 @@
+== 插件目录同步验证（cwd + sha256 + 冒烟）==
+repo_head=bc1e394
+repo_apply_sha=c8b42518310eeb80aa83393f737265ed021bc7c075ca1d64d14003ad806f98bd
+--- /root/.dsh/dsh-go/plugins/dsh-zongmi ---
+cwd=/root/.dsh/dsh-go/plugins/dsh-zongmi
+apply_sha=c8b42518310eeb80aa83393f737265ed021bc7c075ca1d64d14003ad806f98bd
+cold-start PASS | name=ciyuan-zongmi | tools=23 | commands=总秘自检,zongmi | guards=1 | mode=standard
+STATIC: 14 pass / 0 fail
+--- /root/.dsh/profiles/web/node_modules/ciyuan-zongmi ---
+cwd=/root/.dsh/profiles/web/node_modules/ciyuan-zongmi
+apply_sha=c8b42518310eeb80aa83393f737265ed021bc7c075ca1d64d14003ad806f98bd
+cold-start PASS | name=ciyuan-zongmi | tools=23 | commands=总秘自检,zongmi | guards=1 | mode=standard
+STATIC: 14 pass / 0 fail
