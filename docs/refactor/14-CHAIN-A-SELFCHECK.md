@@ -19,22 +19,22 @@
 2. 有没有越界、影响面？
    - 代码改动面：lib/apply.mjs、lib/steps.mjs、测试与文档；工具注册契约（23 工具 / 2 命令 / 1 guard / 4 事件 / 2 section）不变，快照 harness 通过。
    - 未改审批、红线、veto、authority 策略。
-   - 修复语义：可写环境下 `_persistFailed=false`，行为同旧；存储写失败时只读放行、全部非只读工具被「状态不可写」门禁拒（含非 GATED 工具，且不再走 `gateHits>=2` 自动开工放行）；brief 的 `saveState` 改 `await`，状态失败标记在 brief 返回时已生效。复核 B3 指出的缺口已于 2027-01-02 补齐。
+   - 修复语义：可写环境下 `_persistFailed=false`，行为同旧；存储写失败时只读放行、全部非只读工具被「状态不可写」门禁拒（含非 GATED 工具与 device 类非只读工具如 mcp__phone__tap，纯读判定对齐 tool-policy 的 isPureReadCategories；不再走 `gateHits>=2` 自动开工放行）；brief 的 `saveState` 改 `await`，状态失败标记在 brief 返回时已生效。复核 B3/B4 指出的缺口已于 2027-01-02 补齐。
    - `_persistFailed` 字段随 saveState 快照落盘（状态文件多一个布尔字段，测试断言未依赖其缺失）。
 
 3. 怎么证明没改坏？
-   - 全量：`node --test test/*.test.mjs` → tests 369 / pass 366 / skipped 3 / fail 0，exit=0（/tmp/zmi-fulltest.log）。
-   - 边界：`node --test test/p2-boundary.test.mjs` → 6/6 pass（含只读存储目录、SIGKILL、空 / 超长输入、只读 store 下非 GATED 与连续第二次调用被拒）。
+   - 全量：`node --test test/*.test.mjs` → tests 370 / pass 367 / skipped 3 / fail 0，exit=0（/tmp/zmi-fulltest2.log）。
+   - 边界：`node --test test/p2-boundary.test.mjs` → 6/6 pass（含只读存储目录、SIGKILL、空 / 超长输入、只读 store 下非 GATED、device 类与连续第二次调用被拒）。
    - `node scripts/verify-static.mjs` → STATIC: 14 pass / 0 fail。
    - `node scripts/lint.mjs` → LINT: 143 files syntax-checked, 57 core files rule-checked, 0 fail。
    - `node scripts/cold-start.mjs` → PASS | tools=23 | commands=总秘自检,zongmi | guards=1 | mode=standard。
-   - 门 3 探针：missing-store-probe → dirCreated=true、落盘 4 文件、无抛错；ro-store-probe 修复后 → roAllow=true、nonReadReason=【总秘开工门禁】…、threw 空。
+   - 门 3 探针：missing-store-probe → dirCreated=true、落盘 4 文件、无抛错；ro-store-probe 修复后 → roAllow=true、nonReadReason=【总秘·状态不可写】…、threw 空。
 
 ## diff 摘要
 
 - `git diff --stat 7aa178b..HEAD` 尾部：131 files changed, 15396 insertions(+), 4374 deletions(-)。
 - 提交清单（7aa178b..989fbdf）与工作区未提交清单见 logs/r1-chain-a-raw.txt。
-- 上述改动已随提交 ffdfaaf 入库（提交后工作区干净）。
+- 上述改动已随提交 ffdfaaf、bc1e394、17efd98 入库（工作区干净）。
 
 ## 结论
 

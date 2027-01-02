@@ -123,5 +123,6 @@ test('边界：只读 store 下 brief 后非只读全部被拒（含非 GATED �
   assert.match(p.nonReadReason || '', /状态不可写/, `GATED 非只读应被拒：${JSON.stringify(p)}`)
   assert.match(p.nonGatedReason || '', /状态不可写/, `非 GATED 非只读（todo_write）也应被拒：${JSON.stringify(p)}`)
   assert.match(p.secondNonReadReason || '', /状态不可写/, `连续第二次调用不应被自动开工放行：${JSON.stringify(p)}`)
+  assert.match(p.deviceReason || '', /状态不可写/, `device 类非只读（mcp__phone__tap）也应被拒：${JSON.stringify(p)}`)
   assert.equal(p.threw, '', `不应抛异常：${JSON.stringify(p)}`)
 })

@@ -27,7 +27,7 @@
 - 已补 · 双链隔离第 3 手法：执行者链 A 自检记录见 [14-CHAIN-A-SELFCHECK.md](14-CHAIN-A-SELFCHECK.md)（三问 + diff + 原始输出）。
 - 已补 · 门 3 剩余：存储目录不存在、只读 store 两个场景见 [r1-gate3-extra.txt](logs/r1-gate3-extra.txt)。
   - 存储目录不存在（DSH_HOME 尚不存在）：首次写入自动建目录并落盘（dirCreated=true，4 个文件），brief 无抛错，开工后放行。
-  - 只读 store 首跑发现缺口：brief 写盘失败但内存算已开工，非只读仍被放行（不符合 fail-closed）。已修 lib/apply.mjs 三处：fileStoreOf 写失败抛错、saveState 记 `_persistFailed`、guard 对 `_persistFailed` 同样走开工门禁。重跑后 nonReadReason=【总秘开工门禁】…，只读放行、不崩溃。复核 B3 指出该门禁只对 GATED 类工具生效、`gateHits>=2` 自动开工分支不看该标记——同日补齐：独立「状态不可写」门禁覆盖全部非只读工具、不再走自动开工放行、brief 的 saveState 改 await；p2-boundary 新增测试 1 条（6/6 通过）。
+  - 只读 store 首跑发现缺口：brief 写盘失败但内存算已开工，非只读仍被放行（不符合 fail-closed）。已修 lib/apply.mjs 三处：fileStoreOf 写失败抛错、saveState 记 `_persistFailed`、guard 对 `_persistFailed` 同样走开工门禁。重跑后 nonReadReason=【总秘开工门禁】…，只读放行、不崩溃。复核 B3 指出该门禁只对 GATED 类工具生效、`gateHits>=2` 自动开工分支不看该标记——同日补齐：独立「状态不可写」门禁覆盖全部非只读工具（含 device 类非只读工具，纯读判定对齐 isPureReadCategories）、不再走自动开工放行、brief 的 saveState 改 await；p2-boundary 新增测试 1 条（6/6 通过）。
 
 ## 补充整改提交后的 HEAD 证据（5258fc4）
 

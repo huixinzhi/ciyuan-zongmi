@@ -31,6 +31,7 @@ try {
 let nonReadReason = ''
 let secondNonReadReason = ''
 let nonGatedReason = ''
+let deviceReason = ''
 let threw = ''
 try {
   const res = h.guard({ name: 'web_search', arguments: { query: 'x' }, agent: { session: { id: sid } } })
@@ -39,6 +40,8 @@ try {
   secondNonReadReason = second && second.reason ? second.reason : ''
   const nonGated = h.guard({ name: 'todo_write', arguments: { todos: [] }, agent: { session: { id: sid } } })
   nonGatedReason = nonGated && nonGated.reason ? nonGated.reason : ''
+  const dev = h.guard({ name: 'mcp__phone__tap', arguments: {}, agent: { session: { id: sid } } })
+  deviceReason = dev && dev.reason ? dev.reason : ''
 } catch (e) { threw = String(e && e.message ? e.message : e) }
 
-console.log('RO_STORE_PROBE=' + JSON.stringify({ roAllow: !roReason, roReason, nonReadReason, secondNonReadReason, nonGatedReason, threw, briefThrew, briefOut }))
+console.log('RO_STORE_PROBE=' + JSON.stringify({ roAllow: !roReason, roReason, nonReadReason, secondNonReadReason, nonGatedReason, deviceReason, threw, briefThrew, briefOut }))
