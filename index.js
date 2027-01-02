@@ -18,7 +18,7 @@ import { PLUGIN_CATALOG, matchCatalog, formatOrchestration } from './lib/catalog
 import { registerDownload } from './lib/dl/register.mjs'
 import { measureContext, compactFeedback, needsCompaction, compactFault, nextContextWarn } from './lib/context.mjs'
 import { buildClarify, applyClarify, clarifySummary } from './lib/clarify.mjs'
-import { shouldDispatch, buildAgentPlan, formatAgentPlan, formatAgentList, formatCapability, CAPABILITY_TAG } from './lib/agents.mjs'
+import { buildAgentPlan, formatAgentPlan, formatAgentList, formatCapability, CAPABILITY_TAG } from './lib/agents.mjs'
 import { predictStats, preStepPredictHints, closePredictGaps, closePredictLine, canJudge } from './lib/predict.mjs'
 import {
   shouShuText, shouShuRedline, shouShuBlockLine,
@@ -42,6 +42,9 @@ import { createStateStore } from './lib/state-store.mjs'
 import { scanArguments } from './lib/injection.mjs'
 import { WORK_CATEGORIES, noteWork, currentStamp, buildEfficiencyReminder, staleReviewGap, efficiencyStats } from './lib/efficiency.mjs'
 import { summarizeToolResult, compactToolOutput } from './lib/lean-output.mjs'
+import { addStep, startStep, doneStep, requestVerify, verifyStep, failStep, retryStep, removeStep, renderSteps, stepProgress, normalizeSteps } from './lib/steps.mjs'
+import { assessTask, formatAssessment } from './lib/dispatch.mjs'
+import { detectPlatform } from './lib/platform.mjs'
 
 export const name = 'ciyuan-zongmi'
 export const inject = ['tools', 'systemPrompt']
@@ -463,9 +466,11 @@ export function apply(ctx, config) {
   const compactTries = new Map()
   const compactInflight = new Set()
   const recentAgents = new Map()
-  const isMapleHost = () => { try { return Boolean(typeof ctx.get === 'function' ? ctx.get('dshGo') : ctx.dshGo) } catch { return false } }
-  // Maple 宿主不提供 jobs / compaction / agents：对缺失服务的 inject / get 会被宿主记「Unsupported injected services / host service」告警，
-  // 所以在 Maple 宿主（有 dshGo 服务）上不 inject、不探测这几个服务；DSH 宿主照常 inject 等服务就绪。
+  const hostPlatform = () => detectPlatform({ ctx })
+  const isMapleHost = () => { try { return Boolean(hostPlatform().hasDshGo) } catch { return false } }
+  // 平台适配层（lib/platform.mjs）识别 DSH-Go / Maple Code / DSH 桌面与 CLI；
+  // 有 dshGo 桥的宿主不提供 jobs / compaction / agents：对缺失服务的 inject / get 会被宿主记告警，
+  // 所以在这类宿主上不 inject、不探测这几个服务；DSH 桌面/CLI 照常 inject 等服务就绪。
   const MAPLE_ABSENT_SERVICES = new Set(['jobs', 'compaction', 'agents'])
   const injectIfSupported = (names, fn) => {
     try {
@@ -636,7 +641,7 @@ export function apply(ctx, config) {
       v: 2, _loaded: true, createdAt: nowIso(), bootstrapped: false, gateHits: 0,
       turns: 0, lastTurnAt: 0,
       decision: null, amends: 0,
-      tasks: [], nextTask: 1, batchStart: 1, reviewStart: 1,
+      tasks: [], steps: [], nextTask: 1, batchStart: 1, reviewStart: 1,
       memory: [], nextMemory: 1,
       vetoes: [], nextVeto: 1,
       predictions: [], nextPred: 1,
@@ -691,6 +696,7 @@ export function apply(ctx, config) {
         phase: clip(t.phase || '', 20), dependsOn: Array.isArray(t.dependsOn) ? t.dependsOn.slice(0, 8).map(String) : [], acceptance: clip(t.acceptance || '', 120), input: clip(t.input || '', 120), output: clip(t.output || '', 120),
       }
     }).filter(Boolean).slice(-MAX_TASKS)
+    out.steps = normalizeSteps(raw.steps)
     out.nextTask = Math.max(num(raw.nextTask, 1), out.tasks.reduce((n, t) => Math.max(n, parseInt(String(t.id).replace(/^\D+/, ''), 10) || 0), 0) + 1)
     out.batchStart = Math.max(1, Math.min(num(raw.batchStart, 1), out.nextTask))
     out.memory = (Array.isArray(raw.memory) ? raw.memory : []).map((m) => {
@@ -2975,6 +2981,52 @@ export function apply(ctx, config) {
       },
   })
 
+  // ---------------------------------------------------------------- 工具：zongmi_steps（树形步骤）
+  registerTool({
+      name: 'zongmi_steps',
+      description: '总秘·树形步骤：管理 1 / 1.1 / 1.2 层级的执行步骤与状态（todo 待执行 / doing 执行中 / done 已完成 / failed 失败 / verify 待验证）。action=list 列出进度；add 加步骤（title 必填，parent 可选）；start 开始；done 完成（子步骤须全完成）；submit 送验；verify 验收（pass=true 需 evidence）；fail 标失败；retry 重试；remove 删除未完成叶子。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['list', 'add', 'start', 'done', 'submit', 'verify', 'fail', 'retry', 'remove'], description: '默认 list' },
+          title: { type: 'string', description: 'add 用：步骤标题' },
+          parent: { type: 'string', description: 'add 用：父步骤编号（如 "1"；省略为顶层）' },
+          id: { type: 'string', description: 'start/done/submit/verify/fail/retry/remove 用：步骤编号（如 "1.1"）' },
+          note: { type: 'string', description: '可选：备注/失败原因' },
+          evidence: { type: 'string', description: 'verify 用：通过验收的证据（命令输出/文件路径/diff）；pass=true 时必填' },
+          pass: { type: 'boolean', description: 'verify 用：true 通过（默认）| false 打回' },
+        },
+        additionalProperties: false,
+      },
+      output: TOOL_OUTPUT,
+      timeoutMs: 8000,
+      execute: async (args = {}, exec) => {
+        const { sid, s } = await withSession(exec, { register: true })
+        if (!s) throw new Error('当前没有会话 ID，无法操作步骤')
+        const action = String(args?.action || 'list')
+        s.steps = normalizeSteps(s.steps)
+        const id = String(args?.id || '')
+        let steps = s.steps
+        let step = null
+        if (action === 'add') { const r = addStep(steps, { title: args?.title, parent: args?.parent, note: args?.note }); steps = r.steps; step = r.step }
+        else if (action === 'start') { const r = startStep(steps, id); steps = r.steps; step = r.step }
+        else if (action === 'done') { const r = doneStep(steps, id, { note: args?.note, evidence: args?.evidence }); steps = r.steps; step = r.step }
+        else if (action === 'submit') { const r = requestVerify(steps, id); steps = r.steps; step = r.step }
+        else if (action === 'verify') { const r = verifyStep(steps, id, { pass: args?.pass !== false, evidence: args?.evidence, note: args?.note }); steps = r.steps; step = r.step }
+        else if (action === 'fail') { const r = failStep(steps, id, { note: args?.note }); steps = r.steps; step = r.step }
+        else if (action === 'retry') { const r = retryStep(steps, id); steps = r.steps; step = r.step }
+        else if (action === 'remove') { const r = removeStep(steps, id); steps = r.steps; step = r.step }
+        else if (action !== 'list') throw new Error(`未知 action：${action}`)
+        s.steps = steps
+        if (action !== 'list') await saveState(sid)
+        const p = stepProgress(steps)
+        const head = action === 'list'
+          ? '【总秘·步骤】'
+          : `【总秘·步骤 ${action}】${step?.id || ''} ${step?.title || ''}${step ? ' → ' + (step.status || '') : ''}`
+        return head + '\n' + renderSteps(steps) + (p.total > 0 ? '' : '\n用 zongmi_steps(action="add", title="…") 建 1 → 1.1 层级步骤。')
+      },
+  })
+
   // ---------------------------------------------------------------- 工具 15c：zongmi_agents（AgentTeams 派遣）
   registerTool({
       name: 'zongmi_agents',
@@ -3024,10 +3076,11 @@ export function apply(ctx, config) {
           : openTasks(s).map((t) => ({ title: t.title, detail: t.detail, input: t.input, output: t.output, acceptance: t.acceptance }))
         const list = rawTasks.length ? rawTasks : (goal ? [{ title: goal }] : [])
         if (!list.length) throw new Error('没有可派遣的任务：先 zongmi_brief 开工或传 tasks')
-        const decision = shouldDispatch({ goal, taskCount: list.length, complex: args?.complex === true })
+        const assessment = assessTask({ goal, tasks: list, complex: args?.complex === true })
+        const decision = { use: assessment.use, count: assessment.count, reason: assessment.reason }
         const plan = buildAgentPlan({ goal, tasks: list, name: args?.name, description: args?.description, count: decision.count })
         if (decision.use) pushEvent(s, 'agents', `派遣单：${clip(goal, 40)}`)
-        return formatAgentPlan({ plan, decision, goal, tasks: list })
+        return formatAgentPlan({ plan, decision, goal, tasks: list }) + '\n' + formatAssessment(assessment)
       },
   })
 
