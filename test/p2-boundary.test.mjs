@@ -40,6 +40,9 @@ test('边界：无 dshGo 桥时回退本地文件存储并落盘；bash 删除�
   assert.ok(existsSync(fallbackDir), `回退存储目录应存在：${fallbackDir}`)
   const files = readdirSync(fallbackDir)
   assert.ok(files.includes('s_boundary-nobridge__state.json'), `回退状态文件应落盘：${files.join(',')}`)
+  assert.ok(!files.some((f) => f.endsWith('.tmp')), `写入完成后不应残留临时文件：${files.join(',')}`)
+  const parsed = JSON.parse(readFileSync(join(fallbackDir, 's_boundary-nobridge__state.json'), 'utf8'))
+  assert.equal(parsed.bootstrapped, true, '落盘状态应记录已开工')
 })
 
 test('边界：存储目录不可创建（DSH_HOME 是普通文件）时非只读被总秘开工门禁拒绝（fail-closed，不崩溃）', async () => {
@@ -68,7 +71,7 @@ test('边界：只读存储目录（Node 权限模型禁止写 DSH_HOME）下 gu
   assert.ok(m, `probe 应输出 RO_PROBE（exit=${code}）：${out.slice(-300)}`)
   const p = JSON.parse(m[1])
   assert.equal(p.roAllow, true, `只读应放行：${JSON.stringify(p)}`)
-  assert.ok(/总秘开工门禁|状态|加载/.test(p.nonReadReason || ''), `非只读应被拒：${JSON.stringify(p)}`)
+  assert.ok(/总秘开工门禁/.test(p.nonReadReason || ''), `非只读应被开工门禁拒绝：${JSON.stringify(p)}`)
   assert.equal(p.threw, '', `不应抛异常：${JSON.stringify(p)}`)
 })
 

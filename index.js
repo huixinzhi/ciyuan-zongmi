@@ -4,7 +4,7 @@
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
 
 import { randomUUID, createHash } from 'node:crypto'
-import { readdirSync, readFileSync, writeFileSync, mkdirSync, appendFileSync, existsSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync, mkdirSync, appendFileSync, existsSync, renameSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -376,7 +376,17 @@ export function apply(ctx, config) {
       mkdirSync(dir, { recursive: true })
       const safeKey = (k) => String(k).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100)
       const read = (key) => { try { return JSON.parse(readFileSync(join(dir, safeKey(key) + '.json'), 'utf8')) } catch { return undefined } }
-      const write = (key, val) => { try { writeFileSync(join(dir, safeKey(key) + '.json'), JSON.stringify(val)) } catch {} }
+      // 原子写（tmp + rename）：中途 SIGKILL 不会留下半截 JSON；失败时清理临时文件
+      const write = (key, val) => {
+        const file = join(dir, safeKey(key) + '.json')
+        const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`
+        try {
+          writeFileSync(tmp, JSON.stringify(val), 'utf8')
+          renameSync(tmp, file)
+        } catch {
+          try { unlinkSync(tmp) } catch {}
+        }
+      }
       fsStore = {
         kind: 'file', dir,
         get: async (key) => read(key),
