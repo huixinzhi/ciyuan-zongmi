@@ -19,12 +19,12 @@
 2. 有没有越界、影响面？
    - 代码改动面：lib/apply.mjs、lib/steps.mjs、测试与文档；工具注册契约（23 工具 / 2 命令 / 1 guard / 4 事件 / 2 section）不变，快照 harness 通过。
    - 未改审批、红线、veto、authority 策略。
-   - 修复语义：可写环境下 `_persistFailed=false`，行为同旧；存储写失败时只读放行、GATED 类工具被开工门禁拒。复核 B3 指出：非 GATED 的非只读工具未被该标记拦截，且 `gateHits>=2` 的自动开工分支不看该标记——缺口如实保留待整改。
+   - 修复语义：可写环境下 `_persistFailed=false`，行为同旧；存储写失败时只读放行、全部非只读工具被「状态不可写」门禁拒（含非 GATED 工具，且不再走 `gateHits>=2` 自动开工放行）；brief 的 `saveState` 改 `await`，状态失败标记在 brief 返回时已生效。复核 B3 指出的缺口已于 2027-01-02 补齐。
    - `_persistFailed` 字段随 saveState 快照落盘（状态文件多一个布尔字段，测试断言未依赖其缺失）。
 
 3. 怎么证明没改坏？
    - 全量：`node --test test/*.test.mjs` → tests 369 / pass 366 / skipped 3 / fail 0，exit=0（/tmp/zmi-fulltest.log）。
-   - 边界：`node --test test/p2-boundary.test.mjs` → 5/5 pass（含只读存储目录、SIGKILL、空 / 超长输入）。
+   - 边界：`node --test test/p2-boundary.test.mjs` → 6/6 pass（含只读存储目录、SIGKILL、空 / 超长输入、只读 store 下非 GATED 与连续第二次调用被拒）。
    - `node scripts/verify-static.mjs` → STATIC: 14 pass / 0 fail。
    - `node scripts/lint.mjs` → LINT: 143 files syntax-checked, 57 core files rule-checked, 0 fail。
    - `node scripts/cold-start.mjs` → PASS | tools=23 | commands=总秘自检,zongmi | guards=1 | mode=standard。

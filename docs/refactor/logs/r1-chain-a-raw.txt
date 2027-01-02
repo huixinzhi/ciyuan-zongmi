@@ -111,3 +111,18 @@ typecheck_exit=0
 ℹ skipped 0
 ℹ todo 0
 ℹ duration_ms 696.085573
+
+== 复核 B3 整改补跑（2027-01-02）==
+== typecheck ==
+TYPECHECK: N/A — 本仓库无 TypeScript/Flow 类型系统；以 lint（node --check）与 cold-start 导出契约替代
+typecheck_exit=0
+== static ==
+PASS | 无明显占位内容（TODO/FIXME/未实现）
+STATIC: 14 pass / 0 fail
+static_exit=0
+== lint ==
+LINT: 143 files syntax-checked, 57 core files rule-checked, 0 fail
+lint_exit=0
+== cold-start ==
+cold-start PASS | name=ciyuan-zongmi | tools=23 | commands=总秘自检,zongmi | guards=1 | mode=standard
+cold_exit=0

@@ -21,7 +21,6 @@ try {
   const r = await h.callTool('zongmi_brief', { goal: '只读 store 探针' }, sid)
   briefOut = typeof r === 'string' ? r.slice(0, 120) : JSON.stringify(r ?? '').slice(0, 120)
 } catch (e) { briefThrew = String(e && e.message ? e.message : e) }
-await new Promise((r) => setTimeout(r, 60))
 
 let roReason = ''
 try {
@@ -30,10 +29,16 @@ try {
 } catch (e) { roReason = 'THREW:' + String(e && e.message ? e.message : e) }
 
 let nonReadReason = ''
+let secondNonReadReason = ''
+let nonGatedReason = ''
 let threw = ''
 try {
   const res = h.guard({ name: 'web_search', arguments: { query: 'x' }, agent: { session: { id: sid } } })
   nonReadReason = res && res.reason ? res.reason : ''
+  const second = h.guard({ name: 'web_search', arguments: { query: 'x' }, agent: { session: { id: sid } } })
+  secondNonReadReason = second && second.reason ? second.reason : ''
+  const nonGated = h.guard({ name: 'todo_write', arguments: { todos: [] }, agent: { session: { id: sid } } })
+  nonGatedReason = nonGated && nonGated.reason ? nonGated.reason : ''
 } catch (e) { threw = String(e && e.message ? e.message : e) }
 
-console.log('RO_STORE_PROBE=' + JSON.stringify({ roAllow: !roReason, roReason, nonReadReason, threw, briefThrew, briefOut }))
+console.log('RO_STORE_PROBE=' + JSON.stringify({ roAllow: !roReason, roReason, nonReadReason, secondNonReadReason, nonGatedReason, threw, briefThrew, briefOut }))
