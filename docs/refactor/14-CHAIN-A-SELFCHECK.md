@@ -23,7 +23,7 @@
    - `_persistFailed` 字段随 saveState 快照落盘（状态文件多一个布尔字段，测试断言未依赖其缺失）。
 
 3. 怎么证明没改坏？
-   - 全量：`node --test test/*.test.mjs` → tests 370 / pass 367 / skipped 3 / fail 0，exit=0（/tmp/zmi-fulltest3.log）。
+   - 全量：`node --test test/*.test.mjs` → tests 371 / pass 368 / skipped 3 / fail 0，exit=0（72f7048 后；此前 370/367/3/0 见 /tmp/zmi-fulltest3.log）。
    - 边界：`node --test test/p2-boundary.test.mjs` → 6/6 pass（含只读存储目录、SIGKILL、空 / 超长输入、只读 store 下非 GATED、device 类与连续第二次调用被拒）。
    - `node scripts/verify-static.mjs` → STATIC: 14 pass / 0 fail。
    - `node scripts/lint.mjs` → LINT: 143 files syntax-checked, 57 core files rule-checked, 0 fail。
@@ -33,8 +33,9 @@
 ## diff 摘要
 
 - `git diff --stat 7aa178b..HEAD` 尾部（fda79f2 时点）：146 files changed, 16361 insertions(+), 4374 deletions(-)。
-- 提交清单（7aa178b..989fbdf，时点存证）见 logs/r1-chain-a-raw.txt；完整提交清单（7aa178b..fda79f2）见 logs/commit-list-7aa178b-fda79f2.txt；代码树自 763b548 起未变（git diff --stat 763b548..HEAD -- lib test scripts 为空）。
-- 上述改动已随提交 ffdfaaf、bc1e394、17efd98、7b77a41、0b4a32b、cdca76c、763b548、d38933c、7c3ba5d、4325a87、a05cb4f、fda79f2 入库（工作区干净）；清单截至 fda79f2，此后为文档/日志提交，代码树自 763b548 起未变。
+- `git diff --stat 7aa178b..72f7048` 尾部（72f7048 时点，含证据提示修复）：150 files changed, 16898 insertions(+), 4374 deletions(-)。
+- 提交清单（7aa178b..989fbdf，时点存证）见 logs/r1-chain-a-raw.txt；完整提交清单（7aa178b..fda79f2）见 logs/commit-list-7aa178b-fda79f2.txt；763b548..80b7bf8 代码树未变（git diff --stat 763b548..80b7bf8 -- lib test scripts 为空）；72f7048 为证据提示按会话族过滤的修复（lib/apply.mjs、test/progress-evidence.test.mjs）。
+- 上述改动已随提交 ffdfaaf、bc1e394、17efd98、7b77a41、0b4a32b、cdca76c、763b548、d38933c、7c3ba5d、4325a87、a05cb4f、fda79f2、80b7bf8、72f7048 入库（工作区干净）；之后为文档/日志提交；代码树在 763b548..80b7bf8 未变，72f7048 改 lib/apply.mjs 与 test/progress-evidence.test.mjs。
 
 ## 结论
 
