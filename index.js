@@ -55,6 +55,8 @@ import { createPackagesProbe } from './lib/plugins-probe.mjs'
 import { makeSkillTool } from './lib/tools/skill.mjs'
 import { makeOrchestrateTool } from './lib/tools/orchestrate.mjs'
 import { makeUnderstandTool } from './lib/tools/understand.mjs'
+import { makePremortemTool } from './lib/tools/premortem.mjs'
+import { makeForeseeTool } from './lib/tools/foresee.mjs'
 export { Config } from './lib/config.mjs'
 
 export const name = 'ciyuan-zongmi'
@@ -2580,39 +2582,7 @@ export function apply(ctx, config) {
   })
 
   // ---------------------------------------------------------------- 工具 12：zongmi_premortem
-  registerTool({
-      name: 'zongmi_premortem',
-      description: '总秘·事前验尸：动手前先假设「这事最后黄了」，倒推最可能的失败原因、早期信号与对策；adopt=true 把前几条落成预测（到点验证）。plan 不传用当前方案。',
-      parameters: {
-        type: 'object',
-        properties: {
-          plan: { type: 'string', description: '要做的事（不传用当前方案/目标）' },
-          adopt: { type: 'boolean', description: '是否把失败原因落成预测（默认 false）' },
-          count: { type: 'number', description: '条数（默认 5，最多 8）' },
-        },
-        additionalProperties: false,
-      },
-      output: TOOL_OUTPUT,
-      timeoutMs: 15000,
-      execute: async (args = {}, exec) => {
-        const { sid, s } = await withSession(exec)
-        const plan = clip(args?.plan, 300) || [s?.decision?.goal, s?.decision?.text, s?.lastUserText].filter(Boolean).join(' ')
-        const n = Number.isFinite(Number(args?.count)) ? Math.min(8, Math.max(2, Math.floor(Number(args.count)))) : 5
-        const list = premortem(plan, n)
-        const out = ['【总秘·事前验尸】假设这事最后黄了——' + clip(plan || '（通用）', 60)]
-        list.forEach((x, i) => out.push(`${i + 1}. 最可能：${x.failure}\n   早期信号：${x.signal}\n   对策：${x.fix}`))
-        if (args?.adopt && s) {
-          const made = []
-          for (const x of list.slice(0, 3)) {
-            const p = addPrediction(s, { text: x.failure, trigger: x.signal, countermeasure: x.fix, type: 'risk', from: 'premortem' })
-            if (p) made.push(p)
-          }
-          if (made.length) { saveState(sid); out.push('已落成预测：' + made.map((p) => p.id).join('、') + '（到点用 zongmi_predict hit/miss 验证）') }
-        }
-        try { const xt = xiaoShuText(readShu()); if (xt) out.push(xt) } catch {}
-        return out.join('\n')
-      },
-  })
+  registerTool(makePremortemTool({ withSession, saveState, addPrediction, readShu, output: TOOL_OUTPUT }))
 
   // ---------------------------------------------------------------- 工具 13：zongmi_tradeoff（M4-3 抽到 lib/tools/tradeoff.mjs）
   registerTool(makeTradeoffTool({ output: TOOL_OUTPUT }))
@@ -2866,40 +2836,7 @@ export function apply(ctx, config) {
   })
 
   // ---------------------------------------------------------------- 工具 18：zongmi_foresee（用户下一步推演）
-  registerTool({
-      name: 'zongmi_foresee',
-      description: '总秘·用户下一步推演：根据用户原话、当前方案与会话上下文，推演用户接下来最可能做的行为/操作、原因、苗头信号和可以提前做的准备。只是推测不是事实；adopt=true 可把前几条落成预测。text 缺省用用户最近原话。',
-      parameters: {
-        type: 'object',
-        properties: {
-          text: { type: 'string', description: '用户原话/要推演的文本（可省：缺省用用户最近原话+当前方案）' },
-          count: { type: 'number', description: '条数（默认 3，2-5）' },
-          adopt: { type: 'boolean', description: '把前几条落成预测（默认 false）' },
-        },
-        additionalProperties: false,
-      },
-      output: TOOL_OUTPUT,
-      timeoutMs: 15000,
-      execute: async (args = {}, exec) => {
-        const { sid, s } = await withSession(exec)
-        const raw = clip(args?.text, 300) || foreseeTopic(s) || [s?.decision?.goal, s?.decision?.text].filter(Boolean).join(' ')
-        const n = Number.isFinite(Number(args?.count)) ? Math.min(5, Math.max(2, Math.floor(Number(args.count)))) : 3
-        const list = foreseeNext(raw, n, foreseeState(s))
-        const out = ['【总秘·用户下一步推演】依据：' + clip(raw || '（通用）', 70)]
-        list.forEach((x, i) => out.push(`${i + 1}. 可能会${x.action}\n   为什么：${x.why}｜苗头：${x.cue}｜提前准备：${x.prep}`))
-        if (args?.adopt && s) {
-          const made = []
-          for (const x of list.slice(0, 3)) {
-            const p = addPrediction(s, { text: `用户可能会${x.action}`, trigger: x.cue, countermeasure: x.prep, type: 'chance', from: 'foresee' })
-            if (p) made.push(p)
-          }
-          if (made.length) { saveState(sid); out.push('已落成预测：' + made.map((p) => p.id).join('、') + '（到点用 zongmi_predict hit/miss 验证）') }
-        }
-        try { const xt = xiaoShuText(readShu()); if (xt) out.push(xt) } catch {}
-        out.push('说明：以上是根据现有信息做的推测，不是事实；挑最像的 1-2 条提前准备即可。')
-        return out.join('\n')
-      },
-  })
+  registerTool(makeForeseeTool({ withSession, saveState, addPrediction, readShu, foreseeTopic, foreseeState, output: TOOL_OUTPUT }))
 
   // ---------------------------------------------------------------- 工具 19：zongmi_context（上下文压缩 / 检索）
   registerTool({
