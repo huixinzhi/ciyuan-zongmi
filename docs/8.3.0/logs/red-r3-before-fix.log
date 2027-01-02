@@ -1,0 +1,51 @@
+✔ P2 分级授权：三种模式，非法值与未传回退 tiered (1.919844ms)
+✔ P2 分级授权：按类别分 read / operate / exec / high (0.25625ms)
+✔ P2 分级授权：tiered 按等级追加判权，full / 未传保持旧行为 (0.253282ms)
+✔ P2 分级授权端到端：tiered 撤操作权后 web_search 被拒，full 仍放行 (99.645052ms)
+✔ P2 分级授权：evaluateTool 拒绝时带稳定 code（供审计） (1.313437ms)
+✖ 边界：无 dshGo 桥时回退本地文件存储，bash 删除命令经真实 guard 要求一次性授权 (60.744219ms)
+✔ 边界：存储目录不可创建时非只读被拒并给出原因（fail-closed，不崩溃） (43.092604ms)
+✔ 边界：空输入与超长（10 万字符）输入扫描不抛且放行；危险命令藏在超长文本中仍被拦截 (18.018438ms)
+✔ P2 一次性授权：识别删除 / 发布 / 生产操作 (1.465938ms)
+✔ P2 一次性授权：目标抽取优先级 (0.932031ms)
+✔ P2 一次性授权：目标不匹配拒绝、匹配一次消耗、通配/空目标不再放行 (0.599792ms)
+✔ P2 一次性授权：bash 文本里的删除命令也识别为 delete（防绕过） (0.116562ms)
+✖ P2 端到端：bash {command:"rmdir /tmp/x"} 经 guard 触发一次性授权，授权后放行一次再消耗 (56.213907ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 11
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 417.861146
+
+✖ failing tests:
+
+test at test/p2-boundary.test.mjs:28:1
+✖ 边界：无 dshGo 桥时回退本地文件存储，bash 删除命令经真实 guard 要求一次性授权 (60.744219ms)
+  AssertionError [ERR_ASSERTION]: bash 删除命令应要求一次性授权：undefined
+      at TestContext.<anonymous> (file:///root/workspace/ciyuan-main-770.5ZZFmI/test/p2-boundary.test.mjs:32:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at test/p2-once-auth.test.mjs:52:1
+✖ P2 端到端：bash {command:"rmdir /tmp/x"} 经 guard 触发一次性授权，授权后放行一次再消耗 (56.213907ms)
+  AssertionError [ERR_ASSERTION]: 应要求一次性授权：undefined
+      at TestContext.<anonymous> (file:///root/workspace/ciyuan-main-770.5ZZFmI/test/p2-once-auth.test.mjs:67:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

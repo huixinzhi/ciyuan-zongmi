@@ -292,6 +292,15 @@ const sidOf = (exec) => {
   } catch { return '' }
 }
 const argText = (args) => { try { const s = JSON.stringify(args ?? {}); return typeof s === 'string' ? s : null } catch { return null } }
+// once-auth / 删除识别要用真实命令文本，而不是 JSON 序列化后的字符串（后者引号会破坏命令位置锚点）
+const argCommandText = (args, fallback = '') => {
+  if (args && typeof args === 'object' && !Array.isArray(args)) {
+    for (const k of ['command', 'cmd', 'input', 'text']) {
+      if (typeof args[k] === 'string' && args[k].trim()) return args[k]
+    }
+  }
+  return fallback
+}
 
 function auditSecurity(entry) {
   try {
@@ -999,9 +1008,10 @@ export function apply(ctx, config) {
             try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: policyResult.code }) } catch {}
             return { reason: policyResult.reason }
           }
-          const onceKind = onceAuthNeed({ name: exec.name, categories: getPolicy(exec.name)?.categories || [], text: txt || '' })
+          const onceText = argCommandText(exec.arguments, txt || '')
+          const onceKind = onceAuthNeed({ name: exec.name, categories: getPolicy(exec.name)?.categories || [], text: onceText })
           if (onceKind) {
-            const onceTarget = onceAuthTarget({ name: exec.name, args: exec.arguments, text: txt || '' })
+            const onceTarget = onceAuthTarget({ name: exec.name, args: exec.arguments, text: onceText })
             const onceCheck = checkOnceAuth(Array.isArray(s.onceGrants) ? s.onceGrants : [], { kind: onceKind, target: onceTarget })
             if (!onceCheck.ok) {
               probe.guardDenied++
