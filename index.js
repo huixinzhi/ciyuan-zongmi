@@ -33,7 +33,7 @@ import { canTaskTransition, taskTemplateFor, unmetDependencies } from './lib/tas
 import { buildStageSummary, reflectReport, decisionRecord } from './lib/reflect.mjs'
 import { guardErrorFallback } from './lib/security.mjs'
 import { evaluateTool, getPolicy } from './lib/tool-policy.mjs'
-import { verifyTaskEvidence, summarizeEvidence, collectEvidence, gateTaskAcceptance, createEvidenceStore, sha256 } from './lib/evidence.mjs'
+import { verifyTaskEvidence, summarizeEvidence, collectEvidence, gateTaskAcceptance, createEvidenceStore, sha256, evidenceSigningKey } from './lib/evidence.mjs'
 import { createEventLog } from './lib/event-log.mjs'
 import { readyTasks, validateDag, canStartTask, cancelTask } from './lib/task-graph.mjs'
 import { computeMetrics, formatMetrics } from './lib/metrics.mjs'
@@ -315,18 +315,9 @@ function logEvent(entry) { try { return eventLogFor(zongmiHomeDir()).append(entr
 function readEvents(limit = 300) { try { return eventLogFor(zongmiHomeDir()).read({ limit }) } catch { return [] } }
 let evidenceStoreSingleton = null
 let evidenceStoreDir = ''
-function evidenceSecretFor(dir) {
-  try {
-    // 与 lib/evidence.mjs 的 evidenceSigningKey 同一规则：env 优先，其次 evidence.key（与兼容段共用）
-    const env = process.env.ZONGMI_EVIDENCE_SECRET
-    if (typeof env === 'string' && env.trim()) return env.trim()
-    const p = join(dir, 'evidence.key')
-    if (existsSync(p)) { const k = readFileSync(p, 'utf8').trim(); if (k) return k }
-    mkdirSync(dir, { recursive: true })
-    const k = randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, '')
-    writeFileSync(p, k, { mode: 0o600 })
-    return k
-  } catch { return '' }
+function evidenceSecretFor(_dir) {
+  // 统一走 lib/evidence.mjs 的 evidenceSigningKey：env 优先、文件 wx 原子创建、并发重读
+  try { return evidenceSigningKey({ create: true }) || '' } catch { return '' }
 }
 function evidenceStoreFor() {
   try {
@@ -511,6 +502,25 @@ export function apply(ctx, config) {
         if (sessionParents.size > 600) { const first = sessionParents.keys().next().value; sessionParents.delete(first) }
       }
     } catch {}
+  }
+  // 子会话判定（header.parentSession 或嵌套 parent execution）与统一的主会话登记：子代理不得登记为主会话
+  function isChildSink(sink) {
+    try {
+      const sess = sink?.session || sink
+      if (sess?.header && typeof sess.header.parentSession === 'string' && sess.header.parentSession) return true
+      if (sink?.agent?.session?.header?.parentSession) return true
+      if (sink?.scope?.session?.header?.parentSession) return true
+      if (sink?.context?.session?.header?.parentSession) return true
+      const p = sink?.parent?.agent?.session?.id
+      if (typeof p === 'string' && p) return true
+    } catch {}
+    return false
+  }
+  function registerMainSid(sid, sink) {
+    if (!sid) return false
+    if (sink && isChildSink(sink)) return false
+    mainSessions.add(sid)
+    return true
   }
   // 执行上下文 → 主会话映射（guard 与 tools/result 共用）：自身、祖先、父代理三层找 mainSessions
   const ownerOfExec = (ex) => {
@@ -1087,12 +1097,12 @@ export function apply(ctx, config) {
             if (store) store.record(collectEvidence({ exec, result, startedAt: toolStarts.get(exec) ?? null }))
           }
         } catch {}
-        const directSid = sidOf(exec)
         const sid = stateSidOfExec(exec)
         const s = sid ? cache.get(sid) : null
         if (!s) return
         // 子代理（映射到祖先主会话）只归并 workSeq；其余统计/摘要/liveTurn 只记主会话自身调用，避免子代理输出污染主会话
-        const direct = directSid === sid
+        let direct = false
+        try { direct = !isChildSink(exec) && exec?.agent?.session?.id === sid } catch {}
         try {
           const pol = getPolicy(exec?.name)
           const cats = pol?.categories || []
@@ -1209,7 +1219,7 @@ export function apply(ctx, config) {
           return { ...decision, messages: [...decision.messages, ...msgs] }
         }
         recordParent(payload?.agent?.session)
-        mainSessions.add(sid)
+        registerMainSid(sid, payload?.agent)
         probe.preStepCalls++
         await ready
         const s = await loadSession(sid)
@@ -1333,7 +1343,7 @@ export function apply(ctx, config) {
           const text = typeof input?.text === 'string' ? input.text : ''
           const sid = input?.scope?.sessionId || input?.sessionId || ''
           if (!sid || !text.trim()) return undefined
-          mainSessions.add(sid)
+          registerMainSid(sid, input)
           const s = await loadSession(sid)
           s.pendingUserText = clip(text, LIMITS.userText)
           // 发送前只缓存候选文本，不重开计时或登记尚未发送的草稿。
@@ -1474,7 +1484,7 @@ export function apply(ctx, config) {
         if (data.source?.kind && data.source.kind !== 'user') return
         const text = textOfContent(data.content)
         if (!text.trim()) return
-        mainSessions.add(sid)
+        registerMainSid(sid, session)
         await ready
         const s = await loadSession(sid)
         if (!s.liveTurn) s.liveTurn = { startedAt: Date.now(), step: 0, tools: 0, lastTool: '', lastDone: '', phase: 'queued', history: ['收到新请求'] }
@@ -1540,7 +1550,7 @@ export function apply(ctx, config) {
           const cfg = liveConfig()
           const parts = [ROLE_PROMPT]
           if (typeof sid === 'string' && sid) {
-            mainSessions.add(sid)
+            registerMainSid(sid, context)
             const s = cache.get(sid)
             if (s && s._loaded) parts.push(buildDigest(s, cfg))
             else loadSession(sid).catch(() => {})
@@ -1569,10 +1579,7 @@ export function apply(ctx, config) {
     const sid = sidOf(exec)
     if (!sid) return { sid: '', s: null }
     recordParent(exec?.agent?.session)
-    // 子会话（带 parentSession 的 agent）不作为主会话登记；只有真正的主会话才加入 mainSessions
-    const hdr = exec?.agent?.session?.header
-    const isChild = !!(hdr && typeof hdr.parentSession === 'string' && hdr.parentSession)
-    if (!isChild) mainSessions.add(sid)
+    registerMainSid(sid, exec)
     const s = await loadSession(sid)
     if (opts.register && s && !s.bootstrapped) s.bootstrapped = true
     return { sid, s }
@@ -3297,7 +3304,7 @@ export function apply(ctx, config) {
             return { kind: 'error', text: '总秘不可关闭：没有关闭命令（/zongmi off 无效），也不会被模型在本会话关掉。唯一停用方式：在 Maple Code「设置→插件」里禁用或卸载 ciyuan-zongmi 插件本体。' }
           }
           if (!sid) return { kind: 'error', text: '当前没有会话，无法执行总秘命令。' }
-          mainSessions.add(sid)
+          registerMainSid(sid, inv?.agent ? inv : extra)
           await ready
           await ensureProfile()
           const s = await loadSession(sid)

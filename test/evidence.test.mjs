@@ -393,3 +393,31 @@ test('HMAC 防降级：去 sigAlg 重算旧式自签不得通过验收；校验�
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('index.js 证据存储按 env 密钥签名（与兼容段同一规则）', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ciyuan-index-evidence-'))
+  const oldHome = process.env.DSH_HOME
+  const oldSecret = process.env.ZONGMI_EVIDENCE_SECRET
+  try {
+    process.env.DSH_HOME = dir
+    process.env.ZONGMI_EVIDENCE_SECRET = 'index-env-secret-123'
+    const { apply } = await import('../index.js')
+    const { makeHost, makeStorage } = await import('../scripts/mock-host.mjs')
+    const h = makeHost(makeStorage(join(dir, 'store.json')))
+    apply(h.ctx, {})
+    const onResult = (h.handlers.get('tools/result') || [])[0]
+    assert.ok(onResult, 'tools/result 未注册')
+    onResult({ name: 'bash', arguments: { command: 'echo hi' }, agent: { session: { id: 'env-main' } } }, { content: [{ type: 'text', text: 'ok' }], isError: false })
+    const file = join(dir, 'ciyuan-zongmi', 'evidence', 'evidence.jsonl')
+    assert.equal(existsSync(file), true)
+    const recs = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    assert.ok(recs.length >= 1)
+    assert.equal(verifyRecord(recs[recs.length - 1], 'index-env-secret-123').ok, true)
+    assert.equal(verifyRecord(recs[recs.length - 1], 'another-secret').ok, false)
+  } finally {
+    process.env.DSH_HOME = oldHome
+    if (oldSecret === undefined) delete process.env.ZONGMI_EVIDENCE_SECRET
+    else process.env.ZONGMI_EVIDENCE_SECRET = oldSecret
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

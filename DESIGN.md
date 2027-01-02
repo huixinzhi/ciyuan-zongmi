@@ -134,4 +134,4 @@
 - lean-output（学自 dsh-ops）：工具输出有界摘要（首尾截断、错误行 ≤5）、同工具同参数同结果重复检测；tools/result 记录摘要，pre-step 按需提示。
 - bench/：154 条样本（security/tool-policy/evidence/review-independence/dag/injection/efficiency/lean-output），`node bench/run.mjs`。
 
-已修复：`test/progress.test.mjs` 的「发送前草稿…」「三字指令…」两用例曾因面板进度条读到旧批次而 test.skip；根因是多个测试 host 共用 DSH_HOME 与同 sid，`loadSession` 在宿主无状态时回退读检查点造成跨用例污染；现每个 host 使用独立 DSH_HOME，两用例已迁到 `test/progress-batch.test.mjs` 并通过。测试基线 233 项 / 230 通过 / 3 跳过（3 真实 API）。
+已修复：`test/progress.test.mjs` 的「发送前草稿…」「三字指令…」两用例曾因面板进度条读到旧批次而 test.skip；根因是多个测试 host 共用 DSH_HOME 与同 sid，`loadSession` 在宿主无状态时回退读检查点造成跨用例污染；现每个 host 使用独立 DSH_HOME，两用例已迁到 `test/progress-batch.test.mjs` 并通过。测试基线 238 项 / 235 通过 / 3 跳过（3 真实 API）。

@@ -31,6 +31,8 @@ function host(t, storage = new Map(), services = {}) {
     try { process.env.DSH_HOME = BASELINE_DSH_HOME } catch {}
     try { rmSync(hostHome, { recursive: true, force: true }) } catch {}
   })
+  // 共存期也隔离：每个 host 的方法调用前先切回自己的 DSH_HOME
+  const bindHome = (fn) => (...args) => { process.env.DSH_HOME = hostHome; return fn(...args) }
   const session = { id: 'isolated-test' }, agent = { session, id: session.id }
   const scope = { sessionId: session.id }, tools = new Map(), events = new Map()
   const go = {
@@ -59,23 +61,23 @@ function host(t, storage = new Map(), services = {}) {
   t.after(go.stripFeed(scope, x => { strip = x.text }))
   const event = (type, data) => events.get('session/event')(session, { type, seq: ++seq, data })
   return {
-    call: (name, args = {}) => tools.get(name).execute(args, { agent }),
-    button: () => go.actions.compactContext(scope),
+    call: bindHome((name, args = {}) => tools.get(name).execute(args, { agent })),
+    button: bindHome(() => go.actions.compactContext(scope)),
     actions: go.actions, session, event, agent,
-    command: rawInput => commands.get('zongmi').handler({ agent, rawInput }),
+    command: bindHome(rawInput => commands.get('zongmi').handler({ agent, rawInput })),
     async card() {
       await tick(300)
       return JSON.stringify(panel.find(b => b.children?.some(c => c.text === '上下文管理')))
     },
-    before: text => go.send({ scope, text }),
-    end: turn => event('turn/end', { turn, reason: 'completed' }),
-    async step(step, text, id, source = 'user') {
+    before: bindHome(text => go.send({ scope, text })),
+    end: bindHome(turn => event('turn/end', { turn, reason: 'completed' })),
+    step: bindHome(async (step, text, id, source = 'user') => {
       const messages = text ? [{ id, role: 'user', source: { kind: source }, content: [{ type: 'text', text }] }] : []
       const decision = await events.get('agent/pre-step')({ agent, step, messages }, async () => ({ kind: 'enter', messages }))
       for (const msg of decision.messages) await event('user/message', msg)
       return decision
-    },
-    result: (name, isError) => events.get('tools/result')({ agent, name }, { isError, content: [] }),
+    }),
+    result: bindHome((name, isError) => events.get('tools/result')({ agent, name }, { isError, content: [] })),
     async check(done, total, step, titles) {
       await this.call('zongmi_status') // 先落盘并触发面板刷新，避免 200ms 合并窗口的时序抖动
       await tick(300) // 宿主的 200ms 合并推送窗口；始终复用原订阅。

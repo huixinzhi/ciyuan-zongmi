@@ -85,3 +85,36 @@ test('未登记主会话：找不到主会话时非只读调用失败关闭，�
   const readOnly = h.guard(exec('unknown-1', 'glob', { pattern: '*' }))
   assert.ok(!readOnly || !readOnly.reason, '只读工具应放行')
 })
+
+test('子会话经过 pre-step 与 systemPrompt 不会登记为主会话：非只读仍被拒', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zongmi-guard-sub-'))
+  process.env.DSH_HOME = dir
+  const h = makeHost(makeStorage(join(dir, 'store.json')))
+  apply(h.ctx, {})
+  const subSession = { id: 'sub-x', header: { parentSession: 'main-x' } }
+  const subAgent = { session: subSession, id: 'sub-x' }
+  for (const fn of h.handlers.get('agent/pre-step') || []) {
+    await fn({ agent: subAgent, step: 1, messages: [] }, async () => ({ kind: 'enter', messages: [] }))
+  }
+  for (const sec of h.sections) { try { sec.text({ session: subSession, agent: subAgent }) } catch {} }
+  const denied = h.guard({ name: 'bash', arguments: { command: 'echo hi' }, agent: subAgent })
+  assert.ok(denied && denied.reason, '子会话非只读应走失败关闭')
+  assert.match(denied.reason, /孤儿|找不到主会话/)
+})
+
+test('子代理 exec 即使带主会话 sessionId，也只归并 workSeq、不写主会话摘要', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zongmi-guard-sub2-'))
+  process.env.DSH_HOME = dir
+  const storage = makeStorage(join(dir, 'store.json'))
+  const h = makeHost(storage)
+  apply(h.ctx, {})
+  await h.callTool('zongmi_brief', { goal: '主会话' }, 'main-x')
+  const onResult = (h.handlers.get('tools/result') || [])[0]
+  assert.ok(onResult, 'tools/result 未注册')
+  onResult({ name: 'bash', arguments: { command: 'echo sub' }, sessionId: 'main-x', agent: { session: { id: 'sub-y', header: { parentSession: 'main-x' } } } }, { content: [{ type: 'text', text: 'SUBAGENT-ONLY' }], isError: false })
+  await h.callTool('zongmi_status', {}, 'main-x')
+  const st = storage.raw()['s_main-x__state']
+  assert.ok(st, '主会话状态应已落盘')
+  assert.notEqual(st.lastDigest?.tool, 'bash', '子代理输出不应写主会话摘要')
+  assert.equal(st.workSeq, 1, '子代理的非只读结果应归并主会话 workSeq')
+})
