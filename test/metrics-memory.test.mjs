@@ -212,10 +212,12 @@ test('normalizeMemories 容错：补字段 / 非法 kind 归 task / 重复 id �
   assert.deepEqual(list[0], {
     id: 'M1', text: '第一条', kind: 'task', tags: [], source: 'agent',
     at: iso(T), expiresAt: null, projectId: null, supersededBy: null,
+    provenance: 'agent', confidence: 0.5, status: 'active',
   })
   assert.deepEqual(list[1], {
     id: 'M9', text: '第二条', kind: 'decision', tags: ['a', 'b', '3'], source: 'user',
     at: '2025-12-31T00:00:00.000Z', expiresAt: '2026-12-31T00:00:00.000Z', projectId: 'p1', supersededBy: null,
+    provenance: 'user', confidence: 0.5, status: 'active',
   })
   assert.equal(list[2].id, 'M2') // 重复的 M9 被重新分配
   assert.equal(list[2].kind, 'preference')
@@ -224,13 +226,13 @@ test('normalizeMemories 容错：补字段 / 非法 kind 归 task / 重复 id �
 
 test('addMemory：id 递增、字段默认值、ttlDays 计算 expiresAt、纯函数不改原数组', () => {
   const base = []
-  const r1 = addMemory(base, { text: '  记住这件事  ', tags: ['a', 'a', ' b '], now: T })
+  const r1 = addMemory(base, { source: 'user', text: '  记住这件事  ', tags: ['a', 'a', ' b '], now: T })
   assert.equal(base.length, 0)
   assert.equal(r1.item.id, 'M1')
   assert.equal(r1.item.text, '记住这件事')
   assert.equal(r1.item.kind, 'task')
   assert.deepEqual(r1.item.tags, ['a', 'b'])
-  assert.equal(r1.item.source, 'agent')
+  assert.equal(r1.item.source, 'user')
   assert.equal(r1.item.projectId, null)
   assert.equal(r1.item.expiresAt, null)
   assert.equal(r1.item.supersededBy, null)
@@ -247,19 +249,19 @@ test('addMemory：id 递增、字段默认值、ttlDays 计算 expiresAt、纯�
   assert.equal(r2.list.length, 2)
 
   // ttlDays 非法 / 非正数视为无期限
-  const r3 = addMemory(r2.list, { text: '无期限', ttlDays: 0, now: T })
+  const r3 = addMemory(r2.list, { source: 'user', text: '无期限', ttlDays: 0, now: T })
   assert.equal(r3.item.expiresAt, null)
   assert.equal(r3.item.id, 'M3')
 })
 
 test('addMemory：text 必填与 kind 校验', () => {
-  assert.throws(() => addMemory([], { text: '  ' }), /不能为空/)
-  assert.throws(() => addMemory([], {}), /不能为空/)
-  assert.throws(() => addMemory([], { text: 'x', kind: 'note' }), /kind 无效/)
+  assert.throws(() => addMemory([], { source: 'user', text: '  ' }), /不能为空/)
+  assert.throws(() => addMemory([], { source: 'user',}), /不能为空/)
+  assert.throws(() => addMemory([], { source: 'user', text: 'x', kind: 'note' }), /kind 无效/)
   assert.deepEqual(MEMORY_KINDS, ['preference', 'project', 'task', 'decision'])
   let list = []
   for (const kind of MEMORY_KINDS) {
-    const r = addMemory(list, { text: kind + ' 记忆', kind, now: T })
+    const r = addMemory(list, { source: 'user', text: kind + ' 记忆', kind, now: T })
     assert.equal(r.item.kind, kind)
     list = r.list
   }
@@ -268,9 +270,9 @@ test('addMemory：text 必填与 kind 校验', () => {
 
 test('expireMemories：移除已过期条目并计数（<= now 即过期，不改原数组）', () => {
   let list = []
-  list = addMemory(list, { text: '一天后过期', ttlDays: 1, now: T }).list
-  list = addMemory(list, { text: '十天后过期', ttlDays: 10, now: T }).list
-  list = addMemory(list, { text: '永不过期', now: T }).list
+  list = addMemory(list, { source: 'user', text: '一天后过期', ttlDays: 1, now: T }).list
+  list = addMemory(list, { source: 'user', text: '十天后过期', ttlDays: 10, now: T }).list
+  list = addMemory(list, { source: 'user', text: '永不过期', now: T }).list
   const snapshotBefore = JSON.stringify(list)
 
   // 到期前 1ms 不算过期
@@ -320,7 +322,7 @@ test('correctMemory：原条标 supersededBy，新条继承字段并标记 corre
 })
 
 test('correctMemory：纠正链沿最新版本继续，不产生分叉', () => {
-  let list = addMemory([], { text: 'v1', kind: 'project', now: T }).list
+  let list = addMemory([], { source: 'user', text: 'v1', kind: 'project', now: T }).list
   // 第一次纠正 M1 → M2
   let r = correctMemory(list, { id: 'M1', text: 'v2', now: T + 1000 })
   list = r.list
@@ -349,10 +351,10 @@ test('correctMemory：纠正链沿最新版本继续，不产生分叉', () => {
 
 test('filterMemories 与 scopeMatches：项目隔离（全局可见 + 项目各自可见）', () => {
   let list = []
-  list = addMemory(list, { text: '全局规则', kind: 'project', now: T }).list
-  list = addMemory(list, { text: 'A 的任务', kind: 'task', projectId: 'proj-a', now: T }).list
-  list = addMemory(list, { text: 'A 的决策', kind: 'decision', projectId: 'proj-a', now: T }).list
-  list = addMemory(list, { text: 'B 的偏好', kind: 'preference', projectId: 'proj-b', now: T }).list
+  list = addMemory(list, { source: 'user', text: '全局规则', kind: 'project', now: T }).list
+  list = addMemory(list, { source: 'user', text: 'A 的任务', kind: 'task', projectId: 'proj-a', now: T }).list
+  list = addMemory(list, { source: 'user', text: 'A 的决策', kind: 'decision', projectId: 'proj-a', now: T }).list
+  list = addMemory(list, { source: 'user', text: 'B 的偏好', kind: 'preference', projectId: 'proj-b', now: T }).list
 
   assert.deepEqual(filterMemories(list, { projectId: 'proj-a', now: T }).map((m) => m.id), ['M1', 'M2', 'M3'])
   assert.deepEqual(filterMemories(list, { projectId: 'proj-b', now: T }).map((m) => m.id), ['M1', 'M4'])
@@ -372,8 +374,8 @@ test('filterMemories 与 scopeMatches：项目隔离（全局可见 + 项目各�
 
 test('filterMemories：includeExpired 控制过期条目可见性', () => {
   let list = []
-  list = addMemory(list, { text: '会过期', ttlDays: 1, now: T }).list
-  list = addMemory(list, { text: '长期', now: T }).list
+  list = addMemory(list, { source: 'user', text: '会过期', ttlDays: 1, now: T }).list
+  list = addMemory(list, { source: 'user', text: '长期', now: T }).list
   assert.deepEqual(filterMemories(list, { now: T + 2 * DAY }).map((m) => m.id), ['M2'])
   assert.deepEqual(filterMemories(list, { now: T + 2 * DAY, includeExpired: true }).map((m) => m.id), ['M1', 'M2'])
   assert.deepEqual(filterMemories(list, { now: T }).map((m) => m.id), ['M1', 'M2'])
@@ -400,7 +402,7 @@ test('200 条上限：addMemory 与 normalizeMemories 都只保留最近 200 条
   assert.equal(MEMORY_LIMIT, 200)
   let list = []
   for (let i = 1; i <= 205; i += 1) {
-    const r = addMemory(list, { text: '记忆' + i, now: T + i * 1000 })
+    const r = addMemory(list, { source: 'user', text: '记忆' + i, now: T + i * 1000 })
     list = r.list
     if (i === 205) assert.equal(r.item.id, 'M205')
   }
@@ -418,7 +420,7 @@ test('200 条上限：addMemory 与 normalizeMemories 都只保留最近 200 条
 
 test('200 条上限下纠正：被纠正链引用的旧条不会被挤掉', () => {
   let list = []
-  for (let i = 1; i <= 200; i += 1) list = addMemory(list, { text: '记忆' + i, now: T + i * 1000 }).list
+  for (let i = 1; i <= 200; i += 1) list = addMemory(list, { source: 'user', text: '记忆' + i, now: T + i * 1000 }).list
   const r = correctMemory(list, { id: 'M1', text: '纠正后的第一条', now: T + 300 * 1000 })
   assert.equal(r.item.id, 'M201')
   assert.equal(r.list.length, 200)
