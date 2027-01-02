@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { apply } from '../index.js'
 import { makeStorage, makeHost } from '../scripts/mock-host.mjs'
 import { canTaskTransition, taskTemplateFor, unmetDependencies } from '../lib/task-flow.mjs'
+import { makeEvidence } from './evidence-helper.mjs'
 
 function boot(sid, state = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'zongmi-task-flow-'))
@@ -41,10 +42,13 @@ test('S4：任务可带阶段/依赖/验收标准，非法状态转移被拒', a
   const id1 = /T\d+/.exec(add1)[0]
   const add2 = await h.callTool('zongmi_task', { action: 'add', title: '写实现', phase: '执行', dependsOn: [id1] }, 'tf-1')
   const id2 = /T\d+/.exec(add2)[0]
-  await h.callTool('zongmi_task', { action: 'update', id: id2, state: 'doing' }, 'tf-1')
+  // 依赖未完成，不能开始
+  await assert.rejects(() => h.callTool('zongmi_task', { action: 'update', id: id2, state: 'doing' }, 'tf-1'), /依赖未完成/)
+  // 跳过 doing 直接置 done 的异常状态仍会被结项检查出依赖缺口
+  await h.callTool('zongmi_task', { action: 'update', id: id2, state: 'done' }, 'tf-1')
   const close = await h.callTool('zongmi_close', {}, 'tf-1')
   assert.match(close, /依赖未完成/)
-  await h.callTool('zongmi_task', { action: 'update', id: id1, state: 'done' }, 'tf-1')
+  await h.callTool('zongmi_task', { action: 'review', id: id1, verdict: 'accept', evidence: makeEvidence() }, 'tf-1')
   await assert.rejects(() => h.callTool('zongmi_task', { action: 'update', id: id1, state: 'todo' }, 'tf-1'))
 })
 
@@ -61,6 +65,6 @@ test('S4：已完成任务不能被 review 打回', async () => {
   const h = boot('tf-3')
   const add = await h.callTool('zongmi_task', { action: 'add', title: '完成任务' }, 'tf-3')
   const id = /T\d+/.exec(add)[0]
-  await h.callTool('zongmi_task', { action: 'review', id, verdict: 'accept', evidence: '证据：/root/workspace/evidence-test.txt；命令输出 57 pass / 0 fail' }, 'tf-3')
+  await h.callTool('zongmi_task', { action: 'review', id, verdict: 'accept', evidence: makeEvidence() }, 'tf-3')
   await assert.rejects(() => h.callTool('zongmi_task', { action: 'review', id, verdict: 'reject' }, 'tf-3'))
 })

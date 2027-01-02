@@ -18,23 +18,33 @@ function boot(sid) {
   return h
 }
 
-test('mock 行为：brief 含 Interrogate 清单，同模型 pass 降级 conditional', async () => {
+test('mock 行为：brief 含 Interrogate 清单，同模型 pass 被拒', async () => {
   const sid = 'ind-1'
   const h = boot(sid)
   const brief = await h.callTool('zongmi_review', { action: 'brief', focus: 'x' }, sid)
   assert.match(brief, /反向审查（Interrogate）/)
   const bid = /B\d+/.exec(brief)[0]
-  const out = await h.callTool('zongmi_review', { action: 'record', verdict: 'pass', summary: 's', briefId: bid, reviewer: 'team-reviewer', model: 'X', executor: 'lead', executorModel: 'X' }, sid)
-  assert.match(out, /conditional/)
-  assert.match(out, /same-model/)
+  await assert.rejects(
+    () => h.callTool('zongmi_review', { action: 'record', verdict: 'pass', summary: 's', briefId: bid, reviewer: 'team-reviewer', model: 'X', executor: 'lead', executorModel: 'X' }, sid),
+    /复核拒绝|独立复核/,
+  )
 })
 
-test('mock 行为：同名复核者降级；未声明模型保持 pass 但标 model-undeclared', async () => {
+test('mock 行为：同名复核者、未声明模型都被拒；独立声明后才可记录 pass', async () => {
   const sid = 'ind-2'
   const h = boot(sid)
-  const out = await h.callTool('zongmi_review', { action: 'record', verdict: 'pass', summary: 's1', reviewer: 'lead', executor: 'lead' }, sid)
-  assert.match(out, /same-reviewer/)
-  const out2 = await h.callTool('zongmi_review', { action: 'record', verdict: 'pass', summary: 's2', reviewer: 'team-reviewer' }, sid)
-  assert.match(out2, /model-undeclared/)
-  assert.match(out2, /（可交付）/)
+  // 同名复核者不算独立复核
+  await assert.rejects(
+    () => h.callTool('zongmi_review', { action: 'record', verdict: 'pass', summary: 's1', reviewer: 'lead', executor: 'lead', model: 'reviewer-model', executorModel: 'executor-model' }, sid),
+    /复核拒绝|独立复核/,
+  )
+  // 未声明模型（或未声明 executorModel）也算独立复核条件不足
+  await assert.rejects(
+    () => h.callTool('zongmi_review', { action: 'record', verdict: 'pass', summary: 's2', reviewer: 'team-reviewer' }, sid),
+    /复核拒绝|独立复核/,
+  )
+  // 明确声明独立模型与执行者后才允许记录 pass
+  const ok = await h.callTool('zongmi_review', { action: 'record', verdict: 'pass', summary: 's3', reviewer: 'team-reviewer', executor: 'lead', model: 'reviewer-model', executorModel: 'executor-model' }, sid)
+  assert.match(ok, /复核已记录/)
+  assert.match(ok, /independent/)
 })

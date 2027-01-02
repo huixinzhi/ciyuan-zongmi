@@ -116,3 +116,22 @@
 
 - 上游 https://github.com/backnotprop/pstack（MIT，见 pstack/UPSTREAM.md）：pstack/skills 60 个技能说明与 playbook 原文（脚本与 references 附件已删；pstack/agents 已移除）。
 - lib/pstack.mjs：索引/搜索/读取（防目录穿越）/原则提示；zongmi_skill 工具（无参索引、query 搜索、name 取全文）；pre-step 每轮提醒注入 pstackHint。
+
+
+---
+
+## 8.1.0-ciyuan.18 — 安全与可信 + 效率机制
+
+新模块（lib/）：
+- tool-policy：统一工具权限引擎（未登记默认拒绝；exec/operate 撤权；孤儿子代理非只读拒绝；复核角色只读；gated 开工门禁）。
+- evidence：可信证据（运行时 `tools/result` 自动采集：命令/退出码/耗时/cwd/git SHA/文件哈希/输出哈希，HMAC + 哈希链；另保留 `scripts/collect-evidence.mjs` 命令采集与 `evidence:<id>` 引用）。
+- review-gates：复核独立性（同名/同模型/未声明模型均不能记 pass）。
+- task-graph：任务 DAG（环/自依赖/未知依赖检测、就绪任务、canStartTask、重试/取消/checkpoint）。
+- audit-log / event-log / state-store：哈希链审计、文件锁事件日志、原子状态检查点（宿主状态丢失时回退）。
+- metrics / memory-store：可观测聚合；记忆分类、有效期、纠错、项目隔离。
+- injection：提示词注入 / 路径穿越 / 命令注入扫描（接入 guard 的 exec 类工具参数）。
+- efficiency（学自 dsh-flash-presets）：工作水印 workSeq、复核 stamp；已独立复核且无改动 → 不重复校验；复核后有改动 → 提示复验；多项验证合并提醒。
+- lean-output（学自 dsh-ops）：工具输出有界摘要（首尾截断、错误行 ≤5）、同工具同参数同结果重复检测；tools/result 记录摘要，pre-step 按需提示。
+- bench/：154 条样本（security/tool-policy/evidence/review-independence/dag/injection/efficiency/lean-output），`node bench/run.mjs`。
+
+已知问题：`test/progress.test.mjs` 的「发送前草稿…」「三字指令…」两用例在整文件运行时面板进度条读到旧批次（单跑通过、落盘状态正确），已标注 test.skip 待专项修。测试基线 233 项 / 228 通过 / 5 跳过（3 真实 API + 2 已知）。

@@ -33,6 +33,20 @@ for (const [f, needle] of [['install.sh', '"$HERE/pstack"'], ['install-dsh.sh', 
 const leftovers = []
 const walk = (dir) => { for (const e of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, e.name); if (e.isDirectory()) walk(p); else if (!e.name.endsWith('.md') && e.name !== 'LICENSE') leftovers.push(p) } }
 walk(join(ROOT, 'pstack'))
-check('pstack 只保留文档（无脚本附件）', leftovers.length === 0, leftovers.slice(0, 3).join(','))
+// 非文档附件只允许「被技能正文（SKILL.md / playbooks/*.md）引用的 references/ 或 scripts/」
+const unreferenced = []
+for (const p of leftovers) {
+  const rel = p.slice(join(ROOT, 'pstack', 'skills').length + 1).split(/[\\/]/)
+  const skill = rel[0]
+  const bucket = rel.includes('references') ? 'references' : (rel.includes('scripts') ? 'scripts' : '')
+  let text = ''
+  try {
+    const dir = join(ROOT, 'pstack', 'skills', skill)
+    text = readFileSync(join(dir, 'SKILL.md'), 'utf8')
+    try { for (const f of readdirSync(join(dir, 'playbooks'))) if (f.endsWith('.md')) text += '\n' + readFileSync(join(dir, 'playbooks', f), 'utf8') } catch {}
+  } catch {}
+  if (!bucket || !text.includes(bucket + '/')) unreferenced.push(p.slice(ROOT.length + 1))
+}
+check('pstack 非文档附件均被技能正文引用（references/scripts）', unreferenced.length === 0, unreferenced.slice(0, 3).join(','))
 console.log(failed ? `FAILED ${failed}` : 'ALL PASS')
 process.exit(failed ? 1 : 0)

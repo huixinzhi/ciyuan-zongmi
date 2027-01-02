@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
 import { makeStorage, makeHost } from '../scripts/mock-host.mjs'
+import { makeEvidence } from './evidence-helper.mjs'
 import { TASK_TYPES, SKILL_META, routeTask, skillMeta, WORKFLOWS } from '../lib/skill-router.mjs'
 import { reflectReport, decisionRecord, correctPlan } from '../lib/reflect.mjs'
 
@@ -38,7 +39,7 @@ test('任务交付物 output 与阶段摘要生成/读取', async () => {
   const h = boot('fr-1')
   const add = await h.callTool('zongmi_task', { action: 'add', title: '实现路由', phase: '执行', output: '路由模块', acceptance: '测试通过' }, 'fr-1')
   const id = /T\d+/.exec(add)[0]
-  await h.callTool('zongmi_task', { action: 'review', id, verdict: 'accept', evidence: '证据：/root/workspace/evidence-p0-final.txt；命令输出 115 tests / 112 pass / 0 fail' }, 'fr-1')
+  await h.callTool('zongmi_task', { action: 'review', id, verdict: 'accept', evidence: makeEvidence() }, 'fr-1')
   const st = h.storage.raw()['s_fr-1__state']
   assert.equal(st.tasks.find((t) => t.id === id).output, '路由模块')
   const stage = await h.callTool('zongmi_context', { action: 'stage' }, 'fr-1')
@@ -52,11 +53,13 @@ test('任务交付物 output 与阶段摘要生成/读取', async () => {
 test('结项输出复盘与决策记录；复核记录带 executor 与原始任务', async () => {
   const h = boot('fr-2', {
     decision: { at: '2027-01-01T00:00:00Z', goal: '做全 P0', text: '按原文清单补齐', status: 'active', source: 'zongmi_brief' },
-    tasks: [{ id: 'T1', title: '甲', state: 'done', evidence: '证据：/root/workspace/evidence-p0-final.txt；命令输出 115 tests / 112 pass / 0 fail', acceptance: '过' }],
+    tasks: [{ id: 'T1', title: '甲', state: 'done', evidence: '', acceptance: '过' }],
   })
+  // 已完成任务必须挂可信证据，复核收敛检查才通过
+  h.storage.raw()['s_fr-2__state'].tasks[0].evidence = makeEvidence()
   const br = await h.callTool('zongmi_review', { action: 'brief' }, 'fr-2')
   assert.match(br, /B1/)
-  const rec = await h.callTool('zongmi_review', { action: 'record', verdict: 'pass', summary: '通过', briefId: 'B1', executor: 'lead' }, 'fr-2')
+  const rec = await h.callTool('zongmi_review', { action: 'record', verdict: 'pass', summary: '通过', briefId: 'B1', executor: 'lead', reviewer: 'team-reviewer', model: 'reviewer-model', executorModel: 'executor-model' }, 'fr-2')
   assert.match(rec, /复核已记录/)
   const st = h.storage.raw()['s_fr-2__state']
   const rv = st.reviews[st.reviews.length - 1]

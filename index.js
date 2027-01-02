@@ -1,9 +1,9 @@
-// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.0.0-ciyuan.17）
+// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.1.0-ciyuan.18）
 // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
 // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
 // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
 
-import { randomUUID } from 'node:crypto'
+import { randomUUID, createHash } from 'node:crypto'
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, appendFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
@@ -32,6 +32,16 @@ import { routeTask, formatRoute } from './lib/skill-router.mjs'
 import { canTaskTransition, taskTemplateFor, unmetDependencies } from './lib/task-flow.mjs'
 import { buildStageSummary, reflectReport, decisionRecord } from './lib/reflect.mjs'
 import { guardErrorFallback } from './lib/security.mjs'
+import { evaluateTool, getPolicy } from './lib/tool-policy.mjs'
+import { verifyTaskEvidence, summarizeEvidence, collectEvidence, gateTaskAcceptance, createEvidenceStore, sha256 } from './lib/evidence.mjs'
+import { createEventLog } from './lib/event-log.mjs'
+import { readyTasks, validateDag, canStartTask, cancelTask } from './lib/task-graph.mjs'
+import { computeMetrics, formatMetrics } from './lib/metrics.mjs'
+import { createAuditLog } from './lib/audit-log.mjs'
+import { createStateStore } from './lib/state-store.mjs'
+import { scanArguments } from './lib/injection.mjs'
+import { WORK_CATEGORIES, noteWork, currentStamp, buildEfficiencyReminder, staleReviewGap, efficiencyStats } from './lib/efficiency.mjs'
+import { summarizeToolResult } from './lib/lean-output.mjs'
 
 export const name = 'ciyuan-zongmi'
 export const inject = ['tools', 'systemPrompt']
@@ -293,6 +303,63 @@ function auditSecurity(entry) {
   } catch {}
 }
 
+// 统一事件日志（哈希链 + 文件锁）：延迟初始化，DSH_HOME 变化时重建，避免测试之间串目录。
+const zongmiHomeDir = () => join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'ciyuan-zongmi')
+let eventLogSingleton = null
+let eventLogDir = ''
+function eventLogFor(dir) {
+  if (!eventLogSingleton || eventLogDir !== dir) { eventLogSingleton = createEventLog({ dir }); eventLogDir = dir }
+  return eventLogSingleton
+}
+function logEvent(entry) { try { return eventLogFor(zongmiHomeDir()).append(entry) } catch { return null } }
+function readEvents(limit = 300) { try { return eventLogFor(zongmiHomeDir()).read({ limit }) } catch { return [] } }
+let evidenceStoreSingleton = null
+let evidenceStoreDir = ''
+function evidenceSecretFor(dir) {
+  try {
+    const p = join(dir, 'evidence.key')
+    if (existsSync(p)) { const k = readFileSync(p, 'utf8').trim(); if (k) return k }
+    mkdirSync(dir, { recursive: true })
+    const k = randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, '')
+    writeFileSync(p, k, { mode: 0o600 })
+    return k
+  } catch { return '' }
+}
+function evidenceStoreFor() {
+  try {
+    const dir = join(zongmiHomeDir(), 'evidence')
+    if (!evidenceStoreSingleton || evidenceStoreDir !== dir) { evidenceStoreSingleton = createEvidenceStore({ dir, secret: evidenceSecretFor(dir) }); evidenceStoreDir = dir }
+    return evidenceStoreSingleton
+  } catch { return null }
+}
+let auditLogSingleton = null
+let auditLogDir = ''
+function auditLogFor() {
+  try {
+    const dir = join(zongmiHomeDir(), 'audit')
+    if (!auditLogSingleton || auditLogDir !== dir) { auditLogSingleton = createAuditLog({ dir }); auditLogDir = dir }
+    return auditLogSingleton
+  } catch { return null }
+}
+function auditEvent(entry) { try { return auditLogFor()?.append(entry) } catch { return null } }
+let checkpointSingleton = null
+let checkpointDir = ''
+function checkpointStoreFor() {
+  try {
+    const dir = join(zongmiHomeDir(), 'state')
+    if (!checkpointSingleton || checkpointDir !== dir) { checkpointSingleton = createStateStore({ dir }); checkpointDir = dir }
+    return checkpointSingleton
+  } catch { return null }
+}
+const toolStarts = new WeakMap()
+function isReviewerExec(exec) {
+  try {
+    const h = exec?.agent?.session?.header || {}
+    const bits = [h.agentName, h.agentType, h.role, h.name, h.title, exec?.agent?.name, exec?.agent?.role, exec?.agent?.id].filter((x) => typeof x === 'string').join(' ').toLowerCase()
+    return /review|复核|审查/.test(bits)
+  } catch { return false }
+}
+
 function matchAny(list, hay) {
   if (!Array.isArray(list) || !list.length) return ''
   const h = String(hay || '')
@@ -470,7 +537,8 @@ export function apply(ctx, config) {
   }
 
   const notify = () => {
-    if (notifyTimer) return
+    // debounce：窗口内最后一次通知后 200ms 必刷一次最新状态（原实现窗口内后续通知被丢弃，可能停在旧快照）
+    if (notifyTimer) clearTimeout(notifyTimer)
     notifyTimer = setTimeout(() => {
       notifyTimer = null
       for (const fn of [...observers]) { try { fn() } catch {} }
@@ -501,6 +569,7 @@ export function apply(ctx, config) {
       releasedRedlines: [], releasedIntent: [], events: [], decisions: [], reading: null,
       ctxStats: null, contextBrief: null, compactResult: null, clarify: null,
       grant: { exec: true, operate: true, at: nowIso() },
+      workSeq: 0, lastWork: '', dupTool: 0, lastToolKey: '', lastDigest: null,
       lastUserText: '', pendingUserText: '',
       stats: { guardDenied: 0, overrides: 0, briefs: 0, toolCalls: 0, toolErrors: 0 },
     }
@@ -515,6 +584,13 @@ export function apply(ctx, config) {
     out.bootstrapped = raw.bootstrapped === true
     out.releasedIntent = (Array.isArray(raw.releasedIntent) ? raw.releasedIntent : []).filter((x) => typeof x === 'string').slice(-20)
     out.gateHits = num(raw.gateHits, 0)
+    out.workSeq = num(raw.workSeq, 0)
+    out.lastWork = clip(raw.lastWork || '', 40)
+    out.dupTool = num(raw.dupTool, 0)
+    out.lastToolKey = typeof raw.lastToolKey === 'string' ? raw.lastToolKey : ''
+    out.lastDigest = raw.lastDigest && typeof raw.lastDigest === 'object'
+      ? { tool: clip(raw.lastDigest.tool || '', 40), lines: num(raw.lastDigest.lines, 0), chars: num(raw.lastDigest.chars, 0), digest: clip(raw.lastDigest.digest || '', 300), dup: num(raw.lastDigest.dup, 0) }
+      : null
     out.turns = num(raw.turns, 0)
     out.lastTurnAt = num(raw.lastTurnAt, 0)
     out.amends = num(raw.amends, 0)
@@ -544,7 +620,14 @@ export function apply(ctx, config) {
     out.batchStart = Math.max(1, Math.min(num(raw.batchStart, 1), out.nextTask))
     out.memory = (Array.isArray(raw.memory) ? raw.memory : []).map((m) => {
       if (!m || typeof m !== 'object' || typeof m.id !== 'string' || typeof m.text !== 'string') return null
-      return { id: m.id, at: m.at || nowIso(), text: clip(m.text, LIMITS.memory), tags: clipList(m.tags, 5, LIMITS.tag) }
+      return {
+        id: m.id, at: m.at || nowIso(), text: clip(m.text, LIMITS.memory), tags: clipList(m.tags, 5, LIMITS.tag),
+        kind: ['note', 'pref', 'project', 'task', 'decision'].includes(m.kind) ? m.kind : 'note',
+        source: clip(m.source || '', 20), project: clip(m.project || '', 20),
+        expiresAt: typeof m.expiresAt === 'string' ? m.expiresAt : '',
+        corrects: typeof m.corrects === 'string' ? m.corrects : '',
+        correctedAt: typeof m.correctedAt === 'string' ? m.correctedAt : '',
+      }
     }).filter(Boolean).slice(-MAX_MEMORY)
     out.nextMemory = Math.max(num(raw.nextMemory, 1), out.memory.reduce((n, m) => Math.max(n, parseInt(String(m.id).replace(/^\D+/, ''), 10) || 0), 0) + 1)
     out.vetoes = (Array.isArray(raw.vetoes) ? raw.vetoes : []).map((v) => {
@@ -584,6 +667,9 @@ export function apply(ctx, config) {
         fixNote: clip(r.fixNote || '', 200),
         executor: clip(r.executor || '', 80),
         originalTask: clip(r.originalTask || '', 160),
+        independence: clip(r.independence || '', 20),
+        independenceNote: clip(r.independenceNote || '', 120),
+        stamp: Number.isFinite(Number(r.stamp)) ? Number(r.stamp) : undefined,
         finalAccept: r.finalAccept === true,
       }
     }).filter(Boolean).slice(-MAX_REVIEWS)
@@ -694,6 +780,7 @@ export function apply(ctx, config) {
         const scope = getScope(sid)
         if (scope) raw = await scope.get('state')
         else { const st = getStorage(); if (st?.get) raw = await st.get('zongmi:s:' + sid) }
+        if (!(raw && typeof raw === 'object')) { try { const cp = checkpointStoreFor()?.readCheckpoint(sid); if (cp && cp.state && typeof cp.state === 'object') raw = cp.state } catch {} }
         if (raw && typeof raw === 'object') Object.assign(s, normalizeState(raw), { _loaded: true })
       } catch (e) {
         log(`读取会话状态失败：${e?.message ?? e}`)
@@ -740,6 +827,7 @@ export function apply(ctx, config) {
         const scope = getScope(sid)
         if (scope) await scope.set('state', snap)
         else { const st = getStorage(); if (!st?.set) return false; await st.set('zongmi:s:' + sid, snap) }
+        try { checkpointStoreFor()?.writeCheckpoint(sid, snap) } catch {}
         return true
       } catch (e) { log(`保存会话状态失败：${e?.message ?? e}`); return false }
     }).catch(() => {})
@@ -784,6 +872,8 @@ export function apply(ctx, config) {
           probe.guardCalls++
           if (!exec || typeof exec.name !== 'string') return undefined
           if (exec.name.startsWith('zongmi_') || exec.name === 'zongmi') return undefined
+          try { if (!getPolicy(exec.name)) { probe.guardDenied++; try { auditSecurity({ event: 'policy-deny', code: 'unregistered', tool: String(exec.name || '?'), denied: true }) } catch {}; try { auditEvent({ type: 'policy-deny', tool: String(exec.name || '?'), code: 'unregistered' }) } catch {}; return { reason: `【总秘·工具权限】未登记工具「${exec.name}」不在授权清单中，已拒绝（未知或换名工具一律不放行）。` } } } catch {}
+          try { toolStarts.set(exec, Date.now()) } catch {}
           const sid = sidOf(exec)
           const cfg = liveConfig()
           const txt = argText(exec.arguments)
@@ -846,8 +936,19 @@ export function apply(ctx, config) {
           if (!sid) return undefined
           const stateSid = stateSidFor()
           if (!stateSid) {
-            // 找不到主会话状态的非主会话（孤儿/后台）：红线已在上面全局检查，其余放行
+            // 明确有父会话、却找不到主会话状态的子代理（孤儿）：红线已在上面全局检查；需权限的工具一律拒绝（无法确认权限）
+            if (ownerSid) {
+              const orphanPolicy = evaluateTool({ name: exec.name, auth: { exec: true, operate: true }, bootstrapped: true, mainKnown: false })
+              if (!orphanPolicy.allow) {
+                probe.guardDenied++
+                try { auditSecurity({ event: 'policy-deny', code: 'orphan-session', tool: String(exec.name || '?'), denied: true }) } catch {}
+                try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: 'orphan-session' }) } catch {}
+                try { auditEvent({ type: 'policy-deny', tool: String(exec.name || '?'), code: 'orphan-session' }) } catch {}
+                return { reason: orphanPolicy.reason }
+              }
+            }
             if (ownerSid && ownerSid !== sid && !mainSessions.has(ownerSid)) loadSession(ownerSid).catch(() => {})
+            try { logEvent({ type: 'tool-call', tool: String(exec.name || '?') }) } catch {}
             return undefined
           }
           const s = cache.get(stateSid)
@@ -864,19 +965,38 @@ export function apply(ctx, config) {
             }
             if (turnGate.substep) s.liveTurn.substeps = turnGate.substep
           }
-          // 权限：执行权被收回 → 所有动手类工具都拦；操作权被收回 → 改文件/终端类拦
+          try {
+            const cats = getPolicy(exec.name)?.categories || []
+            if (cats.includes('exec')) {
+              const inj = scanArguments(txt || '')
+              if (inj && inj.hit) {
+                const why = inj.command?.hit ? '命令注入/危险命令' : (inj.traversal?.hit ? '路径穿越/敏感路径' : '提示词注入')
+                probe.guardDenied++
+                s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
+                try { auditSecurity({ event: 'policy-deny', code: 'injection', tool: String(exec.name || '?'), denied: true, detail: why }) } catch {}
+                try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: 'injection' }) } catch {}
+                try { auditEvent({ type: 'policy-deny', tool: String(exec.name || '?'), code: 'injection' }) } catch {}
+                return { reason: `【总秘·注入防御】参数命中${why}，已拒绝（工具 ${exec.name}）。请换成合规参数或请用户确认。` }
+              }
+            }
+          } catch {}
+          // 统一权限引擎：所有登记工具按注册表判权；未登记工具默认拒绝；撤权覆盖所有登记工具
           const auth = authOf(s, cfg)
-          if (!auth.exec && GATED.has(exec.name)) {
+          const reviewerExec = isReviewerExec(exec)
+          let policyResult = evaluateTool({ name: exec.name, auth, bootstrapped: true, mainKnown: true })
+          if (policyResult.allow && reviewerExec) {
+            const cats = policyResult.categories || []
+            if (cats.some((c) => c !== 'read')) policyResult = { allow: false, code: 'reviewer-readonly', reason: `【总秘·工具权限】复核角色只读，不能调用需要权限的工具「${exec.name}」。` }
+          }
+          if (!policyResult.allow) {
             probe.guardDenied++
             s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
-            return { reason: '【总秘·执行权已收回】用户执行了 /zongmi revoke，总秘现在不能直接动手。请把要做的事说清楚给用户，等用户执行 /zongmi grant 恢复后再动手；或请用户明确同意。' }
+            try { auditSecurity({ event: 'policy-deny', code: policyResult.code, tool: String(exec.name || '?'), denied: true }) } catch {}
+            try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: policyResult.code }) } catch {}
+            return { reason: policyResult.reason }
           }
-          if (!auth.operate && OPERATE_TOOLS.has(exec.name)) {
-            probe.guardDenied++
-            s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
-            return { reason: '【总秘·操作权已收回】用户执行了 /zongmi revoke operate，总秘现在不能改文件/跑命令。先把方案和命令写出来给用户确认，等用户 /zongmi grant operate 恢复后再动手。' }
-          }
-          if (!s.bootstrapped && GATED.has(exec.name)) {
+          const gatedNow = GATED.has(exec.name) || getPolicy(exec.name)?.gated === true
+          if (!s.bootstrapped && gatedNow) {
             probe.guardDenied++
             s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
             s.gateHits = (s.gateHits || 0) + 1
@@ -923,6 +1043,7 @@ export function apply(ctx, config) {
               return { reason: `【总秘·决定约束】当前生效决定禁止「${hit}」。请按已拍板决定执行；确需变更，先调用 zongmi_decide 改判留痕，再重试。` }
             }
           }
+          try { logEvent({ type: 'tool-call', tool: String(exec.name || '?'), reviewer: reviewerExec }) } catch {}
           return undefined
         } catch (e) {
           let allow = false
@@ -953,9 +1074,29 @@ export function apply(ctx, config) {
   try {
     ctx.on('tools/result', (exec, result) => {
       try {
+        try {
+          const pol = getPolicy(exec?.name)
+          const readOnly = pol && pol.categories.length > 0 && pol.categories.every((c) => c === 'read')
+          if (pol && !readOnly && !String(exec?.name || '').startsWith('zongmi_')) {
+            const store = evidenceStoreFor()
+            if (store) store.record(collectEvidence({ exec, result, startedAt: toolStarts.get(exec) ?? null }))
+          }
+        } catch {}
         const sid = sidOf(exec)
         const s = sid ? cache.get(sid) : null
         if (!s) return
+        try {
+          const pol = getPolicy(exec?.name)
+          const cats = pol?.categories || []
+          const isZongmi = String(exec?.name || '').startsWith('zongmi_')
+          if (!result?.isError && !isZongmi && cats.some((c) => WORK_CATEGORIES.includes(c))) noteWork(s, exec?.name)
+          if (!isZongmi) {
+            const sum = summarizeToolResult({ tool: String(exec?.name || ''), args: exec?.arguments, text: String(textOfContent(result?.content) || ''), prevKey: s.lastToolKey || '' })
+            s.lastToolKey = sum.key
+            s.dupTool = sum.dup ? (s.dupTool || 0) + 1 : 0
+            s.lastDigest = { tool: String(exec?.name || '').slice(0, 40), lines: sum.digest.lines, chars: sum.digest.chars, digest: sum.line, dup: s.dupTool }
+          }
+        } catch {}
         s.stats.toolCalls = (s.stats.toolCalls || 0) + 1
         if (result?.isError) s.stats.toolErrors = (s.stats.toolErrors || 0) + 1
         try {
@@ -1126,6 +1267,12 @@ export function apply(ctx, config) {
           } catch {}
           if (lastReview?.verdict === 'reject') parts.push('复核被打回：先整改再 zongmi_review(record) 复验')
           else if (openTasks.some((t) => t.state === 'review')) parts.push('交付前：zongmi_review → subagent → zongmi_review(action="record") → zongmi_close')
+          try {
+            const effHint = buildEfficiencyReminder(s, { openCount: openTasks.length })
+            if (effHint) parts.push(effHint)
+            if ((s.dupTool || 0) > 0) parts.push('效率：上一步同一工具+同参数+同结果已重复，别重复调用，换做法或说明已确认')
+            if (s.lastDigest?.digest && (s.lastDigest.chars > 2000 || /错误：/.test(s.lastDigest.digest))) parts.push('上一步输出摘要：' + clip(s.lastDigest.digest, 200))
+          } catch {}
           try {
             const cs = s.ctxStats
             if (cs && cs.msgs > 0) {
@@ -1663,13 +1810,25 @@ export function apply(ctx, config) {
     if (!p) throw new Error(`预测不存在：${id}（用 zongmi_predict action="list" 查看）`)
     return p
   }
-  function addMemory(s, text, tags) {
+  function projectId() { try { return createHash('sha256').update(process.cwd()).digest('hex').slice(0, 12) } catch { return '' } }
+  function addMemory(s, text, tags, opts = {}) {
     const t = clip(text, LIMITS.memory)
     if (!t) throw new Error('记忆 text 不能为空')
     while (s.memory.length >= MAX_MEMORY) s.memory.shift()
-    const m = { id: 'M' + s.nextMemory++, at: nowIso(), text: t, tags: clipList(tags, 5, LIMITS.tag) }
+    const ttl = Number(opts?.ttlDays)
+    const m = {
+      id: 'M' + s.nextMemory++, at: nowIso(), text: t, tags: clipList(tags, 5, LIMITS.tag),
+      kind: ['note', 'pref', 'project', 'task', 'decision'].includes(opts?.kind) ? opts.kind : 'note',
+      source: clip(opts?.source || 'tool', 20), project: clip(opts?.project ?? projectId(), 20),
+      expiresAt: ttl > 0 ? new Date(Date.now() + Math.min(365, ttl) * 86400000).toISOString() : '',
+      corrects: typeof opts?.corrects === 'string' ? opts.corrects : '', correctedAt: '',
+    }
     s.memory.push(m)
     return m
+  }
+  function activeMemory(s) {
+    const now = Date.now()
+    return (s.memory || []).filter((m) => !m.correctedAt && (!m.expiresAt || Date.parse(m.expiresAt) > now))
   }
   function pushEvent(s, kind, text) {
     try {
@@ -1677,6 +1836,7 @@ export function apply(ctx, config) {
       if (!Array.isArray(s.events)) s.events = []
       s.events.push({ at: nowIso(), kind: clip(kind || 'note', 16), text: clip(text, 120) })
       if (s.events.length > 40) s.events = s.events.slice(-40)
+      try { logEvent({ type: 'session-event', kind: clip(kind || 'note', 16), text: clip(text, 120) }) } catch {}
     } catch {}
   }
   function snapshotDecision(s, by) {
@@ -1734,6 +1894,11 @@ export function apply(ctx, config) {
       } catch {}
     }
     if (profile.prefs.length) out.push('用户偏好：' + profile.prefs.slice(-4).map((p) => p.text).join('；'))
+    try { const m = formatMetrics(computeMetrics({ events: readEvents(), tasks: s.tasks, reviews: s.reviews, stats: s.stats, turns: s.turns })); if (m) out.push(m) } catch {}
+    try {
+      const es = efficiencyStats(s)
+      out.push(`效率：水印 ${es.workSeq}${es.freshReview ? ' · 复核新鲜（之后无改动）' : ''}${es.dupTool ? ' · 重复调用 ' + es.dupTool : ''}`)
+    } catch {}
     out.push(`轮次 ${s.turns} · 改判 ${s.amends} · 拦下计数 ${s.stats.guardDenied}`)
     out.push(`版本 ${PLUGIN_VERSION || '?'} · 构建 ${BUILD_TAG} · 工具 ${probe.tools} 个 · 自检 ${probe.guardInstalled ? '✓' : '✗'}（详查 /zongmi）`)
     return out.join('\n')
@@ -2030,7 +2195,9 @@ export function apply(ctx, config) {
           assignee: { type: 'string' },
           state: { type: 'string', enum: STATES },
           note: { type: 'string' },
-          evidence: { type: 'string', description: '验收证据：文件路径 / 命令输出摘要 / diff 摘要（≤300 字）' },
+          evidence: { type: 'string', description: '验收证据：可信证据引用 evidence:<id> 或 .json 路径（用 scripts/collect-evidence.mjs 采集）；纯文本不算数（≤300 字）' },
+          evidenceId: { type: 'string', description: '可信证据编号（运行时 tools/result 自动采集的 E1、E2…；review accept 用）' },
+          cancel: { type: 'boolean', description: 'update 用：true 取消该任务（置 blocked 并标 cancelled）' },
           phase: { type: 'string', description: '阶段（可选，如 理解/执行/验证/交付）' },
           dependsOn: { type: 'array', items: { type: 'string' }, description: '依赖的任务编号（可选）' },
           acceptance: { type: 'string', description: '验收标准（可选，≤120 字）' },
@@ -2048,13 +2215,31 @@ export function apply(ctx, config) {
         const action = ['add', 'update', 'list', 'review'].includes(args?.action) ? args.action : 'list'
         if (action === 'add') {
           const t = addTask(s, { title: args?.title, detail: args?.detail, assignee: args?.assignee, evidence: args?.evidence, phase: args?.phase, dependsOn: args?.dependsOn, acceptance: args?.acceptance, output: args?.output })
+          const vg = validateDag(s.tasks)
+          if (vg.cycles.length || vg.selfDeps.length) {
+            s.tasks = s.tasks.filter((x) => x.id !== t.id)
+            throw new Error('依赖图无效：' + [...vg.cycles.map((c) => c.join('→')), ...vg.selfDeps.map((x) => `${x.taskId} 依赖自身`)].join('；'))
+          }
           saveState(sid)
           return `【总秘·任务已建】${t.id} ${t.title}（待办）${t.detail ? ' — ' + t.detail : ''}${t.evidence ? ' · 证据：' + t.evidence : ''}`
         }
         if (action === 'update') {
           const t = findTask(s, args?.id)
+          if (args?.cancel === true) {
+            const r = cancelTask(s.tasks, t.id)
+            if (!r.ok) throw new Error(r.reason || '无法取消该任务')
+            s.tasks = r.tasks
+            pushEvent(s, 'task', `${t.id} 已取消`)
+            try { auditEvent({ type: 'task-cancel', id: t.id }) } catch {}
+            saveState(sid)
+            return `【总秘·任务已取消】${t.id} ${t.title}`
+          }
           if (args?.state !== undefined) {
             if (!STATES.includes(args.state)) throw new Error(`state 只能是：${STATES.join(' / ')}`)
+            if (args.state === 'doing') {
+              const startChk = canStartTask(s.tasks, t.id)
+              if (!startChk.ok) throw new Error(startChk.reason || `依赖未完成，不能开始：${(startChk.waiting || []).join('、')}（上游完成后再更新为 doing）`)
+            }
             if (!canTaskTransition(t.state, args.state)) throw new Error(`非法状态转移：${t.state} → ${args.state}（已完成的任务不能退回）`)
             t.state = args.state
           }
@@ -2067,8 +2252,17 @@ export function apply(ctx, config) {
           }
           if (args?.detail !== undefined) t.detail = clip(args.detail, LIMITS.detail)
           if (args?.evidence !== undefined) t.evidence = clip(args.evidence, 300)
+          if (args?.evidenceId !== undefined) t.evidenceId = clip(args.evidenceId, 40)
           if (args?.phase !== undefined) t.phase = clip(args.phase, 20)
-          if (args?.dependsOn !== undefined) t.dependsOn = Array.isArray(args.dependsOn) ? [...new Set(args.dependsOn.map(String))].slice(0, 8) : []
+          if (args?.dependsOn !== undefined) {
+            const prevDeps = t.dependsOn
+            t.dependsOn = Array.isArray(args.dependsOn) ? [...new Set(args.dependsOn.map(String))].slice(0, 8) : []
+            const vg = validateDag(s.tasks)
+            if (vg.cycles.length || vg.selfDeps.length) {
+              t.dependsOn = prevDeps
+              throw new Error('依赖图无效：' + [...vg.cycles.map((c) => c.join('→')), ...vg.selfDeps.map((x) => `${x.taskId} 依赖自身`)].join('；'))
+            }
+          }
           if (args?.acceptance !== undefined) t.acceptance = clip(args.acceptance, 120)
           if (args?.output !== undefined) t.output = clip(args.output, 120)
           t.placeholder = false
@@ -2083,8 +2277,13 @@ export function apply(ctx, config) {
           if (verdict !== 'accept' && verdict !== 'reject') throw new Error('review 需要 verdict=accept 或 reject')
           const note = clip(args?.note, LIMITS.note)
           if (args?.evidence !== undefined) t.evidence = clip(args.evidence, 300)
+          if (args?.evidenceId !== undefined) t.evidenceId = clip(args.evidenceId, 40)
           if (verdict === 'accept') {
-            const gate = gateAcceptEvidence(t.evidence)
+            const evId = clip(args?.evidenceId, 40) || clip(t.evidenceId, 40)
+            const store = evidenceStoreFor()
+            const gate = evId
+              ? gateTaskAcceptance({ evidenceId: evId, evidence: t.evidence, store, sessionId: sid })
+              : verifyTaskEvidence(t.evidence, { cwd: process.cwd() })
             if (!gate.ok) throw new Error(gate.reason)
             t.state = 'done'
             t.note = clip('验收通过' + (note ? '：' + note : ''), LIMITS.note)
@@ -2106,7 +2305,8 @@ export function apply(ctx, config) {
           tasks = tasks.filter((t) => t.state === args.state)
         }
         if (!tasks.length) return '【总秘·任务】没有符合条件的任务。'
-        return `【总秘·任务（${tasks.length}）】\n` + tasks.slice(-limit).map((t) => `${t.id} [${STATE_LABEL[t.state]}] ${t.title}${t.assignee ? ' @' + t.assignee : ''}${t.detail ? ' — ' + clip(t.detail, 80) : ''}${t.note ? ' · ' + clip(t.note, 60) : ''}${t.evidence ? ' · 证据：' + clip(t.evidence, 60) : ''}`).join('\n')
+        const readyIds = readyTasks(s.tasks).map((t) => t.id)
+        return `【总秘·任务（${tasks.length}）】\n` + tasks.slice(-limit).map((t) => `${t.id} [${STATE_LABEL[t.state]}] ${t.title}${t.assignee ? ' @' + t.assignee : ''}${t.detail ? ' — ' + clip(t.detail, 80) : ''}${t.note ? ' · ' + clip(t.note, 60) : ''}${t.evidence ? ' · 证据：' + clip(t.evidence, 60) : ''}`).join('\n') + (readyIds.length ? `\n可启动（依赖已满足）：${readyIds.join('、')}` : '')
       },
   })
 
@@ -2162,11 +2362,17 @@ export function apply(ctx, config) {
           const independence = reviewIndependence({ executor, reviewer, model, executorModel })
           for (const it of conv.items) if (!items.includes(it)) items.push(it)
           if (conv.verdict === 'fail' && verdict === 'pass') verdict = 'reject'
-          if (independence.block && verdict === 'pass') verdict = 'conditional'
+          if (independence.block && verdict === 'pass') throw new Error(`【总秘·复核拒绝】不满足独立复核条件：${independence.note}。请换独立复核者、声明 model 与 executorModel 后重新 record。`)
           const durationMs = Number.isFinite(Number(args?.durationMs)) ? Math.max(0, Math.floor(Number(args.durationMs))) : null
           while (s.reviews.length >= MAX_REVIEWS) s.reviews.shift()
-          const rec = { id: 'R' + s.nextReview++, at: nowIso(), verdict, summary, reviewer, model, durationMs, items, briefId: briefRec?.id || '', subject, materials, fixNote, executor, executorModel, originalTask, independence: independence.level, independenceNote: independence.note, finalAccept: verdict === 'pass' }
+          const rec = { id: 'R' + s.nextReview++, at: nowIso(), verdict, summary, reviewer, model, durationMs, items, briefId: briefRec?.id || '', subject, materials, fixNote, executor, executorModel, originalTask, independence: independence.level, independenceNote: independence.note, stamp: currentStamp(s), finalAccept: verdict === 'pass' }
           s.reviews.push(rec)
+          if (verdict === 'reject') {
+            try {
+              const fx = addTask(s, { title: '整改：复核 ' + rec.id + ' 未通过', detail: clip((items.join('；') || summary), LIMITS.detail), phase: '整改', acceptance: '修复复核问题并重新复核通过' })
+              pushEvent(s, 'task', `复核 ${rec.id} 自动建整改任务 ${fx.id}`)
+            } catch {}
+          }
           s.lastReviewAt = rec.at
           s.lastReviewTurn = s.turns || 0
           pushEvent(s, 'review', `复核 ${rec.id} ${verdict}`)
@@ -2204,7 +2410,7 @@ export function apply(ctx, config) {
           focus ? `重点聚焦：${focus}` : '',
           '--- 复核提示结束 ---',
           '',
-          '第 3 步：在 subagent 的 prompt 里附上复核材料：用户原话要求（逐条）、已登记 veto / 意图否决 / forbidden、任务验收证据、定下的方案与做完的标准、已做步骤/文件路径/命令输出、还差什么。',
+          '第 3 步：在 subagent 的 prompt 里附上复核材料（缺一不可）：原始需求（用户原话逐条）、代码 diff、测试原始输出（命令+退出码+输出）、验收标准、任务验收证据、定下的方案与做完的标准、已登记 veto / 意图否决 / forbidden；执行者自己的解释不能替代原始证据。',
           `拿到结果后调用 zongmi_review(action="record", verdict="pass"|"conditional"|"reject", summary="…", reviewer="${reviewer}", briefId="${briefId}")。`,
           '可跳过：能（不调 subagent），但 zongmi_close 会提示「还没独立复核」；复核超时按 verdict="reject" 记录并在摘要注明超时。',
           '结论 reject：先整改再复验，不硬交付。',
@@ -2397,13 +2603,16 @@ export function apply(ctx, config) {
   // ---------------------------------------------------------------- 工具 9：zongmi_memory
   registerTool({
       name: 'zongmi_memory',
-      description: '总秘会话记忆（devlog）：action=add（text 必填，tags 可选）| list。记关键决定、踩坑与结论，下次开工参考。',
+      description: '总秘会话记忆（devlog）：action=add（text 必填，tags/kind/ttlDays 可选）| list | correct（id + text，保留旧条目并标记纠正）。记关键决定、踩坑与结论，下次开工参考。',
       parameters: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['add', 'list'], description: '默认 add' },
-          text: { type: 'string', description: '记忆内容（add 必填）' },
+          action: { type: 'string', enum: ['add', 'list', 'correct'], description: '默认 add' },
+          text: { type: 'string', description: '记忆内容（add/correct 必填）' },
           tags: { type: 'array', items: { type: 'string' }, description: '标签（可选）' },
+          kind: { type: 'string', enum: ['note', 'pref', 'project', 'task', 'decision'], description: '分类（可选，默认 note）' },
+          ttlDays: { type: 'integer', minimum: 1, maximum: 365, description: '有效期天数（可选；不填=不过期）' },
+          id: { type: 'string', description: 'correct 用：要纠正的记忆编号 M1' },
         },
         additionalProperties: false,
       },
@@ -2412,15 +2621,25 @@ export function apply(ctx, config) {
       execute: async (args = {}, exec) => {
         const { sid, s } = await withSession(exec)
         if (!s) throw new Error('当前没有会话 ID，无法读写记忆')
-        const action = ['add', 'list'].includes(args?.action) ? args.action : (args?.text ? 'add' : 'list')
+        const action = ['add', 'list', 'correct'].includes(args?.action) ? args.action : (args?.text && !args?.id ? 'add' : (args?.id && args?.text ? 'correct' : 'list'))
         if (action === 'add') {
-          const m = addMemory(s, args?.text, args?.tags)
+          const m = addMemory(s, args?.text, args?.tags, { kind: args?.kind, ttlDays: args?.ttlDays })
           pushEvent(s, 'memory', `记下 ${m.id}：${clip(m.text, 36)}`)
           saveState(sid)
           return `【总秘·记下了】${m.id} ${m.text}`
         }
-        if (!s.memory.length) return '【总秘·记忆】暂无记忆。'
-        return '【总秘·记忆】\n' + s.memory.slice().reverse().map((m) => `${m.id} ${m.text}${m.tags?.length ? '｜' + m.tags.join('/') : ''}`).join('\n')
+        if (action === 'correct') {
+          const old = (s.memory || []).find((m) => m.id === String(args?.id || '').trim().toUpperCase())
+          if (!old) throw new Error('记忆不存在：' + args?.id)
+          old.correctedAt = nowIso()
+          const m = addMemory(s, args?.text, old.tags, { kind: old.kind, ttlDays: args?.ttlDays, source: 'correction', corrects: old.id, project: old.project || projectId() })
+          pushEvent(s, 'memory', `纠正 ${old.id} → ${m.id}`)
+          saveState(sid)
+          return `【总秘·记忆已纠正】${old.id} → ${m.id} ${m.text}（旧条目保留并标记）`
+        }
+        const list = activeMemory(s)
+        if (!list.length) return '【总秘·记忆】暂无记忆。'
+        return '【总秘·记忆】\n' + list.slice().reverse().map((m) => `${m.id}${m.kind && m.kind !== 'note' ? '[' + m.kind + ']' : ''} ${m.text}${m.tags?.length ? '｜' + m.tags.join('/') : ''}${m.corrects ? '（纠正 ' + m.corrects + '）' : ''}${m.expiresAt ? '｜到期 ' + m.expiresAt.slice(0, 10) : ''}`).join('\n')
       },
   })
 
@@ -2485,12 +2704,15 @@ export function apply(ctx, config) {
         for (const g of closePredictGaps(preds)) gaps.push(g)
         if (open.length) gaps.push(`还有 ${open.length} 件没做完：` + open.slice(0, 6).map((t) => `${t.id} ${STATE_LABEL[t.state]} ${t.title}`).join('；'))
         if (lastReview?.verdict === 'reject') gaps.push(`最近复核 ${lastReview.id} 被打回，还没复验：` + clip(lastReview.summary, 80))
+        if (lastReview && lastReview.verdict === 'conditional' && lastReview.independence && lastReview.independence !== 'independent') gaps.push(`最近复核 ${lastReview.id} 独立性不足（${lastReview.independence}）：模型身份不明/同模型，不能作为独立复核交付`)
+        if (lastReview && lastReview.verdict === 'pass' && lastReview.independence && lastReview.independence !== 'independent') gaps.push(`最近复核 ${lastReview.id} 独立性不足（${lastReview.independence}）`)
         if (!lastReview && s.tasks.length > 0) gaps.push('还没独立复核：重大交付前先 zongmi_review → subagent → record')
         if (open.some((t) => t.state === 'review')) gaps.push('有任务待验收：先 zongmi_task(action="review", verdict="accept"|"reject")')
         for (const t of (s.tasks || [])) { const waiting = unmetDependencies(t, s.tasks || []); if (waiting.length && t.state !== 'todo') gaps.push(`${t.id} 依赖未完成：${waiting.join('、')}`) }
         if (activeVetoes.length) gaps.push(`还有 ${activeVetoes.length} 条拦下的操作没解除：` + activeVetoes.map((v) => v.id).join('、'))
-        for (const t of s.tasks) if (t.state === 'done' && !t.evidence) gaps.push(`挂证缺失：${t.id}「${clip(t.title, 20)}」已完成但没有验证证据`)
-        for (const t of s.tasks) if (t.state === 'done' && t.evidence && evidenceWeak(t.evidence)) gaps.push(`证据太弱：${t.id}「${clip(t.title, 20)}」只写了结论，须补 diff / 原始输出 / 文件路径`)
+        for (const t of s.tasks) if (t.state === 'done' && !t.evidence && !t.evidenceId) gaps.push(`挂证缺失：${t.id}「${clip(t.title, 20)}」已完成但没有验证证据`)
+        for (const t of s.tasks) if (t.state === 'done' && t.evidence && !t.evidenceId && evidenceWeak(t.evidence)) gaps.push(`证据太弱：${t.id}「${clip(t.title, 20)}」只写了结论，须补 diff / 原始输出 / 文件路径`)
+        { const stale = staleReviewGap(s); if (stale) gaps.push(stale) }
         const out = ['【总秘·结项】']
         let replayLine = ''
         let closeVerdict = ''
@@ -2515,6 +2737,7 @@ export function apply(ctx, config) {
         if (replayLine) out.push('敛枢结项：' + closeVerdict + '（回放与验收证据已并入敛枢）')
         try { out.push('决策记录：' + decisionRecord(s)) } catch {}
         try { out.push(reflectReport(s)) } catch {}
+        try { logEvent({ type: 'delivery', verdict: gaps.length ? 'blocked' : 'ready', gaps: gaps.length }) } catch {}
         out.push('结论：' + (gaps.length ? '还不能交付——先补齐：\n- ' + gaps.join('\n- ') : '可以交付（交付前对照用户原话逐条核对）'))
         return out.join('\n')
       },
@@ -3072,6 +3295,7 @@ export function apply(ctx, config) {
             else return { kind: 'error', text: '用法：/zongmi grant|revoke [exec|operate]' }
             s.grant.at = nowIso()
             pushEvent(s, 'authority', `权限${val ? '授予' : '收回'}：${what || '全部'}`)
+            try { logEvent({ type: 'authority', exec: s.grant.exec, operate: s.grant.operate }) } catch {}
             saveState(sid)
             return { kind: 'success', text: `已${val ? '授予' : '收回'}总秘${what || '执行权与操作权'}：执行权 ${s.grant.exec ? '✓' : '✗'} · 操作权 ${s.grant.operate ? '✓' : '✗'}` }
           }

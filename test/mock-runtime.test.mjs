@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
 import { makeStorage, makeHost } from '../scripts/mock-host.mjs'
+import { makeEvidence } from './evidence-helper.mjs'
 
 const SKIP_SELF = !!process.env.ZONGMI_SELFCHECK
 const STRONG = '证据：/root/workspace/evidence-test.txt；命令输出 57 pass / 0 fail'
@@ -36,7 +37,9 @@ test('模拟运行：执行者不能自判成功——弱证据验收被拒，�
   assert.match(add, /任务已建/)
   const id = /T\d+/.exec(add)[0]
   await assert.rejects(() => h.callTool('zongmi_task', { action: 'review', id, verdict: 'accept', evidence: '已修复' }, 'mock-2'))
-  const ok = await h.callTool('zongmi_task', { action: 'review', id, verdict: 'accept', evidence: STRONG }, 'mock-2')
+  // 纯文本证据（即使带路径与数字）不再是可信证据，一律被拒
+  await assert.rejects(() => h.callTool('zongmi_task', { action: 'review', id, verdict: 'accept', evidence: STRONG }, 'mock-2'), /纯文本证据|可信证据/)
+  const ok = await h.callTool('zongmi_task', { action: 'review', id, verdict: 'accept', evidence: makeEvidence() }, 'mock-2')
   assert.match(ok, /验收通过/)
   const list = await h.callTool('zongmi_task', { action: 'list' }, 'mock-2')
   assert.match(list, /已完成/)
@@ -46,7 +49,7 @@ test('模拟运行：复核通过/拒绝与结项缺口提示', async () => {
   const h = boot('mock-3')
   const add = await h.callTool('zongmi_task', { action: 'add', title: '复核测试' }, 'mock-3')
   const id = /T\d+/.exec(add)[0]
-  await h.callTool('zongmi_task', { action: 'review', id, verdict: 'accept', evidence: STRONG }, 'mock-3')
+  await h.callTool('zongmi_task', { action: 'review', id, verdict: 'accept', evidence: makeEvidence() }, 'mock-3')
   const c1 = await h.callTool('zongmi_close', {}, 'mock-3')
   assert.match(c1, /复核|不能交付|缺口/)
   const rej = await h.callTool('zongmi_review', { action: 'record', verdict: 'reject', summary: '测试打回', reviewer: 'test-reviewer' }, 'mock-3')

@@ -24,6 +24,7 @@ test('S2：brief 生成任务单编号，record 关联 briefId 并保存材料/�
   assert.match(brief, /B1/)
   const rec = await h.callTool('zongmi_review', {
     action: 'record', verdict: 'pass', summary: '复核通过', reviewer: 'team-reviewer',
+    executor: 'lead', model: 'reviewer-model', executorModel: 'executor-model',
     briefId: 'B1', subject: 'commit abc123', materials: ['diff a..b', 'evidence.txt'], fixNote: '已修边界',
   }, 'rt-1')
   assert.match(rec, /复核已记录/)
@@ -45,13 +46,13 @@ test('S2：复核范围只限任务单范围，历史缺证任务不再拦新复
   const h = boot('rt-3', { tasks: [{ id: 'T1', title: '历史任务', state: 'done', evidence: '' }] })
   const brief = await h.callTool('zongmi_review', { action: 'brief' }, 'rt-3')
   assert.match(brief, /本次范围任务/)
-  const rec = await h.callTool('zongmi_review', { action: 'record', verdict: 'pass', summary: '当前交付通过', briefId: 'B1' }, 'rt-3')
+  const rec = await h.callTool('zongmi_review', { action: 'record', verdict: 'pass', summary: '当前交付通过', briefId: 'B1', reviewer: 'team-reviewer', executor: 'lead', model: 'reviewer-model', executorModel: 'executor-model' }, 'rt-3')
   assert.match(rec, /· pass/)
   assert.ok(!/· reject/.test(rec.split('\n')[0]), rec)
 })
 
 test('S2：不传 briefId 的旧调用仍可用且标 legacy', async () => {
   const h = boot('rt-4')
-  const rec = await h.callTool('zongmi_review', { action: 'record', verdict: 'pass', summary: '旧调用' }, 'rt-4')
+  const rec = await h.callTool('zongmi_review', { action: 'record', verdict: 'pass', summary: '旧调用', reviewer: 'team-reviewer', executor: 'lead', model: 'reviewer-model', executorModel: 'executor-model' }, 'rt-4')
   assert.match(rec, /legacy|未关联任务单/)
 })

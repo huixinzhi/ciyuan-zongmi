@@ -1,6 +1,6 @@
 {
   "name": "ciyuan-zongmi",
-  "version": "8.0.0-ciyuan.17",
+  "version": "8.1.0-ciyuan.18",
   "description": "总秘（ciyuan-zongmi）：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；Maple Code / DSH 双宿主，执行权 + 操作权全授。",
   "keywords": [
     "dsh-plugin",
