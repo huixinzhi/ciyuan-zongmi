@@ -34,6 +34,7 @@ import { buildStageSummary, reflectReport, decisionRecord } from './lib/reflect.
 import { guardErrorFallback, scanGuardDecision } from './lib/security.mjs'
 import { normalizeWorkMode, workModeProfile } from './lib/work-mode.mjs'
 import { onceAuthNeed, onceAuthTarget, grantOnceAuth, checkOnceAuth } from './lib/once-auth.mjs'
+import { normalizeAuthority } from './lib/authority.mjs'
 import { evaluateTool, getPolicy } from './lib/tool-policy.mjs'
 import { verifyTaskEvidence, summarizeEvidence, collectEvidence, gateTaskAcceptance, createEvidenceStore, sha256, evidenceSigningKey } from './lib/evidence.mjs'
 import { createEventLog } from './lib/event-log.mjs'
@@ -57,7 +58,7 @@ const TURN_STEP_CAP = 12
 const SUBSTEP_CAP = 5
 const PANEL_ID = 'ciyuan-zongmi'
 const PACKAGES_DIR = '/root/.maple-plugins/packages'
-const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto', authority: 'full', mode: 'standard', warnTokens: 650000 }
+const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto', authority: 'tiered', mode: 'standard', warnTokens: 650000 }
 const CONFIG_KEYS = ['reviewEverySteps', 'reviewer', 'instructions', 'autoExtend', 'redline', 'autonomy', 'authority', 'mode', 'warnTokens']
 
 // 不依赖 @deepseek-ai/schemastery：本地链接安装的插件解析不到宿主的 node_modules，
@@ -268,7 +269,7 @@ function normCfg(raw) {
   const steps = Number(v.reviewEverySteps)
   const warnTokens = Number(v.warnTokens)
   const aut = ['auto', 'balanced', 'ask'].includes(String(v.autonomy || '')) ? String(v.autonomy) : DEFAULTS.autonomy
-  const auth = ['full', 'ask'].includes(String(v.authority || '')) ? String(v.authority) : DEFAULTS.authority
+  const auth = normalizeAuthority(v.authority)
   const mode = normalizeWorkMode(v.mode)
   const modeSteps = workModeProfile(mode).reviewEverySteps
   return {
