@@ -60,9 +60,9 @@ test('zongmi_steps 工具：建树、执行、送验、凭证据通过', async (
   const sid = 'plat-steps'
   const h = bootPlatform('dsh-go', sid)
   let out = await h.callTool('zongmi_steps', { action: 'add', title: '理解任务' }, sid)
-  assert.match(out, /\[1\] 理解任务/)
+  assert.match(out, /\[1\.1\] 理解任务/)
   out = await h.callTool('zongmi_steps', { action: 'add', title: '分析需求', parent: '1' }, sid)
-  assert.match(out, /\[1\.1\] 分析需求/)
+  assert.match(out, /\[1\.2\] 分析需求/)
   out = await h.callTool('zongmi_steps', { action: 'start', id: '1.1' }, sid)
   assert.match(out, /执行中/)
   out = await h.callTool('zongmi_steps', { action: 'submit', id: '1.1' }, sid)
@@ -70,10 +70,13 @@ test('zongmi_steps 工具：建树、执行、送验、凭证据通过', async (
   await assert.rejects(() => h.callTool('zongmi_steps', { action: 'verify', id: '1.1' }, sid), /必须有证据/)
   out = await h.callTool('zongmi_steps', { action: 'verify', id: '1.1', evidence: '测试输出：3 pass' }, sid)
   assert.match(out, /已完成/)
+  await h.callTool('zongmi_steps', { action: 'start', id: '1.2' }, sid)
+  await h.callTool('zongmi_steps', { action: 'submit', id: '1.2' }, sid)
+  await h.callTool('zongmi_steps', { action: 'verify', id: '1.2', evidence: '证据2' }, sid)
   out = await h.callTool('zongmi_steps', { action: 'done', id: '1' }, sid)
-  assert.match(out, /理解任务（已完成）/)
+  assert.match(out, /理解需求（已完成）/)
   const list = await h.callTool('zongmi_steps', { action: 'list' }, sid)
-  assert.match(list, /进度：2\/2 完成/)
+  assert.match(list, /步骤明细进度：3\/14 完成/)
 }))
 
 test('pre-step 注入步骤进度，结项把未完成步骤列为缺口', async () => withEnv(async () => {
@@ -82,7 +85,7 @@ test('pre-step 注入步骤进度，结项把未完成步骤列为缺口', async
   await h.callTool('zongmi_steps', { action: 'add', title: '第一步' }, sid)
   const res = await h.preStep({ agent: { session: { id: sid } }, step: 1 }, { kind: 'enter', messages: [] })
   const text = (res.messages || []).map((m) => m.content?.[0]?.text || '').join('\n')
-  assert.match(text, /步骤进度：0\/1 完成/)
+  assert.match(text, /步骤进度：0\/13 完成/)
   const close = await h.callTool('zongmi_close', {}, sid)
   assert.match(close, /步骤没完成/)
 }))
@@ -98,7 +101,7 @@ test('zongmi_task 验收通过/打回联动步骤状态', async () => withEnv(as
   const ok = await h.callTool('zongmi_task', { action: 'review', id, verdict: 'accept', evidence: makeEvidence() }, sid)
   assert.match(ok, /步骤 1\.1 已联动完成/)
   const list = await h.callTool('zongmi_steps', { action: 'list' }, sid)
-  assert.match(list, /\[1\.1\] 分析需求（已完成）/)
+  assert.match(list, /\[1\.1\] 理解任务（已完成）/)
   await h.callTool('zongmi_steps', { action: 'add', title: '第二步' }, sid)
   const add2 = await h.callTool('zongmi_task', { action: 'add', title: '第二步任务', stepId: '2' }, sid)
   const id2 = /T\d+/.exec(add2)[0]
@@ -106,7 +109,7 @@ test('zongmi_task 验收通过/打回联动步骤状态', async () => withEnv(as
   const rej = await h.callTool('zongmi_task', { action: 'review', id: id2, verdict: 'reject', note: '缺测试' }, sid)
   assert.match(rej, /步骤 2 已标失败/)
   const list2 = await h.callTool('zongmi_steps', { action: 'list' }, sid)
-  assert.match(list2, /\[2\] 第二步（失败）/)
+  assert.match(list2, /\[2\] 调研现状（失败）/)
 }))
 
 test('zongmi_agents plan 把计划登记成总秘任务与步骤', async () => withEnv(async () => {

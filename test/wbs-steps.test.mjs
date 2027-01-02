@@ -21,11 +21,14 @@ test('WBS：12 个一级步骤固定（编号/名称/顺序）', () => {
   assert.deepEqual(WBS_STEPS.map((s) => s.title), NAMES)
 })
 
-test('WBS：第 13 个一级步骤被拒绝（add 抛错 + validate 报编号越界）', () => {
+test('WBS：第 13 个一级步骤被拒绝（无 parent 自动归父为子步骤 + validate 报编号越界）', () => {
   let steps = []
   for (let i = 1; i <= 12; i++) steps = addStep(steps, { title: '一级' + i }).steps
   assert.equal(steps.length, 12)
-  assert.throws(() => addStep(steps, { title: '第十三个' }), /12|第 13|固定/)
+  const r = addStep(steps, { title: '第十三个' })
+  assert.equal(r.steps.filter((s) => s.id.split('.').length === 1).length, 12, '不能产生第 13 个一级')
+  assert.equal(r.step.parent, '5', '无 parent 且 12 已满 → 自动归到所属一级（默认 5 执行实施）')
+  assert.ok(!r.steps.some((s) => s.id === '13'))
   const bad = [...steps, { id: '13', parent: '', title: '十三', status: 'todo' }]
   assert.ok(validateSteps(bad).some((e) => /13|1\.\.12/.test(e)), JSON.stringify(validateSteps(bad)))
 })
@@ -166,10 +169,10 @@ test('WBS：zongmi_steps 工具集成（add 新参数、update、list 12 一级�
   assert.match(list0, /\[12\] 复盘归档/)
   assert.match(list0, /不拆分，作为工作包/)
   await h.callTool('zongmi_steps', { action: 'add', title: '二级任务', parent: '1', description: '说明', deliverable: '交付物', acceptance: '验收', decomposition: 'split' }, sid)
-  await h.callTool('zongmi_steps', { action: 'add', title: '调研现状', description: '盘点', deliverable: '清单', acceptance: '审查', dependsOn: ['1'], decomposition: 'work-package' }, sid)
-  await h.callTool('zongmi_steps', { action: 'update', id: '1', acceptance: '更新后的验收' }, sid)
+  await h.callTool('zongmi_steps', { action: 'add', title: '调研现状', parent: '2', description: '盘点', deliverable: '清单', acceptance: '审查', dependsOn: ['1'], decomposition: 'work-package' }, sid)
+  await h.callTool('zongmi_steps', { action: 'update', id: '2.1', acceptance: '更新后的验收' }, sid)
   const st = storage.raw()[`s_${sid}__state`]
-  const s1 = st.steps.find((s) => s.id === '1')
+  const s1 = st.steps.find((s) => s.id === '2.1')
   assert.equal(s1.title, '调研现状')
   assert.equal(s1.description, '盘点')
   assert.equal(s1.deliverable, '清单')

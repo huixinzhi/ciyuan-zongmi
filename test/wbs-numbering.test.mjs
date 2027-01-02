@@ -88,7 +88,10 @@ test('编号重构：任意多子步骤都挂在一级之下，一级永远 12 �
   assert.equal(steps.filter((s) => /^1\.\d+$/.test(s.id)).length, 20)
   assert.ok(steps.every((s) => Number(String(s.id).split('.')[0]) >= 1 && Number(String(s.id).split('.')[0]) <= 12))
   assert.deepEqual(validateSteps(steps), [])
-  assert.throws(() => addStep(steps, { title: '第十三个一级' }), /12|第 13|固定/)
+  const extra = addStep(steps, { title: '第十三个一级' })
+  assert.equal(extra.steps.filter((s) => s.id.split('.').length === 1).length, 12, '无 parent 的新增自动归父，不产生第 13 个一级')
+  assert.equal(extra.step.parent, '5')
+  assert.ok(!extra.steps.some((s) => s.id === '13'))
   assert.equal(wbsPanelItems(steps).length, 12)
 })
 
