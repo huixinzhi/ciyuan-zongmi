@@ -19,7 +19,7 @@
 2. 有没有越界、影响面？
    - 代码改动面：lib/apply.mjs、lib/steps.mjs、测试与文档；工具注册契约（23 工具 / 2 命令 / 1 guard / 4 事件 / 2 section）不变，快照 harness 通过。
    - 未改审批、红线、veto、authority 策略。
-   - 修复语义：可写环境下 `_persistFailed=false`，行为同旧；存储写失败（只读 / 权限）时非只读被拒（fail-closed），只读放行。
+   - 修复语义：可写环境下 `_persistFailed=false`，行为同旧；存储写失败时只读放行、GATED 类工具被开工门禁拒。复核 B3 指出：非 GATED 的非只读工具未被该标记拦截，且 `gateHits>=2` 的自动开工分支不看该标记——缺口如实保留待整改。
    - `_persistFailed` 字段随 saveState 快照落盘（状态文件多一个布尔字段，测试断言未依赖其缺失）。
 
 3. 怎么证明没改坏？
@@ -34,7 +34,7 @@
 
 - `git diff --stat 7aa178b..HEAD` 尾部：131 files changed, 15396 insertions(+), 4374 deletions(-)。
 - 提交清单（7aa178b..989fbdf）与工作区未提交清单见 logs/r1-chain-a-raw.txt。
-- 本轮未提交：M lib/apply.mjs；新增 scripts/missing-store-probe.mjs、scripts/ro-store-probe.mjs、docs/refactor/logs/r1-gate3-extra.txt、docs/refactor/logs/r1-chain-a-raw.txt、本文件。
+- 上述改动已随提交 ffdfaaf 入库（提交后工作区干净）。
 
 ## 结论
 

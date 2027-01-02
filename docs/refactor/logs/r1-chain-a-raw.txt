@@ -96,3 +96,18 @@ lint_exit=0
 == cold-start ==
 cold-start PASS | name=ciyuan-zongmi | tools=23 | commands=总秘自检,zongmi | guards=1 | mode=standard
 cold_exit=0
+== typecheck ==
+TYPECHECK: N/A — 本仓库无 TypeScript/Flow 类型系统；以 lint（node --check）与 cold-start 导出契约替代
+typecheck_exit=0
+
+== p2-boundary（本轮原始输出）==
+✔ 边界：空输入与超长（10 万字符）输入扫描不抛且放行；危险命令藏在超长文本中仍被拦截 (17.30125ms)
+✔ 边界：状态写入中途被 SIGKILL，检查点仍可完整解析（tmp+rename 原子，不残留损坏 JSON） (118.000104ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 696.085573
