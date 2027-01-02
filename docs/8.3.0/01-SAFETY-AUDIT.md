@@ -51,10 +51,20 @@
 5. **文档不实陈述已修正**（判定行、文件清单、测试报告、变更记录）。
 6. **证据链**：新增 `docs/8.3.0/logs/` 原始日志（含命令、HEAD、退出码）；新增基线 worktree 上 P0 测试先失败的原始输出（`logs/p0-red-on-base.log`）。
 
-## 五、未覆盖风险与已知限制
+## 五、R2 复核整改（367d0a0）
 
-1. **真实宿主未实测**：Maple Code 与 DSH 两端尚未做真实宿主冒烟，全部测试基于 `scripts/mock-host.mjs` 的模拟宿主。
-2. **`plugin-entry.json` 被 `.gitignore` 忽略**：本次对 `version`、`publicConfig.mode`、`publicConfig.authority` 的修改只存在于本地工作区，未进入 git 历史；从 git 克隆构建或发布前必须确认该文件完整并随包分发。
-3. 状态/证据锁采用 15s 陈旧锁抢占策略，极端慢节点下的锁误抢风险未做压测评估。
-4. **独立复核限制**：唯一可用子代理模型与本轮执行模型同为 `deepseek-flash`，R1 结论只能算同模型盲审，不满足「不同模型独立复核」的独立性要求。
-5. **边界门仍有缺项**：空/超长输入、只读/缺失存储目录、无 dshGo 桥、中途杀进程尚未逐项留「命令 + 输出」存证（并发 6×20、8×40 与重启续接已有测试）。
+同模型盲审 R2 继续打回，已整改：
+
+1. **bash 删除命令绕过一次性授权**（根因）：`lib/once-auth.mjs` 新增 `DELETE_RE`，在命令位置识别 `rm` / `rmdir` / `unlink` / `git rm` / `Remove-Item` / `del`（`grep rm` 等文本不误判），命中即按 `delete` 类要求目标绑定一次性授权；新增 bash 文本用例与反例。
+2. **guard 审计 code 为空**（根因）：`evaluateTool` 的 6 个拒绝分支补稳定 `code`（`unknown-tool` / `orphan-session` / `exec-revoked` / `operate-revoked` / `tier-denied` / `not-bootstrapped`）；`tool-policy` 结构断言同步更新并加 `code` 值断言。
+3. **`plugin-entry.json` 未入 git**（根因）：从 `.gitignore` 移除该忽略项并纳入版本库（文件只含配置与 schema，无敏感信息）；`npm pack --dry-run` 包含它（2.2 kB）。
+4. **边界门补测**：新增 `test/p2-boundary.test.mjs`——无 dshGo 桥回退本地文件存储（按真实流程 `zongmi_brief` 开工后放行）、`DSH_HOME` 指向普通文件时目录不可创建不崩溃、空输入与 10 万字符超长输入扫描放行且危险命令仍拦截。中途杀进程仍无专项存证。
+5. **证据与 HEAD 绑定**：新增 `docs/8.3.0/logs/verify-r2fix.log`（含命令、HEAD、退出码，覆盖 verify-pstack / verify-skills）；本目录另有 `p0-red-on-base.log`（基线 P0 测试 `exit=1`）。
+6. **文档**：README 提交计数按实际更正；`03-FULL-DIFF.diff` 重新生成时排除 `docs/8.3.0`（不再嵌套旧版 diff）；04 报告删除“R1 前后两个时点”的失实表述。
+
+## 六、未覆盖风险与已知限制
+
+1. **真实宿主未实测**：Maple Code 与 DSH 两端尚未做真实宿主冒烟，全部测试基于 `scripts/mock-host.mjs` 的模拟宿主（硬约束未满足，如实披露）。
+2. 状态/证据锁采用 15s 陈旧锁抢占策略，极端慢节点下的锁误抢风险未做压测评估。
+3. **独立复核限制**：唯一可用子代理模型与本轮执行模型同为 `deepseek-flash`，复核只能算同模型盲审，不满足「不同模型独立复核」的独立性要求。
+4. **中途杀进程**仍无专项存证（并发 6×20、8×40、重启续接已有测试）；lint / 类型检查 / 冷启动脚本本仓库未配置。

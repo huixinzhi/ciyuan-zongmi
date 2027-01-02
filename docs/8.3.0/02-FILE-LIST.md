@@ -53,3 +53,10 @@
 - `test/p2-authority.test.mjs`、`test/p2-once-auth.test.mjs`
 - 文档提交另含：`TESTING.md`、`docs/8.3.0/*`、`docs/8.3.0/logs/*`、重新生成的 `03-FULL-DIFF.diff`
 - `a060a0a` 时点：32 files changed, 1172 insertions(+), 203 deletions(-)；e5de87d 在 5 个文件上改动，未新增文件
+
+## R2 整改（367d0a0）涉及文件
+
+- 修改：`lib/once-auth.mjs`（DELETE_RE 命令位置删除识别）、`lib/tool-policy.mjs`（evaluateTool 拒绝带 code）、`.gitignore`（移除 plugin-entry.json 忽略）、`test/p2-once-auth.test.mjs`、`test/p2-authority.test.mjs`、`test/tool-policy.test.mjs`
+- 新增入库：`plugin-entry.json`（此前被 .gitignore 忽略；含 version 8.3.0、publicConfig.mode/authority 与 schema）
+- 新增：`test/p2-boundary.test.mjs`
+- 文档与日志：`docs/8.3.0/01-SAFETY-AUDIT.md`、`04-TEST-REPORT.md`、`06-CHANGELOG.md`、`README.md`、`logs/verify-r2fix.log`、`03-FULL-DIFF.diff`（排除 `docs/8.3.0`）

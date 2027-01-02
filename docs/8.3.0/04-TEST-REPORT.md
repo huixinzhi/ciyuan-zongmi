@@ -7,7 +7,7 @@
 | 命令 | 退出码 | 结果 |
 |---|---|---|
 | `node scripts/verify-static.mjs` | 0 | **14 pass / 0 fail** |
-| `node --test test/*.test.mjs` | 0 | **tests 310 / pass 307 / fail 0 / skipped 3 / cancelled 0**（约 6.4s） |
+| `node --test test/*.test.mjs` | 0 | **tests 315 / pass 312 / fail 0 / skipped 3 / cancelled 0**（约 8.2s） |
 | `node bench/run.mjs` | 0 | **144/144**（security 44/44、tool-policy 20/20、evidence 20/20、review-independence 15/15、dag 15/15、injection 20/20、efficiency 10/10） |
 | `node scripts/verify-pstack.mjs` | 0 | ALL PASS |
 | `node scripts/verify-skills.mjs` | 0 | ALL PASS |
@@ -23,4 +23,12 @@
 
 ## 结论
 
-P0 安全测试全部通过（R1 整改后复测：`310 tests / 307 pass / 3 skipped / 0 fail`，静态 14/14，eval 3/3；R1 前后两个时点的原始日志见 `docs/8.3.0/logs/`，含 HEAD、命令与退出码）；全量测试、静态检查、bench、pstack/skills 校验全部通过。**真实宿主（Maple Code / DSH）未实测**，以上结果均来自 mock 宿主与离线测试，不构成真机验证。
+P0 安全测试全部通过；R2 整改后复测：`315 tests / 312 pass / 3 skipped / 0 fail`，静态 14/14，eval 3/3，bench 144/144，verify-pstack 与 verify-skills 全部 PASS；原始日志见 `docs/8.3.0/logs/`（含命令、HEAD、退出码；R1 整改日志 `verify-e5de87d.log`，R2 整改日志 `verify-r2fix.log` 与 `verify-367d0a0.log`）。**真实宿主（Maple Code / DSH）未实测**，以上结果均来自 mock 宿主与离线测试，不构成真机验证。
+
+## R2 整改（367d0a0）新增与调整的测试
+
+- `test/p2-once-auth.test.mjs`：新增 bash 文本用例——删除命令（rm / rmdir / git rm / sudo rm / 连接符后的 rm）识别为 `delete`；`echo hi`、`grep rm file.txt`、`grep rmdir file.txt` 不误判。
+- `test/p2-authority.test.mjs`：`evaluateTool` 拒绝结果带稳定 `code`（unknown-tool / orphan-session / exec-revoked / operate-revoked / tier-denied / not-bootstrapped）。
+- `test/p2-boundary.test.mjs`（新）：无 dshGo 桥回退本地文件存储并完成真实 `zongmi_brief` 开工流程；`DSH_HOME` 指向普通文件时目录不可创建不崩溃；空输入与 10 万字符超长输入扫描不抛且放行；危险命令在长文本中仍被拦截。
+- `test/tool-policy.test.mjs`：拒绝结果键集合断言更新为包含 `code`（并断言 `code === 'exec-revoked'`）。
+- 先失败后通过：新增用例在修复前实测为失败（`code` 为 undefined、删除命令识别为空），修复后 12 项专项测试全绿，全量 315/312/3/0。

@@ -30,7 +30,7 @@
 
 ## 测试
 
-- 全量：310 tests / 307 pass / 0 fail / 3 skipped（R1 整改后）；静态检查 14/14；bench 144/144；pstack 与 skills 校验全通过。
+- 全量：315 tests / 312 pass / 0 fail / 3 skipped（R2 整改后）；静态检查 14/14；bench 144/144；pstack 与 skills 校验全通过。
 - 真实宿主（Maple Code / DSH）尚未实测。
 
 ## 不受影响 / 兼容性
@@ -43,3 +43,7 @@
 - e5de87d：分级授权按档判权落地；一次性授权严格绑定目标（`*`/空不再匹配）；帮助文本补 `authorize <kind> <target>`；新增/扩展测试。
 - R1 为同模型盲审（deepseek-flash），按 reject 记录；已整改，独立模型复核仍受模型可用性限制。
 - 六件套中不实陈述（判定行、文件清单、测试数值）随本次整改更新。
+
+## 复核（R2）整改
+
+- 367d0a0：bash 文本里的删除命令（rm/rmdir/unlink/git rm/Remove-Item/del，命令位置识别）纳入一次性授权；`evaluateTool` 拒绝带稳定 code；新增边界测试（无 dshGo 桥、目录不可创建、空/超长输入）；`plugin-entry.json` 从 `.gitignore` 移除并纳入版本库；帮助与文档修正。
