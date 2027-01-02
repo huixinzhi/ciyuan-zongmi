@@ -48,6 +48,8 @@ import { WORK_CATEGORIES, noteWork, currentStamp, buildEfficiencyReminder, stale
 import { addStep, startStep, doneStep, requestVerify, verifyStep, failStep, retryStep, removeStep, renderSteps, stepProgress, normalizeSteps, completeStepFromTask } from './lib/steps.mjs'
 import { assessTask, formatAssessment } from './lib/dispatch.mjs'
 import { detectPlatform, adapterFor } from './lib/platform.mjs'
+import { DEFAULTS, CONFIG_KEYS, normCfg, clip } from './lib/config.mjs'
+export { Config } from './lib/config.mjs'
 
 export const name = 'ciyuan-zongmi'
 export const inject = ['tools', 'systemPrompt']
@@ -59,24 +61,6 @@ const TURN_STEP_CAP = 12
 const SUBSTEP_CAP = 5
 const PANEL_ID = 'ciyuan-zongmi'
 const PACKAGES_DIR = '/root/.maple-plugins/packages'
-const DEFAULTS = { reviewEverySteps: 4, reviewer: 'team-reviewer', instructions: '', autoExtend: true, redline: true, autonomy: 'auto', authority: 'tiered', mode: 'standard', warnTokens: 650000 }
-const CONFIG_KEYS = ['reviewEverySteps', 'reviewer', 'instructions', 'autoExtend', 'redline', 'autonomy', 'authority', 'mode', 'warnTokens']
-
-// 不依赖 @deepseek-ai/schemastery：本地链接安装的插件解析不到宿主的 node_modules，
-// 顶层 import 会让整个插件加载失败。这里用标准 Schema 协议给 Cordis 校验配置。
-export const Config = {
-  '~standard': {
-    version: 1,
-    vendor: 'ciyuan-zongmi',
-    validate(input) {
-      const raw = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
-      const value = {}
-      for (const key of CONFIG_KEYS) if (raw[key] !== undefined) value[key] = raw[key]
-      return { value: { ...DEFAULTS, ...value } }
-    },
-  },
-}
-
 const STATES = ['todo', 'doing', 'review', 'done', 'blocked']
 const STATE_LABEL = { todo: '待办', doing: '进行中', review: '待验收', done: '已完成', blocked: '阻塞' }
 const MAX_TASKS = 25
@@ -242,11 +226,6 @@ const SKILL_TEXT = [
   '（没有 off：总秘不可关闭，只能在设置→插件里禁用 ciyuan-zongmi 本体。）',
 ].join('\n')
 
-const clip = (value, max) => {
-  const text = String(value ?? '').replace(/\s+/g, ' ').trim()
-  if (!text) return ''
-  return text.length > max ? text.slice(0, Math.max(0, max - 1)) + '…' : text
-}
 const nowIso = () => new Date().toISOString()
 const fmtTime = (iso) => {
   try {
@@ -263,27 +242,6 @@ const fmtTokens = (n) => {
   if (v >= 1000000) return (v / 1000000).toFixed(1) + 'M'
   if (v >= 1000) return (v / 1000).toFixed(1) + 'k'
   return String(Math.round(v))
-}
-
-function normCfg(raw) {
-  const v = raw && typeof raw === 'object' ? raw : {}
-  const steps = Number(v.reviewEverySteps)
-  const warnTokens = Number(v.warnTokens)
-  const aut = ['auto', 'balanced', 'ask'].includes(String(v.autonomy || '')) ? String(v.autonomy) : DEFAULTS.autonomy
-  const auth = normalizeAuthority(v.authority)
-  const mode = normalizeWorkMode(v.mode)
-  const modeSteps = workModeProfile(mode).reviewEverySteps
-  return {
-    reviewEverySteps: Number.isFinite(steps) && steps >= 1 && steps <= 50 ? Math.floor(steps) : modeSteps,
-    reviewer: clip(v.reviewer, 40) || DEFAULTS.reviewer,
-    instructions: clip(v.instructions, 4000),
-    autoExtend: v.autoExtend === undefined ? DEFAULTS.autoExtend : v.autoExtend !== false,
-    redline: v.redline === undefined ? DEFAULTS.redline : v.redline !== false,
-    autonomy: aut,
-    authority: auth,
-    mode,
-    warnTokens: Number.isFinite(warnTokens) && warnTokens >= 1000 && warnTokens <= 2000000 ? Math.floor(warnTokens) : DEFAULTS.warnTokens,
-  }
 }
 
 const sidOf = (exec) => {

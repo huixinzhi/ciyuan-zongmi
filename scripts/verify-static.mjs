@@ -88,7 +88,8 @@ const filesField = pkg.files || []
 check('package.json 入口与打包清单完整', pkg.main === 'index.js' && pkg.exports?.['.'] === './index.js' && ['index.js', 'lib', 'pstack', 'scripts', 'plugin-entry.json'].every((p) => filesField.includes(p)), 'files=' + filesField.length)
 
 // 8) 核心配置明显错误
-const defaultsOk = /TURN_STEP_CAP\s*=\s*12/.test(indexSrc) && /SUBSTEP_CAP\s*=\s*5/.test(indexSrc) && /warnTokens:\s*650000/.test(indexSrc)
+const configSrc = readFileSync(join(ROOT, 'lib/config.mjs'), 'utf8')
+const defaultsOk = /TURN_STEP_CAP\s*=\s*12/.test(indexSrc) && /SUBSTEP_CAP\s*=\s*5/.test(indexSrc) && /warnTokens:\s*650000/.test(configSrc)
 check('核心默认值一致（步数 12/5、warnTokens 650000）', defaultsOk)
 const peWarnOk = (pe.publicConfig?.warnTokens === undefined || pe.publicConfig.warnTokens === 650000) && (pe.schema?.properties?.warnTokens?.default === undefined || pe.schema.properties.warnTokens.default === 650000)
 check('plugin-entry.json 的 warnTokens 与默认一致', peWarnOk)
