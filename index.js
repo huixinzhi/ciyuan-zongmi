@@ -317,6 +317,9 @@ let evidenceStoreSingleton = null
 let evidenceStoreDir = ''
 function evidenceSecretFor(dir) {
   try {
+    // 与 lib/evidence.mjs 的 evidenceSigningKey 同一规则：env 优先，其次 evidence.key（与兼容段共用）
+    const env = process.env.ZONGMI_EVIDENCE_SECRET
+    if (typeof env === 'string' && env.trim()) return env.trim()
     const p = join(dir, 'evidence.key')
     if (existsSync(p)) { const k = readFileSync(p, 'utf8').trim(); if (k) return k }
     mkdirSync(dir, { recursive: true })
@@ -915,36 +918,10 @@ export function apply(ctx, config) {
               return { reason: fb.reason }
             }
           }
-          // 子代理/子会话：顺着 session header.parentSession（或嵌套 parent execution）找到主会话
-          const ownerOf = (ex) => {
-            try {
-              const h = ex?.agent?.session?.header
-              if (h && typeof h.parentSession === 'string' && h.parentSession) return h.parentSession
-              const p = ex?.parent?.agent?.session?.id
-              if (typeof p === 'string' && p) return p
-            } catch {}
-            return ''
-          }
           try { recordParent(exec?.agent?.session) } catch {}
-          const ownerSid = ownerOf(exec)
-          const ancestorMain = (start) => {
-            let cur = start
-            const seen = new Set()
-            for (let i = 0; i < 16 && typeof cur === 'string' && cur && !seen.has(cur); i++) {
-              if (mainSessions.has(cur)) return cur
-              seen.add(cur)
-              const next = sessionParents.get(cur)
-              if (!next) return ''
-              cur = next
-            }
-            return ''
-          }
-          const stateSidFor = () => {
-            if (sid && mainSessions.has(sid)) return sid
-            if (sid) { const a = ancestorMain(sid); if (a) return a }
-            if (ownerSid) { const a = ancestorMain(ownerSid); if (a) return a }
-            return ''
-          }
+          // 会话映射统一走模块级 helper（ownerOfExec / ancestorMainSid / stateSidOfExec），guard 与 tools/result 共用
+          const ownerSid = ownerOfExec(exec)
+          const stateSidFor = () => stateSidOfExec(exec)
           // 内置硬红线：全局生效（主会话 / 子代理 / 未登记会话都拦）；只认主会话的放行列表
           if (cfg.redline && REDLINE_TOOLS.has(exec.name)) {
             const hit = shouShuRedline(exec.name, txt)
@@ -1110,15 +1087,18 @@ export function apply(ctx, config) {
             if (store) store.record(collectEvidence({ exec, result, startedAt: toolStarts.get(exec) ?? null }))
           }
         } catch {}
+        const directSid = sidOf(exec)
         const sid = stateSidOfExec(exec)
         const s = sid ? cache.get(sid) : null
         if (!s) return
+        // 子代理（映射到祖先主会话）只归并 workSeq；其余统计/摘要/liveTurn 只记主会话自身调用，避免子代理输出污染主会话
+        const direct = directSid === sid
         try {
           const pol = getPolicy(exec?.name)
           const cats = pol?.categories || []
           const isZongmi = String(exec?.name || '').startsWith('zongmi_')
           if (!result?.isError && !isZongmi && cats.some((c) => WORK_CATEGORIES.includes(c))) noteWork(s, exec?.name)
-          if (!isZongmi) {
+          if (!isZongmi && direct) {
             const sum = summarizeToolResult({ tool: String(exec?.name || ''), args: exec?.arguments, text: String(textOfContent(result?.content) || ''), prevKey: s.lastToolKey || '' })
             s.lastToolKey = sum.key
             s.dupTool = sum.dup ? (s.dupTool || 0) + 1 : 0
@@ -1128,6 +1108,7 @@ export function apply(ctx, config) {
             }
           }
         } catch {}
+        if (direct) {
         s.stats.toolCalls = (s.stats.toolCalls || 0) + 1
         if (result?.isError) s.stats.toolErrors = (s.stats.toolErrors || 0) + 1
         try {
@@ -1150,6 +1131,7 @@ export function apply(ctx, config) {
             : (txt.length > 40 && latin >= 40 && han < latin / 3)
           if (heavy) s.langAlert = true
         } catch {}
+        }
       } catch {}
     })
     probe.resultHook = true
@@ -1587,7 +1569,10 @@ export function apply(ctx, config) {
     const sid = sidOf(exec)
     if (!sid) return { sid: '', s: null }
     recordParent(exec?.agent?.session)
-    mainSessions.add(sid)
+    // 子会话（带 parentSession 的 agent）不作为主会话登记；只有真正的主会话才加入 mainSessions
+    const hdr = exec?.agent?.session?.header
+    const isChild = !!(hdr && typeof hdr.parentSession === 'string' && hdr.parentSession)
+    if (!isChild) mainSessions.add(sid)
     const s = await loadSession(sid)
     if (opts.register && s && !s.bootstrapped) s.bootstrapped = true
     return { sid, s }

@@ -73,3 +73,15 @@ test('正常连续调用不误拦：同一 guard 多次放行', () => {
     assert.ok(!r || !r.reason, `第 ${i + 1} 次应放行`)
   }
 })
+
+test('未登记主会话：找不到主会话时非只读调用失败关闭，只读放行', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zongmi-guard-orphan-'))
+  process.env.DSH_HOME = dir
+  const h = makeHost(makeStorage(join(dir, 'store.json')))
+  apply(h.ctx, {})
+  const denied = h.guard(exec('unknown-1', 'bash', { command: 'echo hi' }))
+  assert.ok(denied && denied.reason, '未登记主会话的 bash 应被拒绝')
+  assert.match(denied.reason, /孤儿|找不到主会话/)
+  const readOnly = h.guard(exec('unknown-1', 'glob', { pattern: '*' }))
+  assert.ok(!readOnly || !readOnly.reason, '只读工具应放行')
+})

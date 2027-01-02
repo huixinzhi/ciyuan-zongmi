@@ -13,6 +13,9 @@ import {
   gateTaskAcceptance,
   verifyEvidence,
   verifyRecordSignature,
+  verifyLegacySignature,
+  signRecord,
+  stableStringify,
   writeEvidence,
 } from '../lib/evidence.mjs'
 
@@ -335,6 +338,58 @@ test('兼容路线：collectEvidence({cmd}) 真实执行命令并自签，verify
     assert.equal(failed.code, 'failed')
     assert.equal(verifyEvidence(failRec, { requireGit: false, requirePass: false }).ok, true)
   } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('HMAC 防降级：去 sigAlg 重算旧式自签不得通过验收；校验不创建密钥', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ciyuan-evidence-hmac-'))
+  const oldHome = process.env.DSH_HOME
+  const oldSecret = process.env.ZONGMI_EVIDENCE_SECRET
+  try {
+    delete process.env.ZONGMI_EVIDENCE_SECRET
+    process.env.DSH_HOME = dir
+    const rec = collectEvidence({ cmd: 'echo hmac', cwd: dir })
+    assert.equal(rec.sigAlg, 'hmac-sha256')
+    assert.equal(verifyRecordSignature(rec), true)
+    assert.equal(verifyEvidence(rec, { requireGit: false }).ok, true)
+
+    // 篡改后改用无密钥 sha256 自签（去掉 sigAlg）：legacy 可识别但验收必须拒绝
+    const { sig: _s, sigAlg: _a, ...body } = rec
+    const forgedBody = { ...body, cmd: 'echo forged' }
+    const forged = { ...forgedBody, sig: sha256(stableStringify(forgedBody)) }
+    assert.equal(verifyLegacySignature(forged), true)
+    assert.equal(verifyRecordSignature(forged), false)
+    const vf = verifyEvidence(forged, { requireGit: false })
+    assert.equal(vf.ok, false)
+    assert.equal(vf.code, 'legacy-signature')
+
+    // 保留 sigAlg 改 body：HMAC 不匹配
+    const tampered = { ...rec, cmd: 'echo tampered' }
+    assert.equal(verifyRecordSignature(tampered), false)
+    const vt = verifyEvidence(tampered, { requireGit: false })
+    assert.equal(vt.ok, false)
+    assert.equal(vt.code, 'signature-mismatch')
+
+    // 校验路径不创建密钥文件
+    const home2 = mkdtempSync(join(tmpdir(), 'ciyuan-evidence-hmac2-'))
+    process.env.DSH_HOME = home2
+    process.env.ZONGMI_EVIDENCE_SECRET = 'probe-secret'
+    const rec2 = collectEvidence({ cmd: 'echo probe', cwd: home2 })
+    delete process.env.ZONGMI_EVIDENCE_SECRET
+    assert.equal(verifyRecordSignature(rec2), false)
+    assert.equal(existsSync(join(home2, 'ciyuan-zongmi', 'evidence', 'evidence.key')), false)
+    rmSync(home2, { recursive: true, force: true })
+
+    // 密钥不可用：签名必须抛错，不得静默降级为 sha256
+    const blocker = join(dir, 'not-a-dir')
+    writeFileSync(blocker, 'x')
+    process.env.DSH_HOME = blocker
+    assert.throws(() => signRecord({ v: 1 }), /证据签名失败/)
+  } finally {
+    process.env.DSH_HOME = oldHome
+    if (oldSecret === undefined) delete process.env.ZONGMI_EVIDENCE_SECRET
+    else process.env.ZONGMI_EVIDENCE_SECRET = oldSecret
     rmSync(dir, { recursive: true, force: true })
   }
 })

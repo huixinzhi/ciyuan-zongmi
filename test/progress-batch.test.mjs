@@ -21,11 +21,16 @@ const entry = process.env.CIYUAN_ROOT
   : new URL('../index.js', import.meta.url)
 const { apply } = await import(entry.href)
 
+const BASELINE_DSH_HOME = process.env.DSH_HOME
+
 function host(t, storage = new Map(), services = {}) {
   // 每个 host 实例独立 DSH_HOME：同进程多个用例共用 sid 'isolated-test'，检查点/事件落盘会相互污染
   const hostHome = mkdtempSync(join(tmpdir(), 'ciyuan-batch-host-'))
   process.env.DSH_HOME = hostHome
-  t.after(() => { try { rmSync(hostHome, { recursive: true, force: true }) } catch {} })
+  t.after(() => {
+    try { process.env.DSH_HOME = BASELINE_DSH_HOME } catch {}
+    try { rmSync(hostHome, { recursive: true, force: true }) } catch {}
+  })
   const session = { id: 'isolated-test' }, agent = { session, id: session.id }
   const scope = { sessionId: session.id }, tools = new Map(), events = new Map()
   const go = {
