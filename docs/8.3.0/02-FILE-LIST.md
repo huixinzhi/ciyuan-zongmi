@@ -75,3 +75,8 @@
 - 新增：`scripts/kill-mid-write.mjs`、`scripts/ro-home-probe.mjs`、`scripts/cold-start.mjs`、`scripts/lint.mjs`、`scripts/typecheck.mjs`
 - 日志：`docs/8.3.0/logs/red-r3-meta.log`、`docs/8.3.0/logs/verify-r4.log`
 - 归属更正：`verify-final.log` 由 `c5fbf49` 提交；`real-dsh-web-830*.log` 由 `da0f983` 提交（非 `1b29935`）
+
+## R5 整改（762d4c9）涉及文件
+
+- 修改：`index.js`（fileStoreOf 原子写 renameSync/unlinkSync）、`test/p2-boundary.test.mjs`（落盘解析/无 .tmp/只读断言精确化）
+- 文档与日志：`docs/8.3.0/01-SAFETY-AUDIT.md`、`04-TEST-REPORT.md`、`06-CHANGELOG.md`、`README.md`、`02-FILE-LIST.md`、`logs/verify-r5.log`、`03-FULL-DIFF.diff`；根 `README.md`、`TESTING.md`

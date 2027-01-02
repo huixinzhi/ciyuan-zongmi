@@ -7,7 +7,7 @@
 | 命令 | 退出码 | 结果 |
 |---|---|---|
 | `node scripts/verify-static.mjs` | 0 | **14 pass / 0 fail** |
-| `node --test test/*.test.mjs` | 0 | **tests 318 / pass 315 / fail 0 / skipped 3 / cancelled 0**（R3 整改后） |
+| `node --test test/*.test.mjs` | 0 | **tests 318 / pass 315 / fail 0 / skipped 3 / cancelled 0** |
 | `node bench/run.mjs` | 0 | **144/144**（security 44/44、tool-policy 20/20、evidence 20/20、review-independence 15/15、dag 15/15、injection 20/20、efficiency 10/10） |
 | `node scripts/verify-pstack.mjs` | 0 | ALL PASS |
 | `node scripts/verify-skills.mjs` | 0 | ALL PASS |
@@ -26,7 +26,7 @@
 
 ## 结论
 
-P0 安全测试全部通过；R2 整改后复测：`318 tests / 315 pass / 3 skipped / 0 fail`，静态 14/14，eval 3/3，bench 144/144，verify-pstack 与 verify-skills 全部 PASS；原始日志见 `docs/8.3.0/logs/`（含命令、HEAD、退出码；R1 整改日志 `verify-e5de87d.log`，R2 整改日志 `verify-r2fix.log` 与 `verify-r2docs.log`；最终验证日志 `verify-final.log`）。**真实宿主**：DSH web profile 已做启动加载验证（见下）；Maple Code 未测；其余测试来自 mock 宿主。
+P0 安全测试全部通过；复测：`318 tests / 315 pass / 3 skipped / 0 fail`，静态 14/14，eval 3/3，bench 144/144，verify-pstack 与 verify-skills 全部 PASS；原始日志见 `docs/8.3.0/logs/`（含命令、HEAD、退出码；R1 整改日志 `verify-e5de87d.log`，R2 整改日志 `verify-r2fix.log` 与 `verify-r2docs.log`；最终验证日志 `verify-final.log`）。**真实宿主**：DSH web profile 已做启动加载验证（见下）；Maple Code 未测；其余测试来自 mock 宿主。
 
 ## R2 整改（367d0a0）新增与调整的测试
 
@@ -71,3 +71,11 @@ P0 安全测试全部通过；R2 整改后复测：`318 tests / 315 pass / 3 ski
 - **只读探针断言精确化**：nonReadReason 断言改为 `/总秘开工门禁/`。
 - **证据绑定约定**（H2）：验证日志的 HEAD 记录的是「生成日志时的提交」（含全部代码/测试/脚本）；之后只追加文档、日志与 diff，代码不变；`git diff <日志HEAD>..HEAD --stat` 可验证仅文档变化。把日志自身提交进 git 必然推进 HEAD，因此「日志 HEAD == 当前 HEAD」在结构上不可能，本目录以该约定为准。
 - **文档统一**：04 数字统一 318/315；根 README 测试数字；01 旧「无存证/未配置」表述加注已由 R4 补齐；02 归属更正；docs README 提交清单补 493d165/abdadd2/dc75ce7；备份易失说明；后续 verify 日志用完整命令行。
+
+## R6 复验后的未覆盖项（如实）
+
+- fileStore 原子写已实现（tmp+rename），但**没有独立可证伪的 SIGKILL 实验**（无桥状态文件小、写入快；state-store 的 SIGKILL 实验不可直接外推）。
+- fileStore 的并发写与新实例重启读回无专项测试（state-store 有并发 8×40 测试）。
+- Maple Code 未测（本机只有 DSH）；DSH 仅启动加载 + HTTP 401，未做 `/总秘自检` 交互冒烟。
+- Node 20/22 兼容未验证（真机 Node v24.22.3）。
+- 证据绑定约定已写，`git diff 6bd734e..HEAD --stat` 的原始输出见 `logs/verify-r6.log`。

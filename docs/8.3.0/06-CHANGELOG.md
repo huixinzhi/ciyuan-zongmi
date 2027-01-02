@@ -55,3 +55,9 @@
 ## 复核（R4）整改
 
 - 2ca8d88：边界测试补强（无桥落盘断言、Node 权限模型只读存储目录、SIGKILL 原子写、存储不可创建精确断言）；新增 lint / cold-start / typecheck（N/A）脚本与 npm scripts；文档同步修订。
+
+## 复核（R5）与（R6）整改
+
+- 762d4c9：fileStoreOf 无桥回退主存储改 tmp+rename 原子写；无桥落盘断言（可解析、无 .tmp 残留、bootstrapped）；只读探针断言精确化 `/总秘开工门禁/`。
+- 6bd734e / 09172ff / e0cd64d：R5 文档（数字统一、归属、提交清单、证据绑定约定、备份易失说明）、verify-r5.log、diff。
+- R6 复验：多数项证实；剩余为 fileStore 原子写的可证伪实验缺失、fileStore 并发/重启边界、Maple Code 与 DSH 交互冒烟（环境限制）、文档小项（本段补齐）。

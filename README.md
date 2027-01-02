@@ -8,7 +8,7 @@
 
 - 手机从链接导入：在 **设置 → 插件 → 从链接导入插件** 填入 `.tgz` 直链，不要填 Release 页面地址。当前版本链接：
 
-  `https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.3.0/ciyuan-zongmi-8.3.0.tgz`
+  （发布后可用：`https://github.com/huixinzhi/ciyuan-zongmi/releases/download/v8.3.0/ciyuan-zongmi-8.3.0.tgz`；发布前请用 [Release](https://github.com/huixinzhi/ciyuan-zongmi/releases) 页）
 
 - 手机从本地导入：下载 [Release](https://github.com/huixinzhi/ciyuan-zongmi/releases) 的 `.tgz` → 设置 → 插件 → 从本地导入 → 重启宿主。
 - 电脑（DSH 桌面 / CLI）：下载 `-pc.zip` 解压，按 [README-电脑端.md](README-电脑端.md) 运行 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）。
