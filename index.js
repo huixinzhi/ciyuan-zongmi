@@ -25,7 +25,7 @@ import {
   detectIntentVeto, intentVetoHit, panShuText, reviewConvergence, reviewLine, closeReplay, xiaoShuText,
 } from './lib/shu.mjs'
 import { createShuAccess } from './lib/shu-io.mjs'
-import { REVIEW_GATES, evidenceWeak, gateAcceptEvidence, INTERROGATE_CHECKS, reviewIndependence } from './lib/review-gates.mjs'
+import { REVIEW_GATES, evidenceWeak, gateAcceptEvidence, INTERROGATE_CHECKS, reviewIndependence, reviewerIdentity } from './lib/review-gates.mjs'
 import { gateTurnStep, stepCapNotice } from './lib/turn-steps.mjs'
 import { pstackIndex, pstackSearch, pstackRead, pstackHint } from './lib/pstack.mjs'
 import { routeTask, formatRoute } from './lib/skill-router.mjs'
@@ -2466,7 +2466,10 @@ export function apply(ctx, config) {
           let verdict = ['pass', 'conditional', 'reject'].includes(args?.verdict) ? args.verdict : null
           if (!verdict) throw new Error('verdict 必须是 pass | conditional | reject')
           const summary = clip(args?.summary, LIMITS.reviewSummary) || '（未写摘要）'
-          const reviewer = clip(args?.reviewer, 60) || cfg.reviewer || DEFAULTS.reviewer
+          const hostReviewer = reviewerIdentity(exec)
+          const declaredReviewer = clip(args?.reviewer, 60) || cfg.reviewer || DEFAULTS.reviewer
+          const reviewer = hostReviewer.isReviewer && hostReviewer.name ? hostReviewer.name : declaredReviewer
+          const reviewerSource = hostReviewer.isReviewer ? 'host-context' : 'self-reported'
           const model = clip(args?.model, 60)
           const items = Array.isArray(args?.items) ? args.items.slice(0, 12).map((x) => clip(x, 160)).filter(Boolean) : []
           const subject = clip(args?.subject, 200) || briefRec?.goal || ''
@@ -2481,7 +2484,7 @@ export function apply(ctx, config) {
           if (independence.block && verdict === 'pass') throw new Error(`【总秘·复核拒绝】不满足独立复核条件：${independence.note}。请换独立复核者、声明 model 与 executorModel 后重新 record。`)
           const durationMs = Number.isFinite(Number(args?.durationMs)) ? Math.max(0, Math.floor(Number(args.durationMs))) : null
           while (s.reviews.length >= MAX_REVIEWS) s.reviews.shift()
-          const rec = { id: 'R' + s.nextReview++, at: nowIso(), verdict, summary, reviewer, model, durationMs, items, briefId: briefRec?.id || '', subject, materials, fixNote, executor, executorModel, originalTask, independence: independence.level, independenceNote: independence.note, stamp: currentStamp(s), finalAccept: verdict === 'pass' }
+          const rec = { id: 'R' + s.nextReview++, at: nowIso(), verdict, summary, reviewer, reviewerSource, model, durationMs, items, briefId: briefRec?.id || '', subject, materials, fixNote, executor, executorModel, originalTask, independence: independence.level, independenceNote: independence.note, stamp: currentStamp(s), finalAccept: verdict === 'pass' }
           s.reviews.push(rec)
           if (verdict === 'reject') {
             try {
