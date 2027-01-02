@@ -1,0 +1,82 @@
+== git log --oneline 7aa178b..HEAD（HEAD=4325a87a62910a6f7d95307dbfb0c40d6b62c5bd）==
+4325a87 docs: B5 收尾证据（sync-verify4 绑定 7c3ba5d、任务验收导出、推送无凭据说明）
+7c3ba5d docs: 763b548 插件目录同步验证
+d38933c docs: B5 证据与文档修补（763b548 静态四项、red 退出码重做、14 文档同步）
+763b548 docs: 新一轮插件目录同步验证（带命令与退出码）
+cdca76c docs: 14 自检文档同步最新提交与全量日志
+0b4a32b docs: device 门禁先红后绿对照证据
+7b77a41 fix(guard): device 类非只读也走状态不可写门禁；探针与边界测试补 device 断言；文档同步
+17efd98 docs: 插件目录同步与 cold-start 验证记录（bc1e394）
+bc1e394 fix(guard): 状态不可写门禁覆盖全部非只读工具；brief 保存改 await；补边界测试与探针断言
+582581b docs: 复核 B3 意见——精确 fail-closed 范围并补 typecheck/边界原始输出
+ffdfaaf fix(guard): 只读 store 持久化失败 fail-closed；门3 两场景探针与链A自检记录
+989fbdf refactor(M4-3): apply 整块搬到 lib/apply.mjs，index.js 变 3 行薄入口；同步测试/脚本文本目标
+9d660cf refactor(M4-3): zongmi_premortem 与 zongmi_foresee 抽到 lib/tools/{premortem,foresee}.mjs（工厂注入依赖；契约快照不变）
+1d14c5d refactor(M4-3): zongmi_skill/orchestrate/understand + probePackages 抽离（lib/tools/*, lib/plugins-probe.mjs；static/pstack 接线测试同步）
+59acbd3 refactor(M4-3): zongmi_tradeoff 抽到 lib/tools/tradeoff.mjs（工厂注入 output；契约快照不变）
+3479695 refactor(M4-3): zongmi_reframe 抽到 lib/tools/reframe.mjs（工厂注入 withSession/TOOL_OUTPUT；契约快照不变）
+5e4c2a4 test(m4-3): 注册契约快照 harness（23 工具/2 命令/1 guard/4 事件/2 section）+ fixture
+44227f2 docs(refactor): R1 补充整改证据（5258fc4）
+5258fc4 fix(wbs): 迁移补缺失一级 + 压平口径测试；NUMBERING 更正；red-before.log 入库；门3 留证
+f82618c docs(refactor): R1 复核整改记录 e03a151 与报告数字更新
+e03a151 fix(wbs): done 后允许补送验（一级进度可达 12/12）；补 80 上限与 verified 测试
+b88abcd refactor(M5-1): 清理 lib/event-log.mjs 未被引用的 writeJsonAtomic 与导入
+0161337 docs(refactor): M4-2 报告补提交号与验证数据
+f0ba753 refactor(M4-2): 自检逻辑抽到 lib/selfcheck.mjs（index 减 60 行，新增 2 测试，文本断言同步）
+8d8a695 docs(refactor): 最终重构报告（10-REPORT.md）
+fb83ef4 feat(wbs): 一级固定 1..12——子步骤归位、旧 13+ 数据迁移（保留状态/证据/id 映射）、12 项可折叠面板与回归测试
+b55ab88 feat(agent-scaling): 实现语义化动态扩缩容——统一角色分类、用户约束解析、复杂度/领域/并行/依赖/冲突人数评估、无空成员与串行化、透明化输出；补实现报告
+a9e0469 test(agent-scaling): 根因报告 + 语义化扩缩容设计 + 先红契约测试（evaluateAgentScaling 尚未实现）
+3e9c9f6 feat(steps): WBS 12 一级步骤实现——固定 12 步、空位分配拒绝第 13、三级上限、新字段持久化、双层进度、工作包验收、zongmi_steps update/新参数
+6f94973 refactor(M4-1): 抽出提示词常量到 lib/prompts.mjs 与格式化纯函数到 lib/format.mjs（文本与行为保持）；thresholds 测试同步；模块 4 报告
+bfce735 test(WBS): 12 一级步骤 WBS 设计文档 + 失败测试（先红）
+17fbac6 docs(8.3.0): dsh-go 插件目录与 web profile 更新到 8.3.0 最新包（含 M1–M3）；验证记录与非 git 目录测试说明
+6a6e59c refactor(M3): 配置集中到 lib/config.mjs（DEFAULTS/CONFIG_KEYS/Config/normCfg/clip）；index.js 保留 Config 导出；同步静态检查与阈值测试目标；模块 3 报告
+85617f8 refactor(M2): 抽取 lib/hash.mjs 统一 sha256 纯函数（audit-log/evidence/event-log 去重；证据导出保留）；不合并差异哈希链，模块 2 报告
+c2cbb97 refactor(M1): 抽取 lib/file-lock.mjs 统一文件锁与 sleepSync（evidence/state-store/event-log 去重，保留原超时文案）；基线文档与模块 1 报告
+6d4c18d docs(8.3.0): verify-r7.log（完整命令、修正后的 diff 证据、9 命令退出码）
+df416c8 docs(8.3.0): R7 整改——01 增 R7 复验段（conditional）、docs README 提交归类修正
+cd3f6b2 docs(8.3.0): 重新生成完整 diff（排除 docs）
+63fbfe4 docs(8.3.0): verify-r6.log（HEAD、9 命令、退出码、证据绑定 diff 输出）
+5d4a435 docs(8.3.0): R6 复验整改文档（04 时点标注清理、06/02 R5 段、README 提交清单与发布链接说明、未覆盖项、01 范围）
+e0cd64d docs(8.3.0): 重新生成完整 diff（含 R5 原子写修复，排除 docs）
+09172ff docs(8.3.0): verify-r5.log（完整命令行、HEAD、退出码）
+6bd734e docs(8.3.0): R5 复核整改文档（原子写说明、证据绑定约定、数字统一 318/315、归属与提交清单、备份易失说明）
+762d4c9 fix(P2): R5 整改——fileStoreOf 无桥回退主存储改 tmp+rename 原子写（SIGKILL 不留半截状态）；无桥落盘断言内容可解析/无 .tmp 残留；只读探针断言精确化
+dc75ce7 docs(8.3.0): 重新生成完整 diff（含 R4 测试与脚本，排除 docs）
+abdadd2 docs(8.3.0): R4 验证日志（HEAD、9 项命令与退出码，含 lint/typecheck/cold-start）
+493d165 docs(8.3.0): R4 复核整改文档（318/315、边界与 lint/cold-start/typecheck、verify-final 绑定说明、README 残留修正、提交清单、red-r3 元数据）
+2ca8d88 fix(test): R4 整改——边界测试补强（无桥落盘断言、Node 权限模型只读存储目录、SIGKILL 原子写、存储不可创建精确断言）；新增 lint/cold-start/typecheck 脚本与 npm scripts
+c2fa56d docs(8.3.0): 重新生成完整 diff（含 R3 整改，排除 docs/8.3.0）
+c5fbf49 docs(8.3.0): 当前 HEAD 最终验证日志（命令、HEAD、退出码）
+8e4fae6 docs(8.3.0): R3 复核整改文档（测试 316/313、真机证据补强、plugin-entry 已入库表述、提交清单、p0-red 完整 HEAD）
+1b29935 fix(P2): R3 整改——once-auth 改用真实命令文本（argCommandText，修 JSON.stringify 破坏命令位置锚点导致 guard 真接线不生效）；边界测试改真断言；补 not-bootstrapped 断言与一次性授权端到端测试；保存 red-r3 失败日志
+da0f983 docs(8.3.0): 真机加载验证记录（DSH web profile 装入 8.3.0 起临时实例成功，HTTP 401 需认证；token 打码）；日志入库
+7f6c672 chore(8.3.0): .gitignore 放行 docs/8.3.0/logs/*.log，验证原始日志纳入版本库
+6d963e4 docs(8.3.0): 重新生成完整 diff（排除 docs/8.3.0，不再嵌套旧版 diff）
+de8ed06 docs(8.3.0): R2 整改文档修订（数字 315/312、风险清单、提交计数、边界与 plugin-entry 说明）
+367d0a0 fix(P2): R2 整改——bash 删除命令纳入一次性授权（命令位置识别防绕过）、evaluateTool 拒绝带稳定 code（审计不再为空）、边界测试（无 dshGo 桥/目录不可创建/空与超长输入）、plugin-entry.json 纳入版本库（.gitignore 移除）+ 测试
+6bdcbab docs(8.3.0): 重新生成完整 diff（含 R1 整改与证据日志）
+8b53225 docs(8.3.0): R1 复核整改——六件套修订、验证原始日志与基线 P0 失败演示
+e5de87d fix(P2): 复核 R1 整改——分级授权按等级判权落地（tiered 追加检查，full 保持旧行为）、一次性授权严格绑定目标（星号/空目标不再匹配）、帮助文本补 authorize + 回归测试
+74f0a0c docs(8.3.0): 补完整 git diff（7aa178b 到 8.3.0 文档提交）
+07d4d52 docs(8.3.0): 交付六件套（审计报告、文件清单、测试报告、回滚方案、变更记录）并补 TESTING 基线
+a060a0a release: 8.3.0 版本号与安装链接升级（README 工具数按实际 23 个更正）
+518a417 P2: 真实任务评测框架（lib/eval-runner.mjs + scripts/eval-run.mjs + 测试）
+89af75f P2: index.js 分模块——guard 纯函数抽到 lib/guard-helpers.mjs；新增导出与工具注册兼容快照测试
+d28de3f P2: index.js 去重——isReviewerExec 改为复用 lib/tool-policy.isReviewerExecution（保留导出名，兼容调用方）
+ad76a67 P2: 分级授权（authority 默认 tiered；按类别分 read/operate/exec/high）+ 回归测试
+1ce149e P2: 目标绑定一次性授权（删除/发布/生产操作需匹配目标授权，用一次即消耗；/zongmi authorize <kind> <target> 发放）+ 回归测试
+cba66b1 P2: light/standard/strict 工作模式（流程参数，不改高风险安全门槛）+ 配置/插件 schema + 回归测试
+7cca7f6 P1: reviewer 身份来自宿主上下文（reviewerIdentity + reviewerSource 标记，宿主身份优先于参数自报）+ 回归测试
+a58116c P1: reviewer 身份只信宿主 preset 字段（不再用名字/角色字符串匹配）+ 回归测试
+0d30ac6 P1: 文件存储并发读改写加跨进程锁（writeCheckpoint 锁内读 rev + rename 原子写）+ 并发丢更新回归测试
+85bfbc2 P1: 记忆 provenance/confidence/status + 全局记忆写入来源限制（agent 不可写全局）+ 纠正链状态 + 回归测试
+ba16b88 test(evidence): 多进程并发记录与写入失败回归测试（6 进程 × 20 条，id 唯一/链完整）
+b658aef P1: 证据跨进程互斥（文件锁 + 写入后回读校验 + 失败不返回成功）+ 三级证据 tier（execution/artifact/acceptance）
+b850930 P0: guard 失败关闭（扫描异常/无效、状态未加载拒绝非只读）+ 工具策略统一（todo_write/send_message/job_kill 授权、手机读写区分、security 复用 tool-policy）+ 回归测试
+== git status --porcelain ==
+
+== git diff --stat 7aa178b..HEAD | tail -1 ==
+143 files changed, 15858 insertions(+), 4374 deletions(-)
+== 备注：本文件生成于 4325a87；此后仅文档/日志提交，代码树自 763b548 起未变 ==

@@ -33,8 +33,8 @@
 ## diff 摘要
 
 - `git diff --stat 7aa178b..HEAD` 尾部：131 files changed, 15396 insertions(+), 4374 deletions(-)。
-- 提交清单（7aa178b..763b548）与工作区未提交清单见 logs/r1-chain-a-raw.txt。
-- 上述改动已随提交 ffdfaaf、bc1e394、17efd98、7b77a41、0b4a32b、cdca76c、763b548、d38933c、7c3ba5d 入库（工作区干净）。
+- 提交清单（7aa178b..763b548）与工作区未提交清单见 logs/r1-chain-a-raw.txt；完整提交清单（7aa178b..4325a87）见 logs/commit-list-7aa178b-4325a87.txt；代码树自 763b548 起未变（git diff --stat 763b548..HEAD -- lib test scripts 为空）。
+- 上述改动已随提交 ffdfaaf、bc1e394、17efd98、7b77a41、0b4a32b、cdca76c、763b548、d38933c、7c3ba5d、4325a87 入库（工作区干净）；4325a87 及此后为文档/日志提交，代码树自 763b548 起未变。
 
 ## 结论
 
