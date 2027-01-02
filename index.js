@@ -348,11 +348,16 @@ function checkpointStoreFor() {
   } catch { return null }
 }
 const toolStarts = new WeakMap()
-function isReviewerExec(exec) {
+export function isReviewerExec(exec) {
   try {
-    const h = exec?.agent?.session?.header || {}
-    const bits = [h.agentName, h.agentType, h.role, h.name, h.title, exec?.agent?.name, exec?.agent?.role, exec?.agent?.id].filter((x) => typeof x === 'string').join(' ').toLowerCase()
-    return /review|复核|审查/.test(bits)
+    const a = exec && typeof exec.agent === 'object' ? exec.agent : {}
+    const sess = a.session && typeof a.session === 'object' ? a.session : {}
+    const h = sess.header && typeof sess.header === 'object' ? sess.header : {}
+    const presets = [a.preset, a.agentPreset, h.preset, h.agentPreset]
+      .filter((x) => typeof x === 'string')
+      .map((x) => x.trim().toLowerCase())
+    if (!presets.length) return false
+    return presets.some((p) => p === 'reviewer' || /(^|[-_])reviewer($|[-_])|^review[-_]|[-_]reviewer[-_]/.test(p))
   } catch { return false }
 }
 
