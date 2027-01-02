@@ -1,9 +1,12 @@
 diff --git a/.gitignore b/.gitignore
-index 7955326..fe67012 100644
+index 7955326..04dbe05 100644
 --- a/.gitignore
 +++ b/.gitignore
-@@ -7,7 +7,6 @@ plugins.orig.json
+@@ -5,9 +5,9 @@ plugins.new.json
+ plugins.orig.json
+ *.tgz
  *.log
++!docs/8.3.0/logs/*.log
  /test-host.mjs
  smoke-real-host.mjs
 -plugin-entry.json
@@ -44,23 +47,24 @@ index 4a61d33..652f827 100644
  - 手机从本地导入：下载 [Release](https://github.com/huixinzhi/ciyuan-zongmi/releases) 的 `.tgz` → 设置 → 插件 → 从本地导入 → 重启宿主。
  - 电脑（DSH 桌面 / CLI）：下载 `-pc.zip` 解压，按 [README-电脑端.md](README-电脑端.md) 运行 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）。
 diff --git a/TESTING.md b/TESTING.md
-index 20b6c68..454496f 100644
+index 20b6c68..8556aeb 100644
 --- a/TESTING.md
 +++ b/TESTING.md
-@@ -58,3 +58,11 @@ npm run test:api
+@@ -58,3 +58,12 @@ npm run test:api
  - `node --test test/*.test.mjs` → 269 项 / 266 通过 / 3 跳过（3 真实 API；原面板时序用例已修复并在 `test/progress-batch.test.mjs` 通过；新增 `test/progress-refresh.test.mjs` 3 项）
  - `node bench/run.mjs` → 144/144
  - `node scripts/verify-static.mjs` 14/14、`verify-pstack` 20/20、`verify-skills` 13/13
 +
 +## 8.3.0 基线
-+- `node --test test/*.test.mjs` → 315 项 / 312 通过 / 3 跳过（3 真实 API）
++- `node --test test/*.test.mjs` → 316 项 / 313 通过 / 3 跳过（3 真实 API）
 +- `node bench/run.mjs` → 144/144
 +- `node scripts/verify-static.mjs` 14/14、`verify-pstack` 20/20、`verify-skills` 13/13
 +- `node scripts/eval-run.mjs` → 3 项任务全部 PASS
 +- R1 整改复测（e5de87d）：全量 310/307/3/0，静态 14/14，eval 3/3
 +- R2 整改复测（367d0a0）：全量 315/312/3/0，静态 14/14，eval 3/3，bench 144/144，verify-pstack / verify-skills 全 PASS
++- R3 整改复测（1b29935）：全量 316/313/3/0，静态 14/14，eval 3/3，bench 144/144，verify-pstack / verify-skills 全 PASS
 diff --git a/index.js b/index.js
-index d8e5683..10536ec 100644
+index d8e5683..48f4dcb 100644
 --- a/index.js
 +++ b/index.js
 @@ -1,4 +1,4 @@
@@ -111,7 +115,7 @@ index d8e5683..10536ec 100644
    '（没有 off：总秘不可关闭，只能在设置→插件里禁用 ciyuan-zongmi 本体。）',
  ].join('\n')
  
-@@ -266,30 +270,22 @@ function normCfg(raw) {
+@@ -266,36 +270,37 @@ function normCfg(raw) {
    const steps = Number(v.reviewEverySteps)
    const warnTokens = Number(v.warnTokens)
    const aut = ['auto', 'balanced', 'ask'].includes(String(v.autonomy || '')) ? String(v.autonomy) : DEFAULTS.autonomy
@@ -147,7 +151,22 @@ index d8e5683..10536ec 100644
  const sidOf = (exec) => {
    try {
      return exec?.sessionId || exec?.agent?.session?.id || exec?.agent?.sessionId || exec?.scope?.sessionId || exec?.parent?.sessionId || ''
-@@ -348,52 +344,8 @@ function checkpointStoreFor() {
+   } catch { return '' }
+ }
+ const argText = (args) => { try { const s = JSON.stringify(args ?? {}); return typeof s === 'string' ? s : null } catch { return null } }
++// once-auth / 删除识别要用真实命令文本，而不是 JSON 序列化后的字符串（后者引号会破坏命令位置锚点）
++const argCommandText = (args, fallback = '') => {
++  if (args && typeof args === 'object' && !Array.isArray(args)) {
++    for (const k of ['command', 'cmd', 'input', 'text']) {
++      if (typeof args[k] === 'string' && args[k].trim()) return args[k]
++    }
++  }
++  return fallback
++}
+ 
+ function auditSecurity(entry) {
+   try {
+@@ -348,52 +353,8 @@ function checkpointStoreFor() {
    } catch { return null }
  }
  const toolStarts = new WeakMap()
@@ -202,7 +221,7 @@ index d8e5683..10536ec 100644
  
  export function apply(ctx, config) {
    let dshGoService = null
-@@ -850,6 +802,7 @@ export function apply(ctx, config) {
+@@ -850,6 +811,7 @@ export function apply(ctx, config) {
      s._loaded = false
      cache.set(sid, s)
      const p = (async () => {
@@ -210,7 +229,7 @@ index d8e5683..10536ec 100644
        try {
          let raw
          const scope = getScope(sid)
-@@ -859,8 +812,9 @@ export function apply(ctx, config) {
+@@ -859,8 +821,9 @@ export function apply(ctx, config) {
          if (raw && typeof raw === 'object') Object.assign(s, normalizeState(raw), { _loaded: true })
        } catch (e) {
          log(`读取会话状态失败：${e?.message ?? e}`)
@@ -221,7 +240,7 @@ index d8e5683..10536ec 100644
        notify()
        pokeFeeds(sid)
        return s
-@@ -1000,8 +954,15 @@ export function apply(ctx, config) {
+@@ -1000,8 +963,15 @@ export function apply(ctx, config) {
            }
            const s = cache.get(stateSid)
            if (!s || !s._loaded) {
@@ -239,7 +258,7 @@ index d8e5683..10536ec 100644
            }
            if (s.liveTurn && GATED.has(exec.name) && exec.agent?.session?.id === stateSid) {
              const turnGate = gateTurnStep({ step: s.liveTurn.step || 0, substeps: s.liveTurn.substeps || 0, gated: true, cap: TURN_STEP_CAP, substepCap: SUBSTEP_CAP })
-@@ -1012,25 +973,21 @@ export function apply(ctx, config) {
+@@ -1012,25 +982,21 @@ export function apply(ctx, config) {
              }
              if (turnGate.substep) s.liveTurn.substeps = turnGate.substep
            }
@@ -277,13 +296,14 @@ index d8e5683..10536ec 100644
            if (policyResult.allow && reviewerExec) {
              const cats = policyResult.categories || []
              if (cats.some((c) => c !== 'read')) policyResult = { allow: false, code: 'reviewer-readonly', reason: `【总秘·工具权限】复核角色只读，不能调用需要权限的工具「${exec.name}」。` }
-@@ -1042,6 +999,20 @@ export function apply(ctx, config) {
+@@ -1042,6 +1008,21 @@ export function apply(ctx, config) {
              try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: policyResult.code }) } catch {}
              return { reason: policyResult.reason }
            }
-+          const onceKind = onceAuthNeed({ name: exec.name, categories: getPolicy(exec.name)?.categories || [], text: txt || '' })
++          const onceText = argCommandText(exec.arguments, txt || '')
++          const onceKind = onceAuthNeed({ name: exec.name, categories: getPolicy(exec.name)?.categories || [], text: onceText })
 +          if (onceKind) {
-+            const onceTarget = onceAuthTarget({ name: exec.name, args: exec.arguments, text: txt || '' })
++            const onceTarget = onceAuthTarget({ name: exec.name, args: exec.arguments, text: onceText })
 +            const onceCheck = checkOnceAuth(Array.isArray(s.onceGrants) ? s.onceGrants : [], { kind: onceKind, target: onceTarget })
 +            if (!onceCheck.ok) {
 +              probe.guardDenied++
@@ -298,7 +318,7 @@ index d8e5683..10536ec 100644
            const gatedNow = GATED.has(exec.name) || getPolicy(exec.name)?.gated === true
            if (!s.bootstrapped && gatedNow) {
              probe.guardDenied++
-@@ -2456,7 +2427,10 @@ export function apply(ctx, config) {
+@@ -2456,7 +2437,10 @@ export function apply(ctx, config) {
            let verdict = ['pass', 'conditional', 'reject'].includes(args?.verdict) ? args.verdict : null
            if (!verdict) throw new Error('verdict 必须是 pass | conditional | reject')
            const summary = clip(args?.summary, LIMITS.reviewSummary) || '（未写摘要）'
@@ -310,7 +330,7 @@ index d8e5683..10536ec 100644
            const model = clip(args?.model, 60)
            const items = Array.isArray(args?.items) ? args.items.slice(0, 12).map((x) => clip(x, 160)).filter(Boolean) : []
            const subject = clip(args?.subject, 200) || briefRec?.goal || ''
-@@ -2471,7 +2445,7 @@ export function apply(ctx, config) {
+@@ -2471,7 +2455,7 @@ export function apply(ctx, config) {
            if (independence.block && verdict === 'pass') throw new Error(`【总秘·复核拒绝】不满足独立复核条件：${independence.note}。请换独立复核者、声明 model 与 executorModel 后重新 record。`)
            const durationMs = Number.isFinite(Number(args?.durationMs)) ? Math.max(0, Math.floor(Number(args.durationMs))) : null
            while (s.reviews.length >= MAX_REVIEWS) s.reviews.shift()
@@ -319,7 +339,7 @@ index d8e5683..10536ec 100644
            s.reviews.push(rec)
            if (verdict === 'reject') {
              try {
-@@ -3320,7 +3294,7 @@ export function apply(ctx, config) {
+@@ -3320,7 +3304,7 @@ export function apply(ctx, config) {
            `构建：${BUILD_TAG} · 实时任务 jobs ${jobsSvc || optional(ctx, 'jobs') ? '✓' : '待注入'} · 原生压缩 ${compactionSvc ? '✓' : '待注入'}`,
            `宿主：${getDshGo() ? 'dshGo 桥（Maple Code / DSH-Go）' : 'DSH / 其他（无 dshGo 桥）'} · 平台适配：${hostPlatform().label}（${hostPlatform().platform}）· 存储：${getDshGo()?.storage ? 'dshGo 存储' : (fileStoreOf() ? '本地文件 ' + fileStoreOf().dir : '不可用（仅内存）')}`,
            `缓存会话 ${cache.size} · 主会话 ${mainSessions.size} · 动态目录 ${extra.length} 个额外包 · 自动开工 ${probe.autoBoots} 次`,
@@ -328,7 +348,7 @@ index d8e5683..10536ec 100644
          ]
          if (s) lines.push(`本会话：开工${s.bootstrapped ? '是' : '否'} · 任务 ${s.tasks.length} · 拦下 ${s.vetoes.filter((v) => v.status === 'active').length} · 预测 ${s.predictions.length} · 复核 ${s.reviews.length} · 存储≈${stateBytes(s)} 字节`)
          try { lines.push(`全局：偏好 ${profile.prefs.length} 条`) } catch {}
-@@ -3440,7 +3414,7 @@ export function apply(ctx, config) {
+@@ -3440,7 +3424,7 @@ export function apply(ctx, config) {
      }))
      cmdCtx.effect(() => cmdCtx.commands.register({
        name: 'zongmi',
@@ -337,7 +357,7 @@ index d8e5683..10536ec 100644
        input: { hint: '（默认自检）| status | decide <文本> | veto <关键词>|<原因> | release <id> | help' },
        handler: async (invocation, extra) => {
          try {
-@@ -3483,6 +3457,19 @@ export function apply(ctx, config) {
+@@ -3483,6 +3467,19 @@ export function apply(ctx, config) {
              saveState(sid)
              return { kind: 'success', text: `已${val ? '授予' : '收回'}总秘${what || '执行权与操作权'}：执行权 ${s.grant.exec ? '✓' : '✗'} · 操作权 ${s.grant.operate ? '✓' : '✗'}` }
            }
@@ -1900,10 +1920,10 @@ index 0000000..07ccbcc
 +})
 diff --git a/test/p2-authority.test.mjs b/test/p2-authority.test.mjs
 new file mode 100644
-index 0000000..594c188
+index 0000000..aac6ed6
 --- /dev/null
 +++ b/test/p2-authority.test.mjs
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,82 @@
 +// P2 分级授权：authority 默认 tiered，类别分级 read / operate / exec / high。
 +import test from 'node:test'
 +import assert from 'node:assert/strict'
@@ -1984,14 +2004,15 @@ index 0000000..594c188
 +  assert.equal(evaluateTool({ name: 'todo_write', auth: { exec: true, operate: false } }).code, 'operate-revoked')
 +  assert.equal(evaluateTool({ name: 'web_search', auth: { exec: true, operate: false }, authority: 'tiered' }).code, 'tier-denied')
 +  assert.equal(evaluateTool({ name: 'web_search', mainKnown: false }).code, 'orphan-session')
++  assert.equal(evaluateTool({ name: 'bash', auth: { exec: true, operate: true }, bootstrapped: false }).code, 'not-bootstrapped')
 +})
 diff --git a/test/p2-boundary.test.mjs b/test/p2-boundary.test.mjs
 new file mode 100644
-index 0000000..ba86270
+index 0000000..4922be4
 --- /dev/null
 +++ b/test/p2-boundary.test.mjs
-@@ -0,0 +1,56 @@
-+// P2 边界门（复核 R1/R2 缺项）：无 dshGo 桥回退、存储目录不可创建、空/超长输入。
+@@ -0,0 +1,55 @@
++// P2 边界门（复核 R1/R2/R3 缺项）：无 dshGo 桥回退、存储目录不可创建、空/超长输入。
 +import test from 'node:test'
 +import assert from 'node:assert/strict'
 +import { mkdtempSync, writeFileSync } from 'node:fs'
@@ -2018,33 +2039,32 @@ index 0000000..ba86270
 +  return h
 +}
 +
-+test('边界：无 dshGo 桥时回退本地文件存储，guard 正常工作', async () => {
++test('边界：无 dshGo 桥时回退本地文件存储，bash 删除命令经真实 guard 要求一次性授权', async () => {
 +  const sid = 'boundary-nobridge'
 +  const h = await bootNoBridge(sid)
-+  const denied = h.guard({ name: 'rm', arguments: { path: '/tmp/x' }, agent: { session: { id: sid } } })
-+  assert.ok(denied && denied.reason, `需要授权的删除应被拒：${JSON.stringify(denied)}`)
++  const denied = h.guard({ name: 'bash', arguments: { command: 'rmdir /tmp/x' }, agent: { session: { id: sid } } })
++  assert.ok(denied && /一次性授权/.test(denied.reason || ''), `bash 删除命令应要求一次性授权：${JSON.stringify(denied)}`)
 +  const allowed = h.guard({ name: 'web_search', arguments: { query: 'x' }, agent: { session: { id: sid } } })
 +  assert.ok(!allowed || !allowed.reason, `无桥时开工后应放行：${JSON.stringify(allowed)}`)
 +})
 +
-+test('边界：存储目录不可创建时不崩溃，guard 仍可判定', async () => {
++test('边界：存储目录不可创建时非只读被拒并给出原因（fail-closed，不崩溃）', async () => {
 +  const sid = 'boundary-home-file'
 +  const h = await bootNoBridge(sid, { homeFile: true, noBrief: true })
 +  const ro = h.guard({ name: 'read', arguments: { path: 'a' }, agent: { session: { id: sid } } })
 +  assert.ok(!ro || !ro.reason, `只读应放行：${JSON.stringify(ro)}`)
 +  let res
 +  assert.doesNotThrow(() => { res = h.guard({ name: 'web_search', arguments: { query: 'x' }, agent: { session: { id: sid } } }) })
-+  assert.ok(res === undefined || res === null || typeof res === 'object' || typeof res === 'string', '不应抛出')
++  assert.ok(res && /状态|开工|授权|加载/.test(res.reason || ''), `存储不可用时非只读应被拒并给出原因：${JSON.stringify(res)}`)
 +})
 +
-+test('边界：空输入与超长（10 万字符）输入扫描不抛且放行', () => {
++test('边界：空输入与超长（10 万字符）输入扫描不抛且放行；危险命令藏在超长文本中仍被拦截', () => {
 +  assert.equal(scanGuardDecision(['exec'], '', scanArguments).allow, true)
 +  const long = 'echo ' + 'a'.repeat(100000)
 +  let r
 +  assert.doesNotThrow(() => { r = scanGuardDecision(['exec'], long, scanArguments) })
 +  assert.equal(r.allow, true)
-+  // 危险命令在长文本中仍被拦截
-+  const danger = 'rm ' + '-rf'.repeat(1) + ' /'
++  const danger = 'echo ' + 'a'.repeat(100000) + ' ; ' + 'rm ' + '-rf'.repeat(1) + ' /'
 +  assert.equal(scanGuardDecision(['exec'], danger, scanArguments).allow, false)
 +})
 diff --git a/test/p2-eval.test.mjs b/test/p2-eval.test.mjs
@@ -2207,14 +2227,19 @@ index 0000000..934fc59
 +})
 diff --git a/test/p2-once-auth.test.mjs b/test/p2-once-auth.test.mjs
 new file mode 100644
-index 0000000..cf4d07f
+index 0000000..1b0e02f
 --- /dev/null
 +++ b/test/p2-once-auth.test.mjs
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,74 @@
 +// P2 目标绑定一次性授权。
 +import test from 'node:test'
 +import assert from 'node:assert/strict'
 +import { ONCE_AUTH_KINDS, onceAuthNeed, onceAuthTarget, grantOnceAuth, checkOnceAuth } from '../lib/once-auth.mjs'
++import { mkdtempSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { apply } from '../index.js'
++import { makeStorage, makeHost } from '../scripts/mock-host.mjs'
 +
 +test('P2 一次性授权：识别删除 / 发布 / 生产操作', () => {
 +  assert.deepEqual([...ONCE_AUTH_KINDS], ['delete', 'publish', 'prod'])
@@ -2255,6 +2280,30 @@ index 0000000..cf4d07f
 +  assert.equal(onceAuthNeed({ name: 'bash', categories: ['exec'], text: 'echo hi' }), '')
 +  assert.equal(onceAuthNeed({ name: 'bash', categories: ['exec'], text: 'grep rm file.txt' }), '')
 +  assert.equal(onceAuthNeed({ name: 'bash', categories: ['exec'], text: 'grep rmdir file.txt' }), '')
++})
++
++test('P2 端到端：bash {command:"rmdir /tmp/x"} 经 guard 触发一次性授权，授权后放行一次再消耗', async () => {
++  const dir = mkdtempSync(join(tmpdir(), 'zmi-once-e2e-'))
++  process.env.DSH_HOME = dir
++  const sid = 'once-e2e'
++  const file = join(dir, 'store.json')
++  const storage = makeStorage(file)
++  storage.raw()[`s_${sid}__state`] = { bootstrapped: true, tasks: [], vetoes: [], predictions: [], reviews: [], memory: [], grant: { exec: true, operate: true } }
++  writeFileSync(file, JSON.stringify(storage.raw()))
++  const h = makeHost(storage)
++  apply(h.ctx, {})
++  for (const sec of h.sections) { try { sec.text({ scope: { session: { id: sid } } }) } catch {} }
++  h.guard({ name: 'read', arguments: { path: 'README.md' }, agent: { session: { id: sid } } })
++  await new Promise((r) => setTimeout(r, 40))
++  const call = (command) => h.guard({ name: 'bash', arguments: { command }, agent: { session: { id: sid } } })
++  const denied = call('rmdir /tmp/x')
++  assert.ok(denied && /一次性授权/.test(denied.reason || ''), `应要求一次性授权：${JSON.stringify(denied)}`)
++  const grant = await h.callCommand('zongmi', 'authorize delete rmdir /tmp/x', sid)
++  assert.equal(grant.kind, 'success', JSON.stringify(grant))
++  const ok = call('rmdir /tmp/x')
++  assert.ok(!ok || !ok.reason, `授权后应放行一次：${JSON.stringify(ok)}`)
++  const again = call('rmdir /tmp/x')
++  assert.ok(again && /一次性授权/.test(again.reason || ''), `用后应再次被拒：${JSON.stringify(again)}`)
 +})
 diff --git a/test/security-guard.test.mjs b/test/security-guard.test.mjs
 index 873b66f..a8ce423 100644
