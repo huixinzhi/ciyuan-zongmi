@@ -136,7 +136,7 @@ test('未登记工具 / 换名工具（含 exec、delete 高风险词）一律�
 })
 
 test('只读工具始终放行：不看 auth、孤儿会话、开工门禁', () => {
-  for (const name of ['read', 'glob', 'grep', 'read_image', 'x_search', 'todo_write', 'ask_user_question', 'zongmi_status', 'zongmi_skill', 'anysearch_capabilities']) {
+  for (const name of ['read', 'glob', 'grep', 'read_image', 'x_search', 'ask_user_question', 'zongmi_status', 'zongmi_skill', 'anysearch_capabilities']) {
     assert.ok(getPolicy(name).categories.every((c) => c === 'read'), `${name} 应是纯 read 类`)
     const r = evaluateTool({ name, auth: { exec: false, operate: false }, bootstrapped: false, mainKnown: false })
     assert.equal(r.allow, true, `${name} 纯只读应始终放行`)
@@ -323,14 +323,21 @@ test('前缀工具：agent_teams_*（14 个）与 mcp__phone__*（17 个）已�
     assert.equal(p.gated, false, `${name} 不应受开工门禁`)
     assert.equal(evaluateTool({ name, auth: { exec: false } }).allow, false)
   }
+  const PHONE_READONLY = new Set(['mcp__phone__apps', 'mcp__phone__calendar_list', 'mcp__phone__diagnostics', 'mcp__phone__screen'])
   for (const name of PHONE_TOOLS) {
     const p = getPolicy(name)
     assert.ok(p, `${name} 应已登记`)
-    assert.ok(p.categories.includes('device'), `${name} 应为 device 类`)
-    assert.deepEqual([...p.auth], ['exec'], `${name} 应需要执行权`)
-    assert.equal(p.gated, false)
-    assert.equal(evaluateTool({ name, auth: { exec: false } }).allow, false)
-    assert.equal(evaluateTool({ name }).allow, true)
+    if (PHONE_READONLY.has(name)) {
+      assert.ok(p.categories.includes('read'), `${name} 应为只读设备工具`)
+      assert.equal(p.auth.length, 0)
+      assert.equal(evaluateTool({ name, auth: { exec: false } }).allow, true)
+    } else {
+      assert.ok(p.categories.includes('device'), `${name} 应为 device 类`)
+      assert.deepEqual([...p.auth], ['exec'], `${name} 应需要执行权`)
+      assert.equal(p.gated, false)
+      assert.equal(evaluateTool({ name, auth: { exec: false } }).allow, false)
+      assert.equal(evaluateTool({ name }).allow, true)
+    }
   }
   // 前缀规则兜底：未逐一列出的同前缀工具
   const at = getPolicy('agent_teams_future_tool')

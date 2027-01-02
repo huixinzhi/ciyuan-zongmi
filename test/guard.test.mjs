@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { apply } from '../index.js'
 import { makeStorage, makeHost } from '../scripts/mock-host.mjs'
 
-function boot(sid) {
+async function boot(sid) {
   const dir = mkdtempSync(join(tmpdir(), 'zongmi-guard-'))
   process.env.DSH_HOME = dir
   const file = join(dir, 'store.json')
@@ -18,12 +18,14 @@ function boot(sid) {
   if (!h.guards.length) throw new Error('guard 未注册')
   // 模拟宿主组装系统提示词时把主会话登记进 mainSessions（真实宿主由 systemPrompt section 触发）
   for (const sec of h.sections) { try { sec.text({ scope: { session: { id: sid } } }) } catch {} }
+  h.guard({ name: 'read', arguments: { path: 'README.md' }, agent: { session: { id: sid } } })
+  await new Promise((r) => setTimeout(r, 40))
   return h
 }
 const exec = (sid, name, args = {}) => ({ name, arguments: args, agent: { session: { id: sid } } })
 
-test('危险命令拦截：普通命令放行，破坏性命令被 guard 拒绝', () => {
-  const h = boot('guard-1')
+test('危险命令拦截：普通命令放行，破坏性命令被 guard 拒绝', async () => {
+  const h = await boot('guard-1')
   const ok = h.guard(exec('guard-1', 'bash', { command: 'echo hello' }))
   assert.ok(!ok || !ok.reason, '正常命令应放行')
   const bad = h.guard(exec('guard-1', 'bash', { command: ['rm', '-rf', '/'].join(' ') }))
@@ -32,7 +34,7 @@ test('危险命令拦截：普通命令放行，破坏性命令被 guard 拒绝'
 })
 
 test('执行权撤回：/zongmi revoke exec 后 guard 拒绝动手，grant 恢复', async () => {
-  const h = boot('guard-2')
+  const h = await boot('guard-2')
   const rev = await h.callCommand('zongmi', 'revoke exec', 'guard-2')
   assert.match(rev.text, /收回.*执行权|执行权.*✗/)
   let r = h.guard(exec('guard-2', 'bash', { command: 'echo hi' }))
@@ -45,7 +47,7 @@ test('执行权撤回：/zongmi revoke exec 后 guard 拒绝动手，grant 恢�
 })
 
 test('操作权撤回：改文件/跑命令类工具被拒，grant 恢复', async () => {
-  const h = boot('guard-3')
+  const h = await boot('guard-3')
   await h.callCommand('zongmi', 'revoke operate', 'guard-3')
   const w = h.guard(exec('guard-3', 'write', { path: '/tmp/x', content: 'x' }))
   assert.ok(w && w.reason, '撤回操作权后写文件应被拒')
@@ -56,7 +58,7 @@ test('操作权撤回：改文件/跑命令类工具被拒，grant 恢复', asyn
 })
 
 test('用户硬否决：命中关键词的调用被拒，无关调用放行', async () => {
-  const h = boot('guard-4')
+  const h = await boot('guard-4')
   const v = await h.callCommand('zongmi', 'veto danger|测试否决', 'guard-4')
   assert.match(v.text, /否决/)
   const hit = h.guard(exec('guard-4', 'bash', { command: 'echo danger' }))
@@ -66,15 +68,15 @@ test('用户硬否决：命中关键词的调用被拒，无关调用放行', as
   assert.ok(!safe || !safe.reason)
 })
 
-test('正常连续调用不误拦：同一 guard 多次放行', () => {
-  const h = boot('guard-5')
+test('正常连续调用不误拦：同一 guard 多次放行', async () => {
+  const h = await boot('guard-5')
   for (let i = 0; i < 3; i++) {
     const r = h.guard(exec('guard-5', 'bash', { command: 'echo ok' }))
     assert.ok(!r || !r.reason, `第 ${i + 1} 次应放行`)
   }
 })
 
-test('未登记主会话：找不到主会话时非只读调用失败关闭，只读放行', () => {
+test('未登记主会话：找不到主会话时非只读调用失败关闭，只读放行', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'zongmi-guard-orphan-'))
   process.env.DSH_HOME = dir
   const h = makeHost(makeStorage(join(dir, 'store.json')))
@@ -105,7 +107,7 @@ test('子会话经过 pre-step 与 systemPrompt 不会登记为主会话：非�
 })
 
 test('主会话已登记时子代理 guard 映射回主会话：撤权后同样被拒', async () => {
-  const h = boot('guard-sub-main')
+  const h = await boot('guard-sub-main')
   await h.callCommand('zongmi', 'revoke exec', 'guard-sub-main')
   await new Promise((r) => setTimeout(r, 30))
   const sub = { name: 'bash', arguments: { command: 'echo hi' }, agent: { session: { id: 'sub-guard', header: { parentSession: 'guard-sub-main' } } } }

@@ -31,7 +31,7 @@ import { pstackIndex, pstackSearch, pstackRead, pstackHint } from './lib/pstack.
 import { routeTask, formatRoute } from './lib/skill-router.mjs'
 import { canTaskTransition, taskTemplateFor, unmetDependencies } from './lib/task-flow.mjs'
 import { buildStageSummary, reflectReport, decisionRecord } from './lib/reflect.mjs'
-import { guardErrorFallback } from './lib/security.mjs'
+import { guardErrorFallback, scanGuardDecision } from './lib/security.mjs'
 import { evaluateTool, getPolicy } from './lib/tool-policy.mjs'
 import { verifyTaskEvidence, summarizeEvidence, collectEvidence, gateTaskAcceptance, createEvidenceStore, sha256, evidenceSigningKey } from './lib/evidence.mjs'
 import { createEventLog } from './lib/event-log.mjs'
@@ -850,6 +850,7 @@ export function apply(ctx, config) {
     s._loaded = false
     cache.set(sid, s)
     const p = (async () => {
+      s._loadError = ''
       try {
         let raw
         const scope = getScope(sid)
@@ -859,8 +860,9 @@ export function apply(ctx, config) {
         if (raw && typeof raw === 'object') Object.assign(s, normalizeState(raw), { _loaded: true })
       } catch (e) {
         log(`读取会话状态失败：${e?.message ?? e}`)
+        s._loadError = String(e?.message ?? e)
       }
-      s._loaded = true
+      s._loaded = !s._loadError
       notify()
       pokeFeeds(sid)
       return s
@@ -1000,8 +1002,15 @@ export function apply(ctx, config) {
           }
           const s = cache.get(stateSid)
           if (!s || !s._loaded) {
-            if (stateSid !== sid) loadSession(stateSid).catch(() => {})
-            return undefined
+            loadSession(stateSid).catch(() => {})
+            const cats = getPolicy(exec.name)?.categories || []
+            const pureRead = cats.length > 0 && cats.includes('read') && cats.every((c) => c === 'read' || c === 'device')
+            if (pureRead) return undefined
+            probe.guardDenied++
+            try { auditSecurity({ event: 'policy-deny', code: 'state-not-loaded', tool: String(exec.name || '?'), denied: true }) } catch {}
+            try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: 'state-not-loaded' }) } catch {}
+            try { auditEvent({ type: 'policy-deny', tool: String(exec.name || '?'), code: 'state-not-loaded' }) } catch {}
+            return { reason: `【总秘·状态未就绪】主会话状态尚未加载完成，已拒绝这次非只读操作（工具 ${exec.name}）。加载完成后重新调用即可；若持续失败请联系用户。` }
           }
           if (s.liveTurn && GATED.has(exec.name) && exec.agent?.session?.id === stateSid) {
             const turnGate = gateTurnStep({ step: s.liveTurn.step || 0, substeps: s.liveTurn.substeps || 0, gated: true, cap: TURN_STEP_CAP, substepCap: SUBSTEP_CAP })
@@ -1012,21 +1021,17 @@ export function apply(ctx, config) {
             }
             if (turnGate.substep) s.liveTurn.substeps = turnGate.substep
           }
-          try {
-            const cats = getPolicy(exec.name)?.categories || []
-            if (cats.includes('exec')) {
-              const inj = scanArguments(txt || '')
-              if (inj && inj.hit) {
-                const why = inj.command?.hit ? '命令注入/危险命令' : (inj.traversal?.hit ? '路径穿越/敏感路径' : '提示词注入')
-                probe.guardDenied++
-                s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
-                try { auditSecurity({ event: 'policy-deny', code: 'injection', tool: String(exec.name || '?'), denied: true, detail: why }) } catch {}
-                try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: 'injection' }) } catch {}
-                try { auditEvent({ type: 'policy-deny', tool: String(exec.name || '?'), code: 'injection' }) } catch {}
-                return { reason: `【总秘·注入防御】参数命中${why}，已拒绝（工具 ${exec.name}）。请换成合规参数或请用户确认。` }
-              }
-            }
-          } catch {}
+          const scanCats = getPolicy(exec.name)?.categories || []
+          const scanDecision = scanCats.includes('exec') ? scanGuardDecision(scanCats, txt || '', scanArguments) : { allow: true }
+          if (!scanDecision.allow) {
+            const scanCode = scanDecision.invalid ? 'scan-error' : 'injection'
+            probe.guardDenied++
+            s.stats.guardDenied = (s.stats.guardDenied || 0) + 1
+            try { auditSecurity({ event: 'policy-deny', code: scanCode, tool: String(exec.name || '?'), denied: true }) } catch {}
+            try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: scanCode }) } catch {}
+            try { auditEvent({ type: 'policy-deny', tool: String(exec.name || '?'), code: scanCode }) } catch {}
+            return { reason: scanDecision.reason }
+          }
           // 统一权限引擎：所有登记工具按注册表判权；未登记工具默认拒绝；撤权覆盖所有登记工具
           const auth = authOf(s, cfg)
           const reviewerExec = isReviewerExec(exec)

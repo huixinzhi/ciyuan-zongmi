@@ -62,7 +62,7 @@ test('风险分类：执行/写入/网络/未知工具默认高风险，只读�
   assert.equal(classifyExec({ name: 'never_seen_tool' }).high, true)
   assert.equal(classifyExec({ name: 'read' }).high, false)
   assert.equal(classifyExec({ name: 'zongmi_status' }).high, false)
-  assert.equal(classifyExec({ name: 'web_search' }).high, false)
+  assert.equal(classifyExec({ name: 'web_search' }).high, true)
 })
 
 test('guard 异常兜底：高风险拒绝、只读放行', () => {
