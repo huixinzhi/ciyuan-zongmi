@@ -27,7 +27,7 @@ index 3fcaf15..149e57d 100644
  ## 最快：跑安装脚本
  
 diff --git a/README.md b/README.md
-index 4a61d33..652f827 100644
+index 4a61d33..7322e40 100644
 --- a/README.md
 +++ b/README.md
 @@ -2,13 +2,13 @@
@@ -46,11 +46,20 @@ index 4a61d33..652f827 100644
  
  - 手机从本地导入：下载 [Release](https://github.com/huixinzhi/ciyuan-zongmi/releases) 的 `.tgz` → 设置 → 插件 → 从本地导入 → 重启宿主。
  - 电脑（DSH 桌面 / CLI）：下载 `-pc.zip` 解压，按 [README-电脑端.md](README-电脑端.md) 运行 `install-dsh.sh`（Mac/Linux）或 `install-dsh.ps1`（Windows）。
+@@ -41,7 +41,7 @@
+ ## 验证
+ 
+ ```bash
+-npm test          # 269 项：266 通过 / 3 跳过（真实 API）/ 0 失败
++npm test          # 318 项：315 通过 / 3 跳过（真实 API）/ 0 失败
+ npm run test:all  # 静态 14 项 + 离线测试
+ npm run verify:pstack   # 20 项
+ npm run verify:skills   # 13 项
 diff --git a/TESTING.md b/TESTING.md
-index 20b6c68..e9bd79a 100644
+index 20b6c68..15221e2 100644
 --- a/TESTING.md
 +++ b/TESTING.md
-@@ -58,3 +58,13 @@ npm run test:api
+@@ -58,3 +58,14 @@ npm run test:api
  - `node --test test/*.test.mjs` → 269 项 / 266 通过 / 3 跳过（3 真实 API；原面板时序用例已修复并在 `test/progress-batch.test.mjs` 通过；新增 `test/progress-refresh.test.mjs` 3 项）
  - `node bench/run.mjs` → 144/144
  - `node scripts/verify-static.mjs` 14/14、`verify-pstack` 20/20、`verify-skills` 13/13
@@ -64,16 +73,24 @@ index 20b6c68..e9bd79a 100644
 +- R2 整改复测（367d0a0）：全量 315/312/3/0，静态 14/14，eval 3/3，bench 144/144，verify-pstack / verify-skills 全 PASS
 +- R3 整改复测（1b29935）：全量 316/313/3/0，静态 14/14，eval 3/3，bench 144/144，verify-pstack / verify-skills 全 PASS
 +- R4 整改复测（2ca8d88）：全量 318/315/3/0；静态 14/14；lint 116 文件 0 fail；cold-start PASS；typecheck N/A；eval 3/3；bench 144/144；verify-pstack / verify-skills 全 PASS
++- R5 复核整改（原子写与文档统一）：fileStoreOf 改 tmp+rename 原子写；只读探针断言精确化；文档数字/归属统一
 diff --git a/index.js b/index.js
-index d8e5683..48f4dcb 100644
+index d8e5683..7b36fb9 100644
 --- a/index.js
 +++ b/index.js
-@@ -1,4 +1,4 @@
+@@ -1,10 +1,10 @@
 -// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.2.0-ciyuan.5）
 +// ciyuan-zongmi — 总秘插件（Maple Code / DSH 0.3 双宿主；8.3.0）
  // Copyright (c) 2026 huixinzhi — MIT License（作者：huixinzhi · https://github.com/huixinzhi）
  // 总秘 = 能力：判断 · 拍板 · 否决 · 预判 · 延伸 · 调度；拥有执行权与操作权
  // 默认对所有会话强制开启；没有会话级关闭命令（/zongmi off 无效）；只有用户禁用/卸载本插件才能停用。
+ 
+ import { randomUUID, createHash } from 'node:crypto'
+-import { readdirSync, readFileSync, writeFileSync, mkdirSync, appendFileSync, existsSync } from 'node:fs'
++import { readdirSync, readFileSync, writeFileSync, mkdirSync, appendFileSync, existsSync, renameSync, unlinkSync } from 'node:fs'
+ import { join } from 'node:path'
+ import { homedir } from 'node:os'
+ import { execFileSync, spawnSync } from 'node:child_process'
 @@ -25,14 +25,18 @@ import {
    detectIntentVeto, intentVetoHit, panShuText, reviewConvergence, reviewLine, closeReplay, xiaoShuText,
  } from './lib/shu.mjs'
@@ -222,7 +239,26 @@ index d8e5683..48f4dcb 100644
  
  export function apply(ctx, config) {
    let dshGoService = null
-@@ -850,6 +811,7 @@ export function apply(ctx, config) {
+@@ -415,7 +376,17 @@ export function apply(ctx, config) {
+       mkdirSync(dir, { recursive: true })
+       const safeKey = (k) => String(k).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100)
+       const read = (key) => { try { return JSON.parse(readFileSync(join(dir, safeKey(key) + '.json'), 'utf8')) } catch { return undefined } }
+-      const write = (key, val) => { try { writeFileSync(join(dir, safeKey(key) + '.json'), JSON.stringify(val)) } catch {} }
++      // 原子写（tmp + rename）：中途 SIGKILL 不会留下半截 JSON；失败时清理临时文件
++      const write = (key, val) => {
++        const file = join(dir, safeKey(key) + '.json')
++        const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`
++        try {
++          writeFileSync(tmp, JSON.stringify(val), 'utf8')
++          renameSync(tmp, file)
++        } catch {
++          try { unlinkSync(tmp) } catch {}
++        }
++      }
+       fsStore = {
+         kind: 'file', dir,
+         get: async (key) => read(key),
+@@ -850,6 +821,7 @@ export function apply(ctx, config) {
      s._loaded = false
      cache.set(sid, s)
      const p = (async () => {
@@ -230,7 +266,7 @@ index d8e5683..48f4dcb 100644
        try {
          let raw
          const scope = getScope(sid)
-@@ -859,8 +821,9 @@ export function apply(ctx, config) {
+@@ -859,8 +831,9 @@ export function apply(ctx, config) {
          if (raw && typeof raw === 'object') Object.assign(s, normalizeState(raw), { _loaded: true })
        } catch (e) {
          log(`读取会话状态失败：${e?.message ?? e}`)
@@ -241,7 +277,7 @@ index d8e5683..48f4dcb 100644
        notify()
        pokeFeeds(sid)
        return s
-@@ -1000,8 +963,15 @@ export function apply(ctx, config) {
+@@ -1000,8 +973,15 @@ export function apply(ctx, config) {
            }
            const s = cache.get(stateSid)
            if (!s || !s._loaded) {
@@ -259,7 +295,7 @@ index d8e5683..48f4dcb 100644
            }
            if (s.liveTurn && GATED.has(exec.name) && exec.agent?.session?.id === stateSid) {
              const turnGate = gateTurnStep({ step: s.liveTurn.step || 0, substeps: s.liveTurn.substeps || 0, gated: true, cap: TURN_STEP_CAP, substepCap: SUBSTEP_CAP })
-@@ -1012,25 +982,21 @@ export function apply(ctx, config) {
+@@ -1012,25 +992,21 @@ export function apply(ctx, config) {
              }
              if (turnGate.substep) s.liveTurn.substeps = turnGate.substep
            }
@@ -297,7 +333,7 @@ index d8e5683..48f4dcb 100644
            if (policyResult.allow && reviewerExec) {
              const cats = policyResult.categories || []
              if (cats.some((c) => c !== 'read')) policyResult = { allow: false, code: 'reviewer-readonly', reason: `【总秘·工具权限】复核角色只读，不能调用需要权限的工具「${exec.name}」。` }
-@@ -1042,6 +1008,21 @@ export function apply(ctx, config) {
+@@ -1042,6 +1018,21 @@ export function apply(ctx, config) {
              try { logEvent({ type: 'guard-denied', tool: String(exec.name || '?'), code: policyResult.code }) } catch {}
              return { reason: policyResult.reason }
            }
@@ -319,7 +355,7 @@ index d8e5683..48f4dcb 100644
            const gatedNow = GATED.has(exec.name) || getPolicy(exec.name)?.gated === true
            if (!s.bootstrapped && gatedNow) {
              probe.guardDenied++
-@@ -2456,7 +2437,10 @@ export function apply(ctx, config) {
+@@ -2456,7 +2447,10 @@ export function apply(ctx, config) {
            let verdict = ['pass', 'conditional', 'reject'].includes(args?.verdict) ? args.verdict : null
            if (!verdict) throw new Error('verdict 必须是 pass | conditional | reject')
            const summary = clip(args?.summary, LIMITS.reviewSummary) || '（未写摘要）'
@@ -331,7 +367,7 @@ index d8e5683..48f4dcb 100644
            const model = clip(args?.model, 60)
            const items = Array.isArray(args?.items) ? args.items.slice(0, 12).map((x) => clip(x, 160)).filter(Boolean) : []
            const subject = clip(args?.subject, 200) || briefRec?.goal || ''
-@@ -2471,7 +2455,7 @@ export function apply(ctx, config) {
+@@ -2471,7 +2465,7 @@ export function apply(ctx, config) {
            if (independence.block && verdict === 'pass') throw new Error(`【总秘·复核拒绝】不满足独立复核条件：${independence.note}。请换独立复核者、声明 model 与 executorModel 后重新 record。`)
            const durationMs = Number.isFinite(Number(args?.durationMs)) ? Math.max(0, Math.floor(Number(args.durationMs))) : null
            while (s.reviews.length >= MAX_REVIEWS) s.reviews.shift()
@@ -340,7 +376,7 @@ index d8e5683..48f4dcb 100644
            s.reviews.push(rec)
            if (verdict === 'reject') {
              try {
-@@ -3320,7 +3304,7 @@ export function apply(ctx, config) {
+@@ -3320,7 +3314,7 @@ export function apply(ctx, config) {
            `构建：${BUILD_TAG} · 实时任务 jobs ${jobsSvc || optional(ctx, 'jobs') ? '✓' : '待注入'} · 原生压缩 ${compactionSvc ? '✓' : '待注入'}`,
            `宿主：${getDshGo() ? 'dshGo 桥（Maple Code / DSH-Go）' : 'DSH / 其他（无 dshGo 桥）'} · 平台适配：${hostPlatform().label}（${hostPlatform().platform}）· 存储：${getDshGo()?.storage ? 'dshGo 存储' : (fileStoreOf() ? '本地文件 ' + fileStoreOf().dir : '不可用（仅内存）')}`,
            `缓存会话 ${cache.size} · 主会话 ${mainSessions.size} · 动态目录 ${extra.length} 个额外包 · 自动开工 ${probe.autoBoots} 次`,
@@ -349,7 +385,7 @@ index d8e5683..48f4dcb 100644
          ]
          if (s) lines.push(`本会话：开工${s.bootstrapped ? '是' : '否'} · 任务 ${s.tasks.length} · 拦下 ${s.vetoes.filter((v) => v.status === 'active').length} · 预测 ${s.predictions.length} · 复核 ${s.reviews.length} · 存储≈${stateBytes(s)} 字节`)
          try { lines.push(`全局：偏好 ${profile.prefs.length} 条`) } catch {}
-@@ -3440,7 +3424,7 @@ export function apply(ctx, config) {
+@@ -3440,7 +3434,7 @@ export function apply(ctx, config) {
      }))
      cmdCtx.effect(() => cmdCtx.commands.register({
        name: 'zongmi',
@@ -358,7 +394,7 @@ index d8e5683..48f4dcb 100644
        input: { hint: '（默认自检）| status | decide <文本> | veto <关键词>|<原因> | release <id> | help' },
        handler: async (invocation, extra) => {
          try {
-@@ -3483,6 +3467,19 @@ export function apply(ctx, config) {
+@@ -3483,6 +3477,19 @@ export function apply(ctx, config) {
              saveState(sid)
              return { kind: 'success', text: `已${val ? '授予' : '收回'}总秘${what || '执行权与操作权'}：执行权 ${s.grant.exec ? '✓' : '✗'} · 操作权 ${s.grant.operate ? '✓' : '✗'}` }
            }
@@ -2160,10 +2196,10 @@ index 0000000..aac6ed6
 +})
 diff --git a/test/p2-boundary.test.mjs b/test/p2-boundary.test.mjs
 new file mode 100644
-index 0000000..d3355be
+index 0000000..066bcfb
 --- /dev/null
 +++ b/test/p2-boundary.test.mjs
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,105 @@
 +// P2 边界门（复核 R1/R2/R3/R4 缺项）：无 dshGo 桥回退并落盘、存储目录不可创建/只读、空/超长输入、写入中途 SIGKILL。
 +import test from 'node:test'
 +import assert from 'node:assert/strict'
@@ -2206,6 +2242,9 @@ index 0000000..d3355be
 +  assert.ok(existsSync(fallbackDir), `回退存储目录应存在：${fallbackDir}`)
 +  const files = readdirSync(fallbackDir)
 +  assert.ok(files.includes('s_boundary-nobridge__state.json'), `回退状态文件应落盘：${files.join(',')}`)
++  assert.ok(!files.some((f) => f.endsWith('.tmp')), `写入完成后不应残留临时文件：${files.join(',')}`)
++  const parsed = JSON.parse(readFileSync(join(fallbackDir, 's_boundary-nobridge__state.json'), 'utf8'))
++  assert.equal(parsed.bootstrapped, true, '落盘状态应记录已开工')
 +})
 +
 +test('边界：存储目录不可创建（DSH_HOME 是普通文件）时非只读被总秘开工门禁拒绝（fail-closed，不崩溃）', async () => {
@@ -2234,7 +2273,7 @@ index 0000000..d3355be
 +  assert.ok(m, `probe 应输出 RO_PROBE（exit=${code}）：${out.slice(-300)}`)
 +  const p = JSON.parse(m[1])
 +  assert.equal(p.roAllow, true, `只读应放行：${JSON.stringify(p)}`)
-+  assert.ok(/总秘开工门禁|状态|加载/.test(p.nonReadReason || ''), `非只读应被拒：${JSON.stringify(p)}`)
++  assert.ok(/总秘开工门禁/.test(p.nonReadReason || ''), `非只读应被开工门禁拒绝：${JSON.stringify(p)}`)
 +  assert.equal(p.threw, '', `不应抛异常：${JSON.stringify(p)}`)
 +})
 +
