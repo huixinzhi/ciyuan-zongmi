@@ -45,7 +45,7 @@ import { createAuditLog } from './lib/audit-log.mjs'
 import { createStateStore } from './lib/state-store.mjs'
 import { scanArguments } from './lib/injection.mjs'
 import { WORK_CATEGORIES, noteWork, currentStamp, buildEfficiencyReminder, staleReviewGap, efficiencyStats } from './lib/efficiency.mjs'
-import { addStep, startStep, doneStep, requestVerify, verifyStep, failStep, retryStep, removeStep, renderSteps, stepProgress, normalizeSteps, completeStepFromTask } from './lib/steps.mjs'
+import { addStep, startStep, doneStep, requestVerify, verifyStep, failStep, retryStep, removeStep, updateStep, renderSteps, stepProgress, normalizeSteps, completeStepFromTask } from './lib/steps.mjs'
 import { assessTask, formatAssessment } from './lib/dispatch.mjs'
 import { detectPlatform, adapterFor } from './lib/platform.mjs'
 import { DEFAULTS, CONFIG_KEYS, normCfg, clip } from './lib/config.mjs'
@@ -2827,17 +2827,22 @@ export function apply(ctx, config) {
   // ---------------------------------------------------------------- 工具：zongmi_steps（树形步骤）
   registerTool({
       name: 'zongmi_steps',
-      description: '总秘·树形步骤：管理 1 / 1.1 / 1.2 层级的执行步骤与状态（todo 待执行 / doing 执行中 / done 已完成 / failed 失败 / verify 待验证）。action=list 列出进度；add 加步骤（title 必填，parent 可选）；start 开始；done 完成（子步骤须全完成）；submit 送验；verify 验收（pass=true 需 evidence）；fail 标失败；retry 重试；remove 删除未完成叶子。',
+      description: '总秘·WBS 树形步骤：固定 12 个一级步骤（1..12；可拆分二级 1.1 与三级 1.1.1，最多三级；不拆分则作为工作包）+ 状态（todo 待执行 / doing 执行中 / done 已完成 / failed 失败 / verify 待验证）。action=list 列出进度（一级进度 x/12 + 步骤明细）；add 加步骤（title 必填，parent 可选；可带 description/deliverable/acceptance/dependsOn/decomposition）；start 开始；done 完成（子步骤须全完成）；submit 送验；verify 验收（pass=true 需 evidence）；fail 标失败；retry 重试；update 改内容字段（不改状态/编号）；remove 删除未完成叶子。',
       parameters: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['list', 'add', 'start', 'done', 'submit', 'verify', 'fail', 'retry', 'remove'], description: '默认 list' },
-          title: { type: 'string', description: 'add 用：步骤标题' },
+          action: { type: 'string', enum: ['list', 'add', 'start', 'done', 'submit', 'verify', 'fail', 'retry', 'update', 'remove'], description: '默认 list' },
+          title: { type: 'string', description: 'add/update 用：步骤标题' },
           parent: { type: 'string', description: 'add 用：父步骤编号（如 "1"；省略为顶层）' },
-          id: { type: 'string', description: 'start/done/submit/verify/fail/retry/remove 用：步骤编号（如 "1.1"）' },
+          id: { type: 'string', description: 'start/done/submit/verify/fail/retry/update/remove 用：步骤编号（如 "1.1"）' },
           note: { type: 'string', description: '可选：备注/失败原因' },
           evidence: { type: 'string', description: 'verify 用：通过验收的证据（命令输出/文件路径/diff）；pass=true 时必填' },
           pass: { type: 'boolean', description: 'verify 用：true 通过（默认）| false 打回' },
+          description: { type: 'string', description: 'add/update 用：具体工作内容' },
+          deliverable: { type: 'string', description: 'add/update 用：预期交付物' },
+          acceptance: { type: 'string', description: 'add/update 用：验收标准' },
+          dependsOn: { type: 'array', items: { type: 'string' }, description: 'add/update 用：前置依赖（步骤编号）' },
+          decomposition: { type: 'string', enum: ['', 'split', 'work-package'], description: 'add/update 用：是否拆分（work-package=不拆分，作为工作包）' },
         },
         additionalProperties: false,
       },
@@ -2851,13 +2856,19 @@ export function apply(ctx, config) {
         const id = String(args?.id || '')
         let steps = s.steps
         let step = null
-        if (action === 'add') { const r = addStep(steps, { title: args?.title, parent: args?.parent, note: args?.note }); steps = r.steps; step = r.step }
+        if (action === 'add') {
+          const par = String(args?.parent || '')
+          const missingTop = !!par && !steps.some((x) => x.id === par) && /^\d+$/.test(par) && Number(par) >= 1 && Number(par) <= 12
+          const r = addStep(steps, { title: args?.title, parent: par, note: args?.note, description: args?.description, deliverable: args?.deliverable, acceptance: args?.acceptance, dependsOn: args?.dependsOn, decomposition: args?.decomposition, allowMissingParent: missingTop })
+          steps = r.steps; step = r.step
+        }
         else if (action === 'start') { const r = startStep(steps, id); steps = r.steps; step = r.step }
         else if (action === 'done') { const r = doneStep(steps, id, { note: args?.note, evidence: args?.evidence }); steps = r.steps; step = r.step }
         else if (action === 'submit') { const r = requestVerify(steps, id); steps = r.steps; step = r.step }
         else if (action === 'verify') { const r = verifyStep(steps, id, { pass: args?.pass !== false, evidence: args?.evidence, note: args?.note }); steps = r.steps; step = r.step }
         else if (action === 'fail') { const r = failStep(steps, id, { note: args?.note }); steps = r.steps; step = r.step }
         else if (action === 'retry') { const r = retryStep(steps, id); steps = r.steps; step = r.step }
+        else if (action === 'update') { const r = updateStep(steps, id, { title: args?.title, note: args?.note, description: args?.description, deliverable: args?.deliverable, acceptance: args?.acceptance, dependsOn: args?.dependsOn, decomposition: args?.decomposition }); steps = r.steps; step = r.step }
         else if (action === 'remove') { const r = removeStep(steps, id); steps = r.steps; step = r.step }
         else if (action !== 'list') throw new Error(`未知 action：${action}`)
         s.steps = steps
