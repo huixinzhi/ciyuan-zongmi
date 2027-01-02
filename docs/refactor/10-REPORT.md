@@ -1,11 +1,11 @@
 # ciyuan-zongmi 行为保持型代码精简 · 最终报告
 
-基线：`6d4c18d`（8.3.0 收尾，全量 318/315/3/0）；交付时 main：`fb83ef4`（含 WBS 12 一级步骤、agent-scaling、M4-1）。本报告覆盖专项各模块与最终状态。
+基线：`6d4c18d`（8.3.0 收尾，全量 318/315/3/0）；交付时 main：`e03a151`（含 WBS 12 一级步骤、agent-scaling、M4-1/M4-2/M5-1、R1 复核整改）。本报告覆盖专项各模块与最终状态。
 
 ## 一、目录结构（前后）
 
 - 重构前（6d4c18d）：116 个 JS/MJS 文件、17,392 行；index.js 4,068 行；lib/ 下无 file-lock.mjs、hash.mjs、config.mjs、prompts.mjs、format.mjs、roles.mjs、scaling.mjs。
-- 现在（fb83ef4）：129 个文件、18,529 行；index.js 3,923 行（-145）；新增 lib/file-lock.mjs、lib/hash.mjs、lib/config.mjs、lib/prompts.mjs、lib/format.mjs（重构抽出）与 lib/roles.mjs、lib/scaling.mjs（agent-scaling 新功能）；test 新增 6 个文件；docs/refactor、docs/wbs-12-steps、docs/agent-scaling。
+- 现在（e03a151）：index.js 3,864 行（-204）；新增 lib/file-lock.mjs、lib/hash.mjs、lib/config.mjs、lib/prompts.mjs、lib/format.mjs、lib/selfcheck.mjs（重构抽出）与 lib/roles.mjs、lib/scaling.mjs（agent-scaling 新功能）；test 新增 7 个文件；docs/refactor、docs/wbs-12-steps、docs/agent-scaling。
 
 ## 二、模块修改说明
 
@@ -39,12 +39,12 @@
 ## 六、测试数量
 
 - 重构前基线：318 tests / 315 pass / 3 skipped / 0 fail。
-- 现在：359 tests / 356 pass / 3 skipped / 0 fail（exit 0）。新增 41 个测试（file-lock 3、hash 3、config 4、WBS 12 + numbering、agent-scaling 等）。
+- 现在（e03a151）：365 tests / 362 pass / 3 skipped / 0 fail（exit 0）。新增 47 个测试（file-lock 3、hash 3、config 4、WBS 12 + 4、numbering、selfcheck 2、agent-scaling 等）。
 - 安全回归集全过：p0-security、security-p0、security-guard、guard、tool-policy、injection、p1-reviewer、p2-once-auth、p2-authority、p1-evidence、evidence-concurrency、p1-memory、p1-state、p2-boundary、p2-exports-compat。
 
 ## 七、宿主环境测试
 
-- 三平台 mock（platform-integration）通过；DSH 冷启动（mock 宿主）PASS；真实 DSH：此前（1b29935 时点）启动加载 + HTTP 401 验证通过；dsh-go 插件目录与 web profile 已更新到 fb83ef4 包（未重启生效，交互冒烟未做）。
+- 三平台 mock（platform-integration）通过；DSH 冷启动（mock 宿主）PASS；真实 DSH：此前（1b29935 时点）启动加载 + HTTP 401 验证通过；dsh-go 插件目录与 web profile 已更新到 fb83ef4 内容（M4-2 之后版本未部署，未重启生效，交互冒烟未做）。
 - Maple Code 本机无环境：未测。非 git 目录下证据版本校验会拒（已知边界，未改安全门）。
 
 ## 八、规模与复杂度对比
@@ -53,13 +53,13 @@
 |---|---|---|---|
 | 文件数 | 116 | 129 | +13（新增模块/测试/文档） |
 | 总行数 | 17,392 | 18,529 | +1,137（含新功能 WBS/agent-scaling） |
-| index.js | 4,068 | 3,923 | -145（M4-1 抽出，WBS 也改动了 index.js） |
+| index.js | 4,068 | 3,864 | -204（M4-1/M4-2 抽出，WBS 也改动了 index.js） |
 | apply 函数 | 约 3,700 行 | 仍大（M4 后续未做） | 复杂度主要残留 |
 | 跨 lib 重复顶层函数 | 8 组 | 已处理 4 组（锁/sleep、sha256、配置、提示词/格式化）；4 组保留（语义不同） | |
 
 ## 九、性能
 
-- 测试 duration：M1 后约 7.4s（321 tests）；现约 10.0s（359 tests，测试数增加 41 个）；无性能退化证据。bench 144/144（历史），eval 3/3（历史）。
+- 测试 duration：M1 后约 7.4s（321 tests）；现约 15–18s（365 tests，测试数增加 47 个）；无性能退化证据。bench 144/144（历史），eval 3/3（历史）。
 
 ## 十、提交记录与回滚
 
@@ -70,5 +70,6 @@
 
 - M4 后续：M4-2（f0ba753）把 runSelfcheck 抽到 lib/selfcheck.mjs（+2 测试）；apply 仍约 3,900 行，工具注册 / 命令 handler / guard 中间件未继续抽取（风险高）。
 - M5 死代码：M5-1 清理 lib/event-log.mjs 的 writeJsonAtomic（全仓库零引用，见 08-M5-DEADCODE.md）；其余候选在文件内有使用，保留。
+- R1 复核整改（e03a151）：done 后补送验修好（一级进度可达 12/12）+ MAX_STEPS=80 与 verified 持久化测试；其余项见 09-REVIEW-R1-FIXES.md。
 - 非 git 目录证据版本校验拒绝（已知边界）。
 - Maple Code 未测；DSH 交互冒烟需重启宿主；同模型复核不构成独立复核；守枢 A19 拦下 subagent 复核；未推送未发布。
