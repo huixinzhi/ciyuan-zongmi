@@ -1,0 +1,16 @@
+== 插件目录同步验证（HEAD=d38933c746447bf94da849b09914aa61a680851c）==
+repo_apply_sha=5a006ec4e2fa57df735c079b337ace76334adc600996a4d82487156844bb1229
+--- /root/.dsh/dsh-go/plugins/dsh-zongmi ---
+cwd=/root/.dsh/dsh-go/plugins/dsh-zongmi
+apply_sha=5a006ec4e2fa57df735c079b337ace76334adc600996a4d82487156844bb1229
+cold-start PASS | name=ciyuan-zongmi | tools=23 | commands=总秘自检,zongmi | guards=1 | mode=standard
+cold_exit=0
+STATIC: 14 pass / 0 fail
+static_exit=0
+--- /root/.dsh/profiles/web/node_modules/ciyuan-zongmi ---
+cwd=/root/.dsh/profiles/web/node_modules/ciyuan-zongmi
+apply_sha=5a006ec4e2fa57df735c079b337ace76334adc600996a4d82487156844bb1229
+cold-start PASS | name=ciyuan-zongmi | tools=23 | commands=总秘自检,zongmi | guards=1 | mode=standard
+cold_exit=0
+STATIC: 14 pass / 0 fail
+static_exit=0
